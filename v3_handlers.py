@@ -227,7 +227,7 @@ async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         [
             InlineKeyboardButton(
                 "All groups",
-                callback_data=f"lib:all:{group_id}:0",
+                callback_data="lib:all:0:0",
             )
         ],
     )
