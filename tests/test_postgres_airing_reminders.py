@@ -59,6 +59,8 @@ class PostgresAiringReminderTests(unittest.TestCase):
         with database.get_connection() as conn:
             conn.execute("DELETE FROM watchlist WHERE user_id = %s", (self.user_id,))
             conn.execute("DELETE FROM tracked_shows WHERE user_id = %s", (self.user_id,))
+            conn.execute("DELETE FROM movie_watch_history WHERE user_id = %s", (self.user_id,))
+            conn.execute("DELETE FROM episode_watch_history WHERE user_id = %s", (self.user_id,))
             conn.execute("DELETE FROM watchlist_groups WHERE user_id = %s", (self.user_id,))
 
     def test_shows_library_filter_excludes_movies(self):
@@ -84,6 +86,115 @@ class PostgresAiringReminderTests(unittest.TestCase):
         )
         self.assertEqual(movie_total, 1)
         self.assertEqual([row[0] for row in movie_rows], ["movie"])
+
+    def test_movie_history_survives_removal_and_restores_on_readd(self):
+        movie_id = int(time.time_ns() % 2_000_000_000) + 1
+        result, _ = database.add_movie(
+            self.user_id, movie_id, "History Test Movie", 2025, None, self.group_id
+        )
+        self.assertEqual(result, "added")
+        self.assertTrue(database.toggle_watched(self.user_id, movie_id, self.group_id))
+        self.assertTrue(database.remove_movie(self.user_id, movie_id, self.group_id))
+
+        history, total = database.get_watched_history_page(self.user_id, 20, 0)
+        movie = next(row for row in history if row[0] == "movie" and row[2] == movie_id)
+        self.assertEqual(total, 1)
+        self.assertEqual(movie[3], "History Test Movie")
+        self.assertEqual(movie[5], 1)
+
+        result, _ = database.add_movie(
+            self.user_id, movie_id, "History Test Movie", 2025, None, self.group_id
+        )
+        self.assertEqual(result, "added")
+        _group_name, page_rows, _count = database.get_watchlist_page(
+            self.user_id, self.group_id, 20, 0
+        )
+        restored = next(row for row in page_rows if row[0] == movie_id)
+        self.assertTrue(restored[3])
+
+        self.assertFalse(database.toggle_watched(self.user_id, movie_id, self.group_id))
+        history, _ = database.get_watched_history_page(self.user_id, 20, 0)
+        self.assertFalse(any(row[0] == "movie" and row[2] == movie_id for row in history))
+
+    def test_episode_history_survives_removal_and_restores_on_readd(self):
+        self.assertTrue(database.set_episode_watched(self.user_id, self.show_id, 0, 2, True))
+        self.assertTrue(database.set_episode_watched(self.user_id, self.show_id, 0, 4, True))
+        self.assertTrue(database.remove_tracked_show(self.user_id, self.show_id))
+
+        history, total = database.get_watched_history_page(self.user_id, 20, 0)
+        show = next(
+            row for row in history
+            if row[0] == "anime" and row[2] == self.external_id
+        )
+        self.assertEqual(total, 1)
+        self.assertEqual(show[5], 2)
+
+        result, _ = database.add_tracked_show(
+            self.user_id, self.group_id, "anilist", "anime",
+            self.external_id, "CI Test Anime", 2026, None, 12,
+        )
+        self.assertEqual(result, "added")
+        with database.get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT id FROM tracked_shows
+                WHERE user_id = %s AND provider = 'anilist' AND external_id = %s
+                """,
+                (self.user_id, self.external_id),
+            ).fetchone()
+        restored_show_id = int(row[0])
+        self.assertEqual(
+            database.get_episode_progress(self.user_id, restored_show_id),
+            (2, 12),
+        )
+        self.assertEqual(
+            database.list_watched_episodes(self.user_id, restored_show_id, 0),
+            [2, 4],
+        )
+        self.assertFalse(
+            database.set_episode_watched(
+                self.user_id, restored_show_id, 0, 2, False
+            )
+        )
+        history, _ = database.get_watched_history_page(self.user_id, 20, 0)
+        show = next(
+            row for row in history
+            if row[0] == "anime" and row[2] == self.external_id
+        )
+        self.assertEqual(show[5], 1)
+
+    def test_migration_backfills_old_watched_rows(self):
+        movie_id = int(time.time_ns() % 2_000_000_000) + 1
+        result, _ = database.add_movie(
+            self.user_id, movie_id, "Legacy Watched Movie", 2024, None, self.group_id
+        )
+        self.assertEqual(result, "added")
+        with database.get_connection() as conn:
+            conn.execute(
+                "UPDATE watchlist SET watched = TRUE WHERE user_id = %s AND movie_id = %s",
+                (self.user_id, movie_id),
+            )
+            conn.execute(
+                "DELETE FROM movie_watch_history WHERE user_id = %s AND movie_id = %s",
+                (self.user_id, movie_id),
+            )
+        self.assertTrue(database.set_episode_watched(self.user_id, self.show_id, 0, 7, True))
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                DELETE FROM episode_watch_history
+                WHERE user_id = %s AND provider = 'anilist' AND external_id = %s
+                  AND season_number = 0 AND episode_number = 7
+                """,
+                (self.user_id, self.external_id),
+            )
+
+        database.init_db()
+        history, total = database.get_watched_history_page(self.user_id, 20, 0)
+        self.assertEqual(total, 2)
+        self.assertTrue(any(row[0] == "movie" and row[2] == movie_id for row in history))
+        anime = next(row for row in history if row[0] == "anime" and row[2] == self.external_id)
+        self.assertEqual(anime[5], 1)
 
     def test_migration_sync_cancel_claim_and_mark_sent(self):
         # Running the migration again must be safe and preserve the saved show.
