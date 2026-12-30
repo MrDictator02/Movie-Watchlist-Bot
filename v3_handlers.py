@@ -140,7 +140,8 @@ async def _show_library(
     title = f"📚 My Lists — {labels[content_type]}"
 
     if group_id:
-        groups = await asyncio.to_thread(list_groups, user_id, "shows")
+        group_scope = "movie" if content_type == "movie" else "shows"
+        groups = await asyncio.to_thread(list_groups, user_id, group_scope)
         group_name = next((name for gid, name, _ in groups if gid == group_id), None)
         if group_name is None:
             await message.edit_text("That group is no longer available. Use /shows again.")
@@ -243,41 +244,51 @@ async def _show_library_group_picker(
     user_id: int,
     content_type: str = "shows",
 ) -> None:
-    """Show group choices while preserving the current unified-library filter."""
+    """Show separate group choices while preserving the library content filter."""
     label = {
-        "all": "all items", "movie": "movies", "shows": "series and anime",
+        "movie": "movies", "shows": "series and anime",
         "series": "series", "anime": "anime",
     }.get(content_type, "all items")
-    groups = await asyncio.to_thread(list_groups, user_id, "shows")
-    keyboard = [[
-        InlineKeyboardButton(
-            "📚 All groups",
-            callback_data=f"lib:{content_type}:0:0",
+    if content_type == "all":
+        keyboard = [
+            [InlineKeyboardButton("📚 All groups", callback_data="lib:all:0:0")],
+            [InlineKeyboardButton("🎬 Movie Groups", callback_data="v3groups:movie")],
+            [InlineKeyboardButton("📺 Series & Anime Groups", callback_data="v3groups:shows")],
+            [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
+        ]
+        await message.edit_text(
+            "Choose which section's groups to browse:",
+            reply_markup=InlineKeyboardMarkup(keyboard),
         )
+        return
+
+    group_scope = "movie" if content_type == "movie" else "shows"
+    groups = await asyncio.to_thread(list_groups, user_id, group_scope)
+    keyboard = [[
+        InlineKeyboardButton("📚 All groups", callback_data=f"lib:{content_type}:0:0")
     ]]
     for group_id, name, _count in groups:
-        keyboard.append(
-            [
-                InlineKeyboardButton(
-                    f"📁 {name}",
-                    callback_data=f"lib:{content_type}:{group_id}:0",
-                )
-            ]
-        )
-    if content_type in {"all", "shows", "series", "anime"}:
+        keyboard.append([
+            InlineKeyboardButton(f"📁 {name}", callback_data=f"lib:{content_type}:{group_id}:0")
+        ])
+    if content_type in {"shows", "series", "anime"}:
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
-    instructions = (
-        f"Choose a group to view your {label}.\n"
-        "Create: /newgroup shows K-Drama\n"
-        "Rename: /renamegroup shows Old Name | New Name\n"
-        "Delete: /deletegroup shows K-Drama"
-    )
-    await message.edit_text(
-        instructions,
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
-
+    if group_scope == "movie":
+        instructions = (
+            f"Choose a group to view your {label}.\n"
+            "Create: /newgroup Tollywood\n"
+            "Rename: /renamegroup movies Old Name | New Name\n"
+            "Delete: /deletegroup Tollywood"
+        )
+    else:
+        instructions = (
+            f"Choose a group to view your {label}.\n"
+            "Create: /newgroup shows K-Drama\n"
+            "Rename: /renamegroup shows Old Name | New Name\n"
+            "Delete: /deletegroup shows K-Drama"
+        )
+    await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def _show_status_menu(
     message: Any,
