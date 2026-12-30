@@ -65,6 +65,22 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
+
+def _callback_int(
+    value: str,
+    *,
+    minimum: int = 0,
+    maximum: int = 2_147_483_647,
+) -> int:
+    """Parse a bounded ASCII decimal from untrusted movie callback data."""
+    if not value or not value.isascii() or not value.isdecimal():
+        raise ValueError("Invalid callback number")
+    parsed = int(value)
+    if not minimum <= parsed <= maximum:
+        raise ValueError("Callback number outside allowed range")
+    return parsed
+
+
 MAX_QUERY_LENGTH = 100
 SEARCH_PAGE_SIZE = 5
 WATCHLIST_PAGE_SIZE = 5
@@ -1004,7 +1020,7 @@ async def callback_router(
             return
 
         if action == "drun" and len(data) == 3:
-            runtime_min, runtime_max = int(data[1]), int(data[2])
+            runtime_min, runtime_max = _callback_int(data[1], maximum=999), _callback_int(data[2], maximum=999)
             valid_ranges = {(0, 90), (91, 120), (121, 0)}
             if (runtime_min, runtime_max) not in valid_ranges:
                 await _edit_text_or_caption(message, "That runtime filter is not available. Open Discover again.")
@@ -1046,7 +1062,7 @@ async def callback_router(
             return
 
         if action == "dyr" and len(data) == 2:
-            year = int(data[1])
+            year = _callback_int(data[1], minimum=1900, maximum=date.today().year)
             current_year = date.today().year
             if not current_year - 5 <= year <= current_year:
                 await _edit_text_or_caption(message, "That year is no longer available. Open Discover again.")
@@ -1086,7 +1102,7 @@ async def callback_router(
             return
 
         if action == "dgen" and len(data) == 2:
-            genre_id = int(data[1])
+            genre_id = _callback_int(data[1], minimum=1, maximum=1_000_000)
             genres = await get_movie_genres(
                 session=context.application.bot_data.get("tmdb_session")
             )
@@ -1177,7 +1193,7 @@ async def callback_router(
             return
 
         if action == "dr" and len(data) == 3:
-            token, index = data[1], int(data[2])
+            token, index = data[1], _callback_int(data[2], maximum=SEARCH_PAGE_SIZE - 1)
             state = _get_discover_sessions(context).get(token)
             if not state or not 0 <= index < len(state["results"]):
                 await _edit_text_or_caption(message, "⌛ This Discover selection expired. Open Discover again.")
@@ -1203,11 +1219,11 @@ async def callback_router(
             return
 
         if action == "mfav" and len(data) == 2:
-            await _show_favourites(message, user_id, int(data[1]), edit=True)
+            await _show_favourites(message, user_id, _callback_int(data[1], maximum=1_000_000), edit=True)
             return
 
         if action == "mfo" and len(data) == 2:
-            movie_id = int(data[1])
+            movie_id = _callback_int(data[1], minimum=1, maximum=2_147_483_647)
             movie = await get_movie_details(
                 movie_id, session=context.application.bot_data.get("tmdb_session")
             )
@@ -1276,7 +1292,7 @@ async def callback_router(
             return
 
         if action == "sr" and len(data) == 3:
-            token, index = data[1], int(data[2])
+            token, index = data[1], _callback_int(data[2], maximum=SEARCH_PAGE_SIZE - 1)
             state = _get_search_session(context, token)
             if not state or not 0 <= index < len(state["results"]):
                 await _edit_text_or_caption(
@@ -1392,7 +1408,7 @@ async def callback_router(
             return
 
         if action == "ag" and len(data) == 3:
-            token, group_id = data[1], int(data[2])
+            token, group_id = data[1], _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807)
             state = _get_search_session(context, token)
             movie = state.get("selected_movie") if state else None
             if not movie:
@@ -1434,7 +1450,7 @@ async def callback_router(
             return
 
         if action == "wg" and len(data) == 3:
-            await _show_watchlist(message, user_id, int(data[1]), int(data[2]), edit=True)
+            await _show_watchlist(message, user_id, _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[2], maximum=1_000_000), edit=True)
             return
 
         if action == "gl" and len(data) == 1:
@@ -1442,11 +1458,11 @@ async def callback_router(
             return
 
         if action == "pg" and len(data) == 3:
-            await _show_watchlist(message, user_id, int(data[1]), int(data[2]), edit=True)
+            await _show_watchlist(message, user_id, _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[2], maximum=1_000_000), edit=True)
             return
 
         if action == "mv" and len(data) == 4:
-            movie_id, source_group, page = map(int, data[1:])
+            movie_id, source_group, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], maximum=1_000_000))
             groups = await asyncio.to_thread(list_groups, user_id, "movie")
             choices = [
                 [InlineKeyboardButton(f"📁 {name} ({count})", callback_data=f"mvt:{movie_id}:{target}:{source_group}:{page}")]
@@ -1457,7 +1473,7 @@ async def callback_router(
             return
 
         if action == "mvt" and len(data) == 5:
-            movie_id, target_group, source_group, page = map(int, data[1:])
+            movie_id, target_group, source_group, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[4], maximum=1_000_000))
             moved = await asyncio.to_thread(move_movie, user_id, movie_id, target_group)
             if not moved:
                 await message.edit_text("❌ Could not move this movie. It may no longer be in your list.")
@@ -1466,7 +1482,7 @@ async def callback_router(
             return
 
         if action == "wt" and len(data) == 4:
-            movie_id, group_id, page = map(int, data[1:])
+            movie_id, group_id, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], maximum=1_000_000))
             new_state = await asyncio.to_thread(
                 toggle_watched, user_id, movie_id, group_id
             )
@@ -1477,12 +1493,12 @@ async def callback_router(
             return
 
         if action == "rm" and len(data) == 4:
-            movie_id, group_id, page = map(int, data[1:])
+            movie_id, group_id, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], maximum=1_000_000))
             await _edit_remove_confirmation(query, user_id, movie_id, group_id, page)
             return
 
         if action == "rc" and len(data) == 4:
-            movie_id, group_id, page = map(int, data[1:])
+            movie_id, group_id, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], maximum=1_000_000))
             removed = await asyncio.to_thread(
                 remove_movie, user_id, movie_id, group_id
             )
@@ -1492,13 +1508,13 @@ async def callback_router(
             return
 
         if action == "rn" and len(data) == 3:
-            group_id, page = map(int, data[1:])
+            group_id, page = (_callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[2], maximum=1_000_000))
             await _show_watchlist(message, user_id, group_id, page, edit=True)
             return
 
         if action == "dg" and len(data) in {2, 3}:
             group_type = data[1] if len(data) == 3 else "movie"
-            group_id = int(data[2]) if len(data) == 3 else int(data[1])
+            group_id = _callback_int(data[2] if len(data) == 3 else data[1], minimum=1, maximum=9_223_372_036_854_775_807)
             if group_type not in {"movie", "shows"}:
                 raise ValueError("Invalid group section")
             success, moved_count, group_name = await asyncio.to_thread(
