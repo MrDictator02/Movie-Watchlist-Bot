@@ -1064,7 +1064,12 @@ async def callback_router(
                 session=context.application.bot_data.get("tmdb_session"),
             )
             if not payload["results"]:
-                await status_message.edit_text("No movies found in this collection.")
+                await status_message.edit_text(
+                    "No movies found in this collection.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")]
+                    ]),
+                )
                 return
             token = _new_discover_session(context, category, payload)
             state = _get_discover_sessions(context).get(token)
