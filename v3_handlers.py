@@ -595,32 +595,88 @@ async def v3_callback_router(
                 await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
             return
 
-        if action == "v3ep" and len(data) == 3:
+        if action == "v3ep" and len(data) in {3, 5}:
             tracked_show_id = int(data[1])
+            return_type = data[2] if len(data) == 5 else "shows"
+            return_group_id = int(data[3]) if len(data) == 5 else 0
+            return_offset = int(data[4]) if len(data) == 5 else 0
+            if return_type not in {"shows", "series", "anime"}:
+                return_type = "shows"
             show = await _get_owned_show(user_id, tracked_show_id)
             if not show:
                 await query.edit_message_text("This series/anime is no longer in your library.")
                 return
             _, external_id, content_type, _ = show
             if content_type == "series":
-                details = await get_series_details(external_id, context.application.bot_data.get("tmdb_session"))
-                seasons = [x for x in (details.get("seasons") or []) if int(x.get("season_number", -1)) >= 0]
-                rows = [[InlineKeyboardButton(f"Season {int(x.get('season_number', 0))} · {int(x.get('episode_count') or 0)} eps", callback_data=f"v3page:{tracked_show_id}:{int(x.get('season_number', 0))}:0")] for x in seasons]
-                rows.append([InlineKeyboardButton("⬅️ Back to Library", callback_data="lib:all:0:0")])
+                details = await get_series_details(
+                    external_id,
+                    context.application.bot_data.get("tmdb_session"),
+                )
+                seasons = [
+                    x for x in (details.get("seasons") or [])
+                    if int(x.get("season_number", -1)) >= 0
+                ]
+                rows = [
+                    [
+                        InlineKeyboardButton(
+                            f"Season {int(x.get('season_number', 0))} · {int(x.get('episode_count') or 0)} eps",
+                            callback_data=(
+                                f"v3page:{tracked_show_id}:{int(x.get('season_number', 0))}:0:"
+                                f"{return_type}:{return_group_id}:{return_offset}"
+                            ),
+                        )
+                    ]
+                    for x in seasons
+                ]
+                rows.append(
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back to Shows",
+                            callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
+                        )
+                    ]
+                )
                 await query.edit_message_text(
                     f"📺 {details.get('name') or 'Series'}\nChoose a season:",
                     reply_markup=InlineKeyboardMarkup(rows),
                 )
             else:
-                await _show_episode_page(query.message, user_id, tracked_show_id, 0, 0)
+                await _show_episode_page(
+                    query.message,
+                    user_id,
+                    tracked_show_id,
+                    0,
+                    0,
+                    return_type,
+                    return_group_id,
+                    return_offset,
+                )
             return
 
-        if action == "v3page" and len(data) == 4:
-            await _show_episode_page(query.message, user_id, int(data[1]), int(data[2]), int(data[3]))
+        if action == "v3page" and len(data) in {4, 7}:
+            tracked_show_id = int(data[1])
+            season_number = int(data[2])
+            page_offset = int(data[3])
+            return_type = data[4] if len(data) == 7 else "shows"
+            return_group_id = int(data[5]) if len(data) == 7 else 0
+            return_offset = int(data[6]) if len(data) == 7 else 0
+            await _show_episode_page(
+                query.message,
+                user_id,
+                tracked_show_id,
+                season_number,
+                page_offset,
+                return_type,
+                return_group_id,
+                return_offset,
+            )
             return
 
-        if action == "v3toggle" and len(data) == 5:
-            tracked_show_id, season_number, episode_number, offset = map(int, data[1:])
+        if action == "v3toggle" and len(data) in {5, 8}:
+            tracked_show_id, season_number, episode_number, page_offset = map(int, data[1:5])
+            return_type = data[5] if len(data) == 8 else "shows"
+            return_group_id = int(data[6]) if len(data) == 8 else 0
+            return_offset = int(data[7]) if len(data) == 8 else 0
             changed = await asyncio.to_thread(
                 toggle_episode_watched,
                 user_id,
@@ -631,27 +687,94 @@ async def v3_callback_router(
             if changed is None:
                 await query.edit_message_text("This series/anime is no longer in your library.")
                 return
-            await _show_episode_page(query.message, user_id, tracked_show_id, season_number, offset)
+            await _show_episode_page(
+                query.message,
+                user_id,
+                tracked_show_id,
+                season_number,
+                page_offset,
+                return_type,
+                return_group_id,
+                return_offset,
+            )
             return
 
-        if action == "v3st" and len(data) == 3:
+        if action == "v3sm" and len(data) == 5:
             tracked_show_id = int(data[1])
-            status = data[2]
+            content_type = data[2]
+            group_id = int(data[3])
+            offset = int(data[4])
+            if content_type not in {"shows", "series", "anime"}:
+                await query.edit_message_text("Invalid shows filter.")
+                return
+            if not await _get_owned_show(user_id, tracked_show_id):
+                await query.edit_message_text("That series/anime is no longer in your library.")
+                return
+            await _show_status_menu(
+                query.message, tracked_show_id, content_type, group_id, offset
+            )
+            return
+
+        if action == "v3st" and len(data) in {3, 6}:
+            tracked_show_id = int(data[1])
+            if len(data) == 3:
+                # Compatibility with status buttons in older /library messages.
+                status = data[2]
+                changed = await asyncio.to_thread(
+                    set_show_status, user_id, tracked_show_id, status
+                )
+                if changed:
+                    await query.edit_message_text(
+                        f"✅ Tracking status updated to {status.replace('_', ' ').title()}. Open /shows to refresh."
+                    )
+                else:
+                    await query.edit_message_text("That series/anime is no longer in your library.")
+                return
+
+            status_codes = {
+                "p": "plan_to_watch",
+                "w": "watching",
+                "c": "completed",
+                "h": "on_hold",
+                "d": "dropped",
+            }
+            status = status_codes.get(data[2])
+            content_type = data[3]
+            group_id = int(data[4])
+            offset = int(data[5])
+            if status is None or content_type not in {"shows", "series", "anime"}:
+                await query.edit_message_text("Invalid status selection.")
+                return
             changed = await asyncio.to_thread(
                 set_show_status, user_id, tracked_show_id, status
             )
             if changed:
-                await query.edit_message_text(
-                    f"✅ Tracking status updated to {status.replace('_', ' ').title()}. Open /library to refresh."
+                await _show_library(
+                    query.message, user_id, content_type, group_id, offset
                 )
             else:
                 await query.edit_message_text("That series/anime is no longer in your library.")
             return
 
+        if action == "v3groups" and len(data) == 2:
+            content_type = data[1]
+            if content_type not in {"shows", "series", "anime"}:
+                content_type = "shows"
+            await _show_library_group_picker(query.message, user_id, content_type)
+            return
+
         if action == "lib" and len(data) == 4:
             content_type, group_id, offset = data[1], int(data[2]), int(data[3])
-            if content_type not in {"all", "movie", "series", "anime"}:
-                await query.edit_message_text("Invalid library filter.")
+            if content_type == "all":
+                # Old mixed-library buttons now open the shows-only library.
+                content_type = "shows"
+            elif content_type == "movie":
+                await query.edit_message_text(
+                    "Movies have their own watchlist now. Use /watchlist to open it."
+                )
+                return
+            if content_type not in {"shows", "series", "anime"}:
+                await query.edit_message_text("Invalid shows filter. Use /shows.")
                 return
             await _show_library(query.message, user_id, content_type, group_id, offset)
             return
