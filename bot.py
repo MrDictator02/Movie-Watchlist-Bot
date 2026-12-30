@@ -51,45 +51,49 @@ async def search_command(
 
     try:
         movies = await search_movie(" ".join(context.args))
+
         if not movies:
-            await update.effective_message.reply_text("❌ No movies found.")
+            await update.effective_message.reply_text(
+                "❌ No movies found."
+            )
             return
 
         for movie in movies[:5]:
-    caption = format_movie(movie)
-    poster_path = movie.get("poster_path")
+            caption = format_movie(movie)
+            poster_path = movie.get("poster_path")
 
-    if poster_path:
-        poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
+            if poster_path:
+                poster_url = (
+                    f"https://image.tmdb.org/t/p/w500{poster_path}"
+                )
 
-        try:
-            await update.effective_message.reply_photo(
-                photo=poster_url,
-                caption=caption[:1024],
-            )
+                try:
+                    await update.effective_message.reply_photo(
+                        photo=poster_url,
+                        caption=caption[:1024],
+                    )
 
-        except TelegramError:
-            logger.warning(
-                "Poster failed for movie: %s. Sending text instead.",
-                movie.get("title"),
-                exc_info=True,
-            )
+                except TelegramError:
+                    logger.warning(
+                        "Poster failed for movie: %s",
+                        movie.get("title"),
+                        exc_info=True,
+                    )
+                    await update.effective_message.reply_text(
+                        caption[:4000]
+                    )
 
-            await update.effective_message.reply_text(
-                caption[:4000]
-            )
-
-    else:
-        await update.effective_message.reply_text(
-            caption[:4000]
-        )
+            else:
+                await update.effective_message.reply_text(
+                    caption[:4000]
+                )
 
     except Exception:
         logger.exception("Movie search failed")
         await update.effective_message.reply_text(
-            "❌ Movie search failed. Check TMDB_API_KEY and try again later."
+            "❌ Movie search failed. Check TMDB_API_KEY "
+            "and try again later."
         )
-
 
 async def add_command(
     update: Update,
