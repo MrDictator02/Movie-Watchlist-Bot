@@ -582,3 +582,19 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Safety:** no production database, credentials, secrets, deployment, merge, or reminder behaviour was touched. The test database URL is supplied only by the existing CI environment.
 - **Still deferred:** a real backup/restore rehearsal and production snapshot/restore procedure. These require a separately approved disposable snapshot workflow; no production connection should be used for tests.
 - **Integration:** review and cherry-pick the Chat 1 branch commit(s) into the feature branch only after its CI run passes. Do not merge to `main` or deploy.
+
+### Chat 4 — Release configuration and rollback (2026-12-31)
+
+- Added docs/RELEASE_ROLLBACK.md with the repository-verified Render Web Service settings, required secret names (values never read), webhook-vs-polling requirements, pre-release checklist, release verification steps, and separate application-code vs database-restore rollback paths.
+- Verified render.yaml, Procfile, requirements.txt, bot.py startup mode, .env.example, README environment-variable guidance, and the private-only one-message Telegram smoke-test script.
+- The checked-in manifest uses a Render Free Web Service with build command pip install -r requirements.txt and start command python bot.py. RUN_MODE defaults to webhook. The live Render dashboard, actual environment settings, health-check path, current deploy SHA, webhook state, and Neon snapshot availability were not accessible; these remain explicitly unverified.
+- No live Telegram message, Render dashboard action, production secret access, database backup, migration, restore, deployment, or main-branch merge was performed.
+- Release blockers: confirm live Render settings; verify a pre-migration Neon backup/snapshot and rehearse restore on a disposable database; run a private Telegram smoke test with the user's secure token and private test chat ID. Production operations still require separate explicit approval.
+- Reminder delivery remains postponed.
+
+### Integration and CI correction (2026-12-31)
+
+- Chat 1 database migration safety work was integrated into feature/v3-series-anime through PR #1. Merge commit: 70614f3a805ba520952f5a16584fc9bb7a551a29.
+- GitHub Actions run 52837984969 completed successfully on that merge commit, including Python compilation and the unit/PostgreSQL integration test step.
+- Updated .github/workflows/ci.yml so pull requests targeting feature/v3-series-anime also run CI (previously only main was listed). Commit: a6aeeecd621b6710699fcd1cb31c72d25fa5aa9d. GitHub Actions run 52838319937 completed successfully.
+- Chat 2 remains isolated in work/chat2-external-api-reliability. A malformed argument separator in tmdb.py was corrected in commit 079077f080d6e1862a425df4fa4edde471a7e8be. Draft PR #2 targets feature/v3-series-anime but reports mergeable=false; do not merge until conflicts are resolved and CI passes against the current feature branch.
