@@ -35,6 +35,10 @@ class FakeConnection:
         self_test = unittest.TestCase()
         self_test.assertEqual(query.count("%s"), len(params))
         if query.startswith("WITH library_items"):
+            if len(params) > 6 and params[6] == "series":
+                return FakeCursor(rows=[
+                    ("series", 303, "A Series", 2022, "watching", 2, 8, "Shows", 4),
+                ])
             return FakeCursor(rows=[
                 ("movie", 101, "A Film", 2024, "unwatched", 0, None, "Films", 3),
                 ("anime", 202, "A Show", 2023, "watching", 4, 12, "Anime", 4),
@@ -53,7 +57,7 @@ class UnifiedLibraryTests(unittest.TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(rows[0][0], "movie")
         self.assertEqual(rows[0][8], 3)
-        self.assertEqual(rows[1][0], "anime")
+        self.assertEqual(rows[0][0], "series")
         self.assertEqual(rows[1][8], 4)
         self.assertEqual(len(connection.calls), 2)
 
