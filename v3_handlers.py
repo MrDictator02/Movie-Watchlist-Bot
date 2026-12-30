@@ -12,7 +12,7 @@ from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
 from database import (
-    add_tracked_show, find_group, get_library_page,
+    add_tracked_show, find_group, get_library_page, get_watched_history_page,
     get_connection, list_groups, list_watched_episodes, set_episode_watched,
     set_show_status, toggle_episode_watched,
 )
@@ -487,6 +487,33 @@ async def _show_episode_page(
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 
+async def history_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show watched movies and shows, including items removed from the library."""
+    loading = await update.effective_message.reply_text("📜 Loading your watched history...")
+    await _show_history(loading, update.effective_user.id, 0)
+
+
+async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
+    rows, total = await asyncio.to_thread(
+        get_watched_history_page, user_id, 5, max(0, offset)
+    )
+    lines = ["📜 Watched History", f"{total} title(s)", ""]
+    if not rows:
+        lines.append("You haven't watched anything yet.")
+    for content_type, provider, external_id, title, year, watched_count, watched_at in rows:
+        label = "🎬 Movie" if content_type == "movie" else ("🎌 Anime" if content_type == "anime" else "📺 Series")
+        year_text = f" ({year})" if year else ""
+        progress = "Watched" if content_type == "movie" else f"{watched_count} episode(s) watched"
+        lines.append(f"{label}: {title[:120]}{year_text}\n   {progress}")
+    buttons: list[list[InlineKeyboardButton]] = []
+    if offset > 0:
+        buttons.append([InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{max(0, offset - 5)}")])
+    if offset + 5 < total:
+        buttons.append([InlineKeyboardButton("Next ➡️", callback_data=f"hist:{offset + 5}")])
+    buttons.append([InlineKeyboardButton("⬅️ Home", callback_data="hist:home")])
+    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+
+
 async def v3_callback_router(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -500,6 +527,13 @@ async def v3_callback_router(
     await query.answer()
 
     try:
+        if action == "hist" and len(data) == 2:
+            if data[1] == "home":
+                await query.edit_message_text("Use /start to open the main menu.")
+                return
+            await _show_history(query.message, user_id, int(data[1]))
+            return
+
         if action == "v3pick" and len(data) == 3:
             token, index = data[1], int(data[2])
             state = _sessions(context).get(token)
