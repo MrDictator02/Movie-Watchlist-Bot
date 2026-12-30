@@ -223,7 +223,7 @@ def format_series(series: dict[str, Any]) -> str:
     return f"📺 {title} ({year})\n⭐ Rating: {rating_text}\n\n{overview}"
 
 
-DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing", "genre"}
+DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing", "genre", "year"}
 
 
 async def get_movie_genres(
@@ -258,6 +258,7 @@ async def discover_movies(
     region: str = "IN",
     session: aiohttp.ClientSession | None = None,
     genre_id: int | None = None,
+    year: int | None = None,
 ) -> dict[str, Any]:
     """Fetch a paginated TMDb movie-discovery collection."""
     api_key = os.getenv("TMDB_API_KEY")
@@ -272,6 +273,12 @@ async def discover_movies(
         genre_id = int(genre_id)
     elif genre_id is not None:
         raise ValueError("Genre ID can only be used with genre discovery.")
+    if category == "year":
+        if year is None or not 1870 <= int(year) <= 2100:
+            raise ValueError("A valid release year is required for year discovery.")
+        year = int(year)
+    elif year is not None:
+        raise ValueError("Release year can only be used with year discovery.")
     page = int(page)
     if not 1 <= page <= 500:
         raise ValueError("TMDb page must be between 1 and 500.")
@@ -288,8 +295,10 @@ async def discover_movies(
         params["region"] = region
     if category == "genre":
         params.update({"with_genres": int(genre_id), "sort_by": "popularity.desc"})
+    if category == "year":
+        params.update({"primary_release_year": int(year), "sort_by": "popularity.desc"})
 
-    endpoint = f"{TMDB_BASE_URL}/discover/movie" if category == "genre" else f"{TMDB_BASE_URL}/movie/{category}"
+    endpoint = f"{TMDB_BASE_URL}/discover/movie" if category in {"genre", "year"} else f"{TMDB_BASE_URL}/movie/{category}"
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
         async with active_session.get(
