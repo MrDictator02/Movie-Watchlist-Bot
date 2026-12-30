@@ -90,6 +90,8 @@ class ApiHttpReliabilityTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertNotIn("secret-value", str(caught.exception))
         self.assertNotIn("provider.invalid", str(caught.exception))
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertTrue(caught.exception.__suppress_context__)
         self.assertEqual(len(session.calls), 1)
 
     async def test_exhausted_retryable_http_error_is_sanitized(self):
@@ -102,6 +104,8 @@ class ApiHttpReliabilityTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.assertNotIn("secret-value", str(caught.exception))
         self.assertNotIn("provider.invalid", str(caught.exception))
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertTrue(caught.exception.__suppress_context__)
         self.assertEqual(len(session.calls), 3)
 
     async def test_retries_malformed_json_then_succeeds(self):
