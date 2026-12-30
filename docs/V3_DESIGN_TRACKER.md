@@ -662,3 +662,19 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Code commit: `dd14d9df358bcf91ab670d05b56e4735b4c63864`.
 - **Verification:** GitHub Actions run [52849813033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52849813033) completed its compile and unit/PostgreSQL integration test steps successfully. The log reports **103 tests, OK**.
 - **Scope:** feature branch only. No merge, deployment, production change, database operation, Telegram message, or reminder scheduling work was performed. The Render test-service isolation gate remains unresolved.
+
+### Follow-up: separate group scopes and watchlist UX (2026-12-31)
+
+- **Implemented on the V3 feature branch; CI verification pending.**
+- Added a group_type scope (movie or shows) to user groups and a one-time migration marker. On first migration, legacy group names are copied into the Series & Anime scope and existing tracked shows are remapped to those show-group IDs. Movie rows keep their original group IDs. Future groups are created only in the selected section.
+- Group listing, lookup, creation, rename, deletion, movie add, show add and show move now validate the matching group scope. Deleting a movie group moves only movies to Movies → General; deleting a Series & Anime group moves only tracked shows to Series & Anime → General. General cannot be renamed or deleted.
+- New command syntax:
+  - /newgroup Tollywood or /newgroup shows K-Drama
+  - /renamegroup movies Old Name | New Name or /renamegroup shows Old Name | New Name
+  - /deletegroup Tollywood or /deletegroup shows K-Drama
+- Added inline move actions for movies and Series & Anime titles. Each move validates that the destination belongs to the same section and user.
+- Added Continue Watching for series/anime marked watching, with episode progress and a Continue action.
+- Movie duplicate detection already existed at the database uniqueness layer; the add flow now gives a clearer duplicate warning and an Open Existing Group shortcut.
+- Failed movie, series and anime searches now retain the query and offer a Retry button. Retry remains user-triggered and does not schedule background work.
+- Settings notification preferences remain pending a precise notification scope. Existing reminder code/settings are legacy; anime and TV-series reminder scheduling remains postponed and was not activated or expanded here.
+- No merge, production deployment, production database operation, or Telegram message was performed for these changes.
