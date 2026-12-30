@@ -40,13 +40,56 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertIn("lib:all:3:0", callbacks)
-        self.assertIn("lib:movie:3:0", callbacks)
+        self.assertNotIn("lib:movie:3:0", callbacks)
         self.assertIn("lib:shows:3:0", callbacks)
         self.assertIn("lib:series:3:0", callbacks)
         self.assertIn("lib:anime:3:0", callbacks)
         self.assertIn("lib:shows:3:0", callbacks)
         self.assertNotIn("lib:shows:3:10", callbacks)
 
+
+
+    async def test_movie_group_filters_never_offer_series_or_anime(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio,
+            "to_thread",
+            new=AsyncMock(side_effect=[
+                ([], 0),
+                (12, "Tollywood"),
+            ]),
+        ):
+            await v3_handlers._show_library(message, 7, "movie", 12, 0)
+
+        markup = message.edit_text.await_args.kwargs["reply_markup"]
+        callbacks = [
+            button.callback_data
+            for row in markup.inline_keyboard
+            for button in row
+        ]
+        self.assertIn("lib:all:12:0", callbacks)
+        self.assertIn("lib:movie:12:0", callbacks)
+        self.assertFalse(any(
+            callback in {"lib:shows:12:0", "lib:series:12:0", "lib:anime:12:0"}
+            for callback in callbacks
+        ))
+
+    async def test_stale_group_id_is_rejected_instead_of_crossing_sections(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio,
+            "to_thread",
+            new=AsyncMock(side_effect=[
+                ([], 0),
+                None,
+                None,
+            ]),
+        ):
+            await v3_handlers._show_library(message, 7, "all", 12, 0)
+
+        message.edit_text.assert_awaited_once_with(
+            "That group is no longer available. Open My Lists and choose a group again."
+        )
 
     async def test_episode_page_does_not_fetch_provider_data_for_unowned_show(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()

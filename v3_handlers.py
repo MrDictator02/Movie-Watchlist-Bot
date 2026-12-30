@@ -13,7 +13,7 @@ from telegram.ext import ContextTypes
 from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, find_group, get_library_page, move_tracked_show, get_watched_history_page,
-    get_connection, list_groups, list_watched_episodes, set_episode_watched,
+    get_connection, get_group, list_groups, list_watched_episodes, set_episode_watched,
     set_show_status, toggle_episode_watched, toggle_watched,
 )
 from tmdb import format_series, get_series_details, get_series_season, search_series
@@ -139,14 +139,20 @@ async def _show_library(
     labels = {"all": "All Items", "movie": "Movies", "shows": "Series & Anime", "series": "Series", "anime": "Anime"}
     title = f"📚 My Lists — {labels[content_type]}"
 
+    group_scope = None
     if group_id:
-        group_scope = "movie" if content_type == "movie" else "shows"
-        groups = await asyncio.to_thread(list_groups, user_id, group_scope)
-        group_name = next((name for gid, name, _ in groups if gid == group_id), None)
-        if group_name is None:
-            await message.edit_text("That group is no longer available. Use /shows again.")
+        if content_type == "movie":
+            group_scope = "movie"
+        elif content_type in {"shows", "series", "anime"}:
+            group_scope = "shows"
+        else:
+            movie_group = await asyncio.to_thread(get_group, user_id, group_id, "movie")
+            group_scope = "movie" if movie_group else "shows"
+        group = await asyncio.to_thread(get_group, user_id, group_id, group_scope)
+        if group is None:
+            await message.edit_text("That group is no longer available. Open My Lists and choose a group again.")
             return
-        title += f" · {group_name}"
+        title += f" · {group[1]}"
 
     total_pages = max(1, (total + LIBRARY_PAGE_SIZE - 1) // LIBRARY_PAGE_SIZE)
     page = min(max(0, offset // LIBRARY_PAGE_SIZE), total_pages - 1)
@@ -162,17 +168,34 @@ async def _show_library(
         )
 
     lines = [title, f"{total} title(s)", ""]
-    keyboard: list[list[InlineKeyboardButton]] = [
-        [
+    if not group_id:
+        keyboard: list[list[InlineKeyboardButton]] = [
+            [
+                InlineKeyboardButton("All", callback_data="lib:all:0:0"),
+                InlineKeyboardButton("Movies", callback_data="lib:movie:0:0"),
+                InlineKeyboardButton("Shows", callback_data="lib:shows:0:0"),
+            ],
+            [
+                InlineKeyboardButton("Series", callback_data="lib:series:0:0"),
+                InlineKeyboardButton("Anime", callback_data="lib:anime:0:0"),
+            ]
+        ]
+    elif group_scope == "movie":
+        keyboard = [[
             InlineKeyboardButton("All", callback_data=f"lib:all:{group_id}:0"),
             InlineKeyboardButton("Movies", callback_data=f"lib:movie:{group_id}:0"),
-            InlineKeyboardButton("Shows", callback_data=f"lib:shows:{group_id}:0"),
-        ],
-        [
-            InlineKeyboardButton("Series", callback_data=f"lib:series:{group_id}:0"),
-            InlineKeyboardButton("Anime", callback_data=f"lib:anime:{group_id}:0"),
+        ]]
+    else:
+        keyboard = [
+            [
+                InlineKeyboardButton("All", callback_data=f"lib:all:{group_id}:0"),
+                InlineKeyboardButton("Shows", callback_data=f"lib:shows:{group_id}:0"),
+            ],
+            [
+                InlineKeyboardButton("Series", callback_data=f"lib:series:{group_id}:0"),
+                InlineKeyboardButton("Anime", callback_data=f"lib:anime:{group_id}:0"),
+            ],
         ]
-    ]
 
     if not rows:
         empty_messages = {
