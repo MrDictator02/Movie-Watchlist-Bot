@@ -70,6 +70,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_episode_callbacks_reject_negative_or_out_of_range_values(self):
         invalid_callbacks = (
+            "v3pick:private-token:-1",
+            "v3grp:private-token:-2",
             "v3page:42:1:-8",
             "v3page:42:1000:0",
             "v3toggle:42:1:0:0",
