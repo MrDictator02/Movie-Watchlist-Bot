@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import os
+import unittest
+from unittest.mock import patch
+
+from tmdb import discover_movies
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return False
+
+    def raise_for_status(self):
+        return None
+
+    async def json(self):
+        return self.payload
+
+
+class FakeSession:
+    closed = False
+
+    def __init__(self, payload):
+        self.payload = payload
+        self.calls = []
+
+    def get(self, url, params):
+        self.calls.append((url, params))
+        return FakeResponse(self.payload)
+
+
+class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.env = patch.dict(os.environ, {"TMDB_API_KEY": "test-key"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    async def test_popular_uses_popular_endpoint_and_normalizes_paging(self):
+        session = FakeSession({
+            "page": 2,
+            "total_pages": 9,
+            "total_results": 401,
+            "results": [{"id": 7, "title": "Example"}],
+        })
+
+        result = await discover_movies("popular", page=2, session=session)
+
+        url, params = session.calls[0]
+        self.assertTrue(url.endswith("/movie/popular"))
+        self.assertEqual(params["page"], 2)
+        self.assertNotIn("region", params)
+        self.assertEqual(result["page"], 2)
+        self.assertEqual(result["total_pages"], 9)
+        self.assertEqual(result["total_results"], 401)
+        self.assertEqual(result["results"][0]["title"], "Example")
+
+    async def test_upcoming_and_now_playing_apply_india_region(self):
+        for category in ("upcoming", "now_playing"):
+            with self.subTest(category=category):
+                session = FakeSession({"results": []})
+                await discover_movies(category, region="in", session=session)
+                url, params = session.calls[0]
+                self.assertTrue(url.endswith(f"/movie/{category}"))
+                self.assertEqual(params["region"], "IN")
+
+    async def test_top_rated_uses_its_own_endpoint(self):
+        session = FakeSession({"results": []})
+
+        await discover_movies("top_rated", session=session)
+
+        self.assertTrue(session.calls[0][0].endswith("/movie/top_rated"))
+
+    async def test_rejects_invalid_category_page_and_region(self):
+        session = FakeSession({"results": []})
+        with self.assertRaises(ValueError):
+            await discover_movies("trending", session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("popular", page=0, session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("upcoming", region="IND", session=session)
+        self.assertEqual(session.calls, [])
+
+    async def test_caps_tmdb_page_count_at_500(self):
+        session = FakeSession({"page": 1, "total_pages": 999, "results": []})
+
+        result = await discover_movies("popular", session=session)
+
+        self.assertEqual(result["total_pages"], 500)
+
+
+if __name__ == "__main__":
+    unittest.main()
