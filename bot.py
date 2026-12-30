@@ -51,6 +51,10 @@ logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+# httpx logs Telegram API request URLs at INFO level. Telegram bot tokens are
+# embedded in those URLs, so suppress request logging to prevent token leaks.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 MAX_QUERY_LENGTH = 100
