@@ -354,7 +354,14 @@ async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, s
         lines.append(f"{'✅' if done else '⬜'} Episode {number}: {name[:70]}")
         buttons.append([InlineKeyboardButton(("↩️ Unwatch " if done else "✅ Watched ") + f"E{number}", callback_data=f"v3toggle:{tracked_show_id}:{season_number}:{number}:{start}")])
     if not episode_rows:
-        lines.append("No episodes are listed by the provider yet.")
+        if content_type == "anime" and total_episodes is None:
+            lines.append(
+                "AniList has not provided the episode count for this anime.\n"
+                f"To track an episode manually, use:\n"
+                f"/episode {tracked_show_id} 0 EPISODE_NUMBER watched"
+            )
+        else:
+            lines.append("No episodes are listed by the provider yet.")
     nav = []
     if start > 0:
         nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3page:{tracked_show_id}:{season_number}:{start-size}"))
