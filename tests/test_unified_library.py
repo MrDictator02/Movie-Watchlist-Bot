@@ -34,7 +34,7 @@ class FakeConnection:
         self.calls.append((query, params))
         self_test = unittest.TestCase()
         self_test.assertEqual(query.count("%s"), len(params))
-        if query.startswith("SELECT content_type, item_id"):
+        if query.startswith("WITH library_items"):
             return FakeCursor(rows=[
                 ("movie", 101, "A Film", 2024, "unwatched", 0, None, "Films", 3),
                 ("anime", 202, "A Show", 2023, "watching", 4, 12, "Anime", 4),
