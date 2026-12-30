@@ -179,6 +179,34 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
             await discover_movies("popular", runtime_max=90, session=session)
         self.assertEqual(session.calls, [])
 
+    async def test_surprise_me_selects_from_a_random_popular_page(self):
+        from tmdb import get_random_popular_movie
+        from unittest.mock import AsyncMock, patch
+
+        discover = AsyncMock(side_effect=[
+            {"page": 1, "total_pages": 8, "results": [{"id": 1}]},
+            {"page": 4, "total_pages": 8, "results": [{"id": 4}, {"id": 5}]},
+        ])
+        with (
+            patch("tmdb.discover_movies", discover),
+            patch("tmdb.secrets.randbelow", return_value=3),
+            patch("tmdb.secrets.choice", side_effect=lambda rows: rows[1]),
+        ):
+            movie = await get_random_popular_movie()
+
+        self.assertEqual(movie, {"id": 5})
+        self.assertEqual(discover.await_count, 2)
+        self.assertEqual(discover.await_args_list[1].kwargs["page"], 4)
+
+    async def test_surprise_me_returns_none_when_popular_list_is_empty(self):
+        from tmdb import get_random_popular_movie
+        from unittest.mock import AsyncMock, patch
+
+        with patch("tmdb.discover_movies", new=AsyncMock(return_value={"total_pages": 1, "results": []})):
+            movie = await get_random_popular_movie()
+
+        self.assertIsNone(movie)
+
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
 
