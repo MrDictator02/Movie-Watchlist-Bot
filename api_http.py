@@ -75,10 +75,11 @@ async def _request_with_retries(
                                 ) from exc
                             delay = min(MAX_RETRY_DELAY, 0.25 * (2 ** attempt))
             await asyncio.sleep(delay)
-        except aiohttp.ClientResponseError:
-            # Non-retryable HTTP errors (for example 401/404) should surface
-            # immediately; retryable server statuses were handled above.
-            raise
+        except aiohttp.ClientResponseError as exc:
+            # Never propagate request_info/URL: TMDb API keys are query params.
+            raise RuntimeError(
+                f"{provider} returned HTTP {exc.status}."
+            ) from exc
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
             if attempt + 1 >= max_attempts:
                 raise RuntimeError(
