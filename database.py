@@ -994,7 +994,7 @@ def schedule_episode_reminder(
                 claimed_until = NULL,
                 last_error = NULL,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE episode_reminders.status <> 'sent'
+            WHERE episode_reminders.status NOT IN ('sent', 'processing')
             RETURNING id
             """,
             (
@@ -1084,6 +1084,7 @@ def claim_due_episode_reminders(
                     (r.status = 'processing' AND r.claimed_until <= CURRENT_TIMESTAMP)
                 )
                   AND r.airing_at > CURRENT_TIMESTAMP
+                  AND r.attempt_count < 5
                 ORDER BY r.scheduled_at, r.id
                 FOR UPDATE OF r SKIP LOCKED
                 LIMIT %s
