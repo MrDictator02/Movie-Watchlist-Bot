@@ -13,9 +13,10 @@ from telegram.ext import ContextTypes
 from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, find_group, get_library_page,
-    list_groups, set_episode_watched, set_show_status, toggle_episode_watched,
+    get_connection, list_groups, list_watched_episodes, set_episode_watched,
+    set_show_status, toggle_episode_watched,
 )
-from tmdb import format_series, get_series_details, search_series
+from tmdb import format_series, get_series_details, get_series_season, search_series
 
 
 SEARCH_LIMIT = 5
@@ -195,6 +196,7 @@ async def _show_library(
             InlineKeyboardButton("Drop", callback_data=f"v3st:{item_id}:dropped")
         )
         keyboard.append(status_buttons)
+        keyboard.append([InlineKeyboardButton("📖 Episodes", callback_data=f"v3ep:{item_id}:0")])
     nav = []
     if page > 0:
         nav.append(
@@ -299,6 +301,60 @@ async def episode_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await update.effective_message.reply_text(
         f"✅ Season {season}, episode {episode}: {'Watched' if state else 'Unwatched'}."
     )
+
+
+async def _get_owned_show(user_id: int, tracked_show_id: int):
+    def read():
+        with get_connection() as conn:
+            return conn.execute(
+                "SELECT provider, external_id, content_type, total_episodes FROM tracked_shows WHERE user_id = %s AND id = %s",
+                (user_id, tracked_show_id),
+            ).fetchone()
+    row = await asyncio.to_thread(read)
+    if not row:
+        return None
+    return str(row[0]), int(row[1]), str(row[2]), int(row[3]) if row[3] is not None else None
+
+
+async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, season_number: int, offset: int = 0) -> None:
+    show = await _get_owned_show(user_id, tracked_show_id)
+    if not show:
+        await message.edit_text("This series/anime is no longer in your library.")
+        return
+    provider, external_id, content_type, total_episodes = show
+    if content_type == "series":
+        season = await get_series_season(external_id, season_number, None)
+        episode_rows = [(int(ep.get("episode_number") or 0), str(ep.get("name") or "Episode")) for ep in (season.get("episodes") or []) if int(ep.get("episode_number") or 0) > 0]
+        season_name = str(season.get("name") or f"Season {season_number}")
+    else:
+        episode_rows = [(n, f"Episode {n}") for n in range(1, max(0, int(total_episodes or 0)) + 1)]
+        season_name = "Anime episodes"
+    watched = await asyncio.to_thread(list_watched_episodes, user_id, tracked_show_id, season_number)
+    if watched is None:
+        await message.edit_text("This series/anime is no longer in your library.")
+        return
+    watched_set = set(watched)
+    size = 8
+    total = len(episode_rows)
+    page = min(max(0, offset // size), max(0, (total - 1) // size))
+    start = page * size
+    lines = [f"📖 {season_name}", f"Season {season_number} · {len(watched_set)} watched · {total} listed", ""]
+    buttons = []
+    for number, name in episode_rows[start:start + size]:
+        done = number in watched_set
+        lines.append(f"{'✅' if done else '⬜'} Episode {number}: {name[:70]}")
+        buttons.append([InlineKeyboardButton(("↩️ Unwatch " if done else "✅ Watched ") + f"E{number}", callback_data=f"v3toggle:{tracked_show_id}:{season_number}:{number}:{start}")])
+    if not episode_rows:
+        lines.append("No episodes are listed by the provider yet.")
+    nav = []
+    if start > 0:
+        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3page:{tracked_show_id}:{season_number}:{start-size}"))
+    if start + size < total:
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3page:{tracked_show_id}:{season_number}:{start+size}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton("⬅️ Back to Library", callback_data="lib:all:0:0")])
+    await message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 
 async def v3_callback_router(
@@ -407,6 +463,36 @@ async def v3_callback_router(
                 )
             else:
                 await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
+            return
+
+        if action == "v3ep" and len(data) == 3:
+            tracked_show_id = int(data[1])
+            show = await _get_owned_show(user_id, tracked_show_id)
+            if not show:
+                await query.edit_message_text("This series/anime is no longer in your library.")
+                return
+            _, external_id, content_type, _ = show
+            if content_type == "series":
+                details = await get_series_details(external_id, context.application.bot_data.get("tmdb_session"))
+                seasons = [x for x in (details.get("seasons") or []) if int(x.get("season_number", -1)) >= 0]
+                rows = [[InlineKeyboardButton(f"Season {int(x.get('season_number', 0))} · {int(x.get('episode_count') or 0)} eps", callback_data=f"v3page:{tracked_show_id}:{int(x.get('season_number', 0))}:0")] for x in seasons]
+                await query.edit_message_text(f"📺 {details.get('name') or 'Series'}\\nChoose a season:", reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+            else:
+                await _show_episode_page(query.message, user_id, tracked_show_id, 0, 0)
+            return
+
+        if action == "v3page" and len(data) == 4:
+            await _show_episode_page(query.message, user_id, int(data[1]), int(data[2]), int(data[3]))
+            return
+
+        if action == "v3toggle" and len(data) == 5:
+            tracked_show_id, season_number, episode_number, offset = map(int, data[1:])
+            watched = await asyncio.to_thread(list_watched_episodes, user_id, tracked_show_id, season_number)
+            if watched is None:
+                await query.edit_message_text("This series/anime is no longer in your library.")
+                return
+            await asyncio.to_thread(set_episode_watched, user_id, tracked_show_id, season_number, episode_number, episode_number not in set(watched))
+            await _show_episode_page(query.message, user_id, tracked_show_id, season_number, offset)
             return
 
         if action == "v3st" and len(data) == 3:
