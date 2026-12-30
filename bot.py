@@ -41,7 +41,7 @@ from database import (
     remove_movie,
     toggle_watched,
 )
-from tmdb import format_movie, search_movie
+from tmdb import discover_movies, format_movie, search_movie
 from v3_handlers import anime_command, episode_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 
@@ -106,6 +106,58 @@ def _get_search_session(
     context: ContextTypes.DEFAULT_TYPE, token: str
 ) -> dict[str, Any] | None:
     return _get_user_sessions(context).get(token)
+
+def _get_discover_sessions(context: ContextTypes.DEFAULT_TYPE) -> dict[str, dict[str, Any]]:
+    sessions = context.user_data.setdefault("discover_sessions", {})
+    while len(sessions) > MAX_SEARCH_SESSIONS:
+        sessions.pop(next(iter(sessions)))
+    return sessions
+
+
+def _new_discover_session(context: ContextTypes.DEFAULT_TYPE, category: str, payload: dict[str, Any]) -> str:
+    sessions = _get_discover_sessions(context)
+    token = secrets.token_urlsafe(6).rstrip("=")
+    while token in sessions:
+        token = secrets.token_urlsafe(6).rstrip("=")
+    sessions[token] = {
+        "category": category,
+        "page": int(payload.get("page") or 1),
+        "total_pages": int(payload.get("total_pages") or 1),
+        "total_results": int(payload.get("total_results") or 0),
+        "results": payload.get("results") or [],
+    }
+    while len(sessions) > MAX_SEARCH_SESSIONS:
+        sessions.pop(next(iter(sessions)))
+    return token
+
+
+def _discover_keyboard(token: str, state: dict[str, Any]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for index, movie in enumerate(state["results"][:SEARCH_PAGE_SIZE]):
+        rows.append([InlineKeyboardButton(_movie_label(movie), callback_data=f"dr:{token}:{index}")])
+    nav: list[InlineKeyboardButton] = []
+    if int(state["page"]) > 1:
+        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"dp:{token}:p"))
+    if int(state["page"]) < int(state["total_pages"]):
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"dp:{token}:n"))
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    return InlineKeyboardMarkup(rows)
+
+
+def _discover_text(state: dict[str, Any]) -> str:
+    labels = {
+        "popular": "Popular Movies",
+        "top_rated": "Top Rated Movies",
+        "upcoming": "Upcoming Movies",
+        "now_playing": "Now Playing in India",
+    }
+    return (
+        f"🧭 {labels.get(state['category'], 'Discover Movies')}\\n"
+        f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\\n\\n"
+        "Choose a movie to view its details."
+    )
 
 
 def _movie_label(movie: dict[str, Any]) -> str:
@@ -663,9 +715,13 @@ async def callback_router(
                 return
             if choice == "discover":
                 await query.edit_message_text(
-                    "🧭 Discover is not ready yet. We're building it next.",
+                    "🧭 Discover Movies\\nChoose a collection:",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                        [InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular")],
+                        [InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated")],
+                        [InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming")],
+                        [InlineKeyboardButton("🎟 Now Playing (India)", callback_data="dcat:now_playing")],
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
                 return
@@ -696,6 +752,73 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "dcat" and len(data) == 2:
+            category = data[1]
+            if category not in {"popular", "top_rated", "upcoming", "now_playing"}:
+                await _edit_text_or_caption(message, "That Discover category is not available.")
+                return
+            status_message = await message.edit_text("🧭 Loading movies…")
+            payload = await discover_movies(
+                category, page=1, region="IN",
+                session=context.application.bot_data.get("tmdb_session"),
+            )
+            if not payload["results"]:
+                await status_message.edit_text("No movies found in this collection.")
+                return
+            token = _new_discover_session(context, category, payload)
+            state = _get_discover_sessions(context).get(token)
+            assert state is not None
+            await status_message.edit_text(
+                _discover_text(state),
+                reply_markup=_discover_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
+            return
+
+        if action == "dp" and len(data) == 3:
+            token, direction = data[1], data[2]
+            state = _get_discover_sessions(context).get(token)
+            if not state:
+                await _edit_text_or_caption(message, "⌛ This Discover page expired. Open Discover again.")
+                return
+            next_page = int(state["page"]) + (1 if direction == "n" else -1)
+            if direction not in {"n", "p"} or not 1 <= next_page <= int(state["total_pages"]):
+                await query.answer("No more pages.")
+                return
+            payload = await discover_movies(
+                state["category"], page=next_page, region="IN",
+                session=context.application.bot_data.get("tmdb_session"),
+            )
+            state.update({
+                "page": int(payload.get("page") or next_page),
+                "total_pages": int(payload.get("total_pages") or next_page),
+                "total_results": int(payload.get("total_results") or 0),
+                "results": payload.get("results") or [],
+            })
+            await message.edit_text(
+                _discover_text(state),
+                reply_markup=_discover_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
+            return
+
+        if action == "dr" and len(data) == 3:
+            token, index = data[1], int(data[2])
+            state = _get_discover_sessions(context).get(token)
+            if not state or not 0 <= index < len(state["results"]):
+                await _edit_text_or_caption(message, "⌛ This Discover selection expired. Open Discover again.")
+                return
+            movie = state["results"][index]
+            search_token = _new_search_session(
+                context, str(movie.get("title") or "Discover selection"),
+                {"results": [movie], "page": 1, "total_pages": 1, "total_results": 1},
+            )
+            search_state = _get_search_session(context, search_token)
+            assert search_state is not None
+            search_state["selected_movie"] = movie
+            await _send_movie_details(message, movie, search_token)
+            return
 
         if action == "hm" and len(data) == 2 and data[1] == "movies":
             await _show_group_menu(
