@@ -86,6 +86,12 @@ class PostgresAiringReminderTests(unittest.TestCase):
             show_external_id, "Scoped Anime", 2026, None, 12,
         )
         self.assertEqual(show_result, "added")
+        with database.get_connection() as conn:
+            scoped_show_row = conn.execute(
+                "SELECT id FROM tracked_shows WHERE user_id = %s AND provider = 'anilist' AND external_id = %s",
+                (self.user_id, show_external_id),
+            ).fetchone()
+        scoped_show_id = int(scoped_show_row[0])
 
         movie_groups = {row[0]: row for row in database.list_groups(self.user_id, "movie")}
         show_groups = {row[0]: row for row in database.list_groups(self.user_id, "shows")}
@@ -106,8 +112,9 @@ class PostgresAiringReminderTests(unittest.TestCase):
         deleted, moved, _ = database.delete_group(self.user_id, show_group[0], "shows")
         self.assertTrue(deleted)
         self.assertEqual(moved, 1)
-        self.assertTrue(database.get_tracked_show(self.user_id, self.show_id))
-        self.assertTrue(database.get_tracked_show(self.user_id, database.get_tracked_show(self.user_id, self.show_id)[0]))
+        moved_show = database.get_tracked_show(self.user_id, scoped_show_id)
+        self.assertIsNotNone(moved_show)
+        self.assertNotEqual(moved_show[1], show_group[0])
 
     def test_shows_library_filter_excludes_movies(self):
         movie_id = int(time.time_ns() % 2_000_000_000) + 1
