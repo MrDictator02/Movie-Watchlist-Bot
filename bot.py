@@ -225,10 +225,8 @@ def _movie_details_keyboard(
             "⭐ Remove Favourite" if is_favorite else "⭐ Add to Favourites",
             callback_data=f"mf:{token}",
         )],
-        [
-            InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
-            InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
-        ],
+        [InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}")],
+        [InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ]
     return InlineKeyboardMarkup(rows)
@@ -319,18 +317,7 @@ def _search_results_keyboard(
 
 
 def _search_results_text(session: dict[str, Any]) -> str:
-    start = int(session["offset"]) + 1
-    end = min(int(session["offset"]) + SEARCH_PAGE_SIZE, len(session["results"]))
-    total = int(session["total_results"])
-    tmdb_page = int(session["tmdb_page"])
-    return (
-        f"🔎 Results for: {session['query']}\n"
-        f"Showing {start}–{end} of the results on TMDb page {tmdb_page}.\n"
-        f"TMDb reports {total} matching movies.\n\n"
-        "Choose the correct movie below."
-    )
-
-
+    return f"🔎 {session['query']}\\nSelect a movie:"
 def _group_keyboard(groups: list[tuple[int, str, int]], prefix: str = "wg") -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for group_id, name, count in groups:
