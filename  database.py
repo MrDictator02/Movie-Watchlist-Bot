@@ -33,3 +33,20 @@ def get_watchlist(user_id):
         ).fetchall()
 
     return rows
+
+
+def mark_watched(user_id, movie_id):
+    database_url = os.getenv("DATABASE_URL")
+
+    with psycopg.connect(database_url) as conn:
+        result = conn.execute(
+            """
+            UPDATE watchlist
+            SET watched = TRUE
+            WHERE user_id = %s AND movie_id = %s
+            """,
+            (user_id, movie_id)
+        )
+
+    return result.rowcount > 0
+
