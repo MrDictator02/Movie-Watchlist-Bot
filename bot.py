@@ -317,7 +317,7 @@ def _search_results_keyboard(
 
 
 def _search_results_text(session: dict[str, Any]) -> str:
-    return f"🔎 {session['query']}\\nSelect a movie:"
+    return f"🔎 {session['query']}\nSelect a movie:"
 
 
 def _group_keyboard(groups: list[tuple[int, str, int]], prefix: str = "wg") -> InlineKeyboardMarkup:
