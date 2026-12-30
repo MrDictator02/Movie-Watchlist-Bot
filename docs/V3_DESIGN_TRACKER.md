@@ -367,3 +367,17 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Commits:** code fix `afa4074b69266bc391cbadb058d2c87d5c1f0689`; regression test `e77c4bbd6864e13f8a6950a66c823f23af25725a`.
 - **Verification:** pending GitHub Actions run for the test commit; do not treat the test as passed until CI reports success.
 - **Scope:** branch-only code/test changes. No merge, deployment, production changes, or reminder work.
+
+
+### Verification: series search navigation fix (2026-12-31)
+
+- GitHub Actions Python CI run `52828834479` completed successfully, including Python compilation and offline unit tests. The run covered the series-search line-break fix and its regression test.
+
+### Follow-up: empty Discover collection navigation (2026-12-31)
+
+- **Bug found:** an empty Popular, Top Rated, Upcoming, or Now Playing response showed a plain message with no way back to Discover.
+- **Fix:** added a Discover menu button to the empty-collection message in `bot.py`.
+- **Regression coverage:** added `tests/test_discover_navigation.py` to verify the empty collection response includes the correct back button.
+- **Commits:** implementation `e8ad8784129e53989dca1b6b02b2074d601cb9e4`; test `5a5cf9a2cff0268f68b65f966f22e38c0a11029b`.
+- **Verification:** new CI run pending; do not treat this second fix as tested until CI completes.
+- **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
