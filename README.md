@@ -1,6 +1,6 @@
 # Movie Watchlist Telegram Bot — V3 development branch
 
-A single Telegram bot for Movies, TV Series and Anime. Movies and shows share user-owned groups; series and anime are stored separately from movies and support episode progress in PostgreSQL.
+A single Telegram bot for Movies, TV Series and Anime. Movies use their own user-owned groups; TV Series and Anime use a separate group collection. Series/anime support episode progress in PostgreSQL.
 
 ## V3 features implemented on this branch
 
@@ -13,7 +13,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 - Discover includes Popular, Top Rated, Upcoming and Now Playing collections, plus Genre, Release Year, Runtime and Surprise Me filters. Upcoming and Now Playing default to India (IN).
 - Movie Favourites are separate from watchlist/watched status; Like and Dislike are separate, mutually exclusive reactions.
 - My Lists combines movies, series and anime with All Items, Movies, Series & Anime, Series and Anime filters; Favourites and Watched History have their own screens.
-- Movies, series and anime share the existing user-owned groups.
+- Movie groups and Series & Anime groups are separate. A group created in one section never appears in the other.
 - Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
 - **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
 - Older reminder-worker code and related settings/database structures may still exist on this development branch. Their presence is historical/unfinished code, not approval to run them or change production behaviour.
@@ -23,11 +23,13 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 
 - `/search movie name` displays inline TMDb results. Select a movie to see its details and poster, then tap **Add to Watchlist** and choose a group.
 - `/add movie name` uses the same interactive flow. It no longer silently adds the first search result.
-- Create user-owned groups such as Hollywood, Bollywood, Anime, etc. with `/newgroup Hollywood`.
-- `/groups` shows all your groups. `/watchlist` opens the group picker. `/watchlist Hollywood` opens one group directly.
-- Each movie in a watchlist has inline **Watched/Unwatch** and **Remove** actions. Removing asks for confirmation. Movie IDs are not needed.
-- `/deletegroup Hollywood` asks for confirmation and moves that group's movies to General; it does not delete the movies.
-- Search and watchlists are paginated.
+- Create movie groups with `/newgroup Tollywood` and Series & Anime groups with `/newgroup shows K-Drama`.
+- `/groups` shows movie groups. The Series & Anime menu has its own group picker. `/watchlist` opens movie groups; `/watchlist Hollywood` opens a movie group directly.
+- Each movie in a watchlist has inline **Watched/Unwatch**, **Remove**, and **Move** actions. Removing asks for confirmation. Duplicate additions are detected and offer a shortcut to the existing group.
+- `/deletegroup Hollywood` asks for confirmation and moves that group's movies to Movies → General. Use `/deletegroup shows K-Drama` for Series & Anime; items are moved, not deleted.
+- Rename with `/renamegroup movies Old Name | New Name` or `/renamegroup shows Old Name | New Name`. Move individual movies, series and anime between groups using their inline **Move** buttons.
+- Search and watchlists are paginated. Failed movie, series and anime searches now offer a Retry button.
+- Series & Anime group browsing includes a Continue Watching view for titles marked Watching.
 - The bot reuses one asynchronous HTTP session for TMDb requests, uses a small PostgreSQL connection pool, and runs database calls off the Telegram event loop.
 
 ## Commands
@@ -45,10 +47,11 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 | `/episode show_id season episode watched` | Mark an episode watched (use `unwatched` to undo) |
 | `/add movie name` | Search and add using the interactive flow |
 | `/groups` | List watchlist groups |
-| `/newgroup group name` | Create a group (up to 40 characters) |
+| `/newgroup [movies|shows] group name` | Create a movie or Series & Anime group (up to 40 characters) |
 | `/watchlist` | Choose a group |
 | `/watchlist group name` | Open a group directly |
-| `/deletegroup group name` | Confirm deletion; movies move to General |
+| `/deletegroup [movies|shows] group name` | Confirm deletion; items move to that section's General group |
+| `/renamegroup [movies|shows] old name | new name` | Rename a group |
 | `/watched` | Show how to use inline watched actions |
 | `/remove` | Show how to use inline remove actions |
 
@@ -56,7 +59,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 
 On startup, `init_db()` creates `watchlist_groups` and adds `group_id` to the existing `watchlist` table when needed. Every pre-existing movie is assigned to its owner's `General` group. The migration is idempotent, preserves movie rows and their watched states, and adds a composite foreign key so a movie cannot reference another user's group. A movie remains unique per Telegram user across all groups.
 
-Deleting a custom group moves its movies, series and anime to General inside one database transaction. The General group cannot be deleted.
+Deleting a custom group moves only its own section's items to that section's General group inside one database transaction. Movie and show group names can be identical without crossing sections. The General group cannot be deleted.
 
 **Back up your Neon database before deploying any schema migration.** The startup migration is transactional: a failed migration rolls back its schema and data changes as a unit. This does not replace a backup. For a production rollback, restore a pre-migration Neon snapshot/backup using the provider's documented restore process; do not try to reverse the migration by manually dropping columns, constraints, or tables. Rehearse the snapshot/restore procedure against a disposable database before any production release. No production migration or restore is authorized by this development work.
 
