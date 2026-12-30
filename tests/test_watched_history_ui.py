@@ -65,5 +65,34 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(callbacks, ["hist:home"])
 
 
+    async def test_back_to_results_uses_a_real_line_break(self):
+        query = type("CallbackQuery", (), {
+            "data": "v3results:token1",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "token1": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "query": "Example",
+                        "results": [{"id": 1, "name": "Example Series"}],
+                    }
+                }
+            }
+        })()
+        update = type("Update", (), {"callback_query": query})()
+
+        await v3_handlers.v3_callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        rendered = query.edit_message_text.await_args.args[0]
+        self.assertIn("results for: Example\nChoose", rendered)
+        self.assertNotIn(r"\nChoose", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()
