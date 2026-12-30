@@ -532,14 +532,14 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
         label = "🎬 Movie" if content_type == "movie" else ("🎌 Anime" if content_type == "anime" else "📺 Series")
         year_text = f" ({year})" if year else ""
         progress = "Watched" if content_type == "movie" else f"{watched_count} episode(s) watched"
-        lines.append(f"{label}: {title[:120]}\\n   {progress}")
+        lines.append(f"{label}: {title[:120]}\n   {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
     if page > 0:
         buttons.append([InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{(page - 1) * page_size}")])
     if page + 1 < total_pages:
         buttons.append([InlineKeyboardButton("Next ➡️", callback_data=f"hist:{(page + 1) * page_size}")])
     buttons.append([InlineKeyboardButton("⬅️ Home", callback_data="hist:home")])
-    await message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 async def v3_callback_router(
     update: Update,
