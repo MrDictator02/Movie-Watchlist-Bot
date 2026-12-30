@@ -114,7 +114,7 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'plan_to_watch'
                     CHECK (status IN ('plan_to_watch', 'watching', 'completed', 'on_hold', 'dropped')),
                 total_episodes INTEGER CHECK (total_episodes IS NULL OR total_episodes >= 0),
-                airing_schedule_synced_at TIMESTAMPTZ,
+                airing_schedule_checked_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 CONSTRAINT tracked_shows_provider_type_check CHECK (
@@ -197,11 +197,11 @@ def init_db() -> None:
         # Reminder claims are leased so a second worker cannot send the same
         # reminder concurrently. Expired leases are eligible for recovery.
         conn.execute(
-            "ALTER TABLE tracked_shows ADD COLUMN IF NOT EXISTS airing_schedule_synced_at TIMESTAMPTZ"
+            "ALTER TABLE tracked_shows ADD COLUMN IF NOT EXISTS airing_schedule_checked_at TIMESTAMPTZ"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS tracked_shows_anime_sync_idx "
-            "ON tracked_shows (airing_schedule_synced_at NULLS FIRST, id) "
+            "ON tracked_shows (airing_schedule_checked_at NULLS FIRST, id) "
             "WHERE provider = 'anilist' AND status NOT IN ('completed', 'dropped')"
         )
 
@@ -674,27 +674,36 @@ def list_anime_for_schedule_sync(
 ) -> list[tuple[int, int, int]]:
     """Return active AniList anime whose airing schedule needs refreshing.
 
-    Rows are (user_id, tracked_show_id, AniList media_id). A successful sync
-    updates the per-show timestamp so frequent worker runs do not repeatedly
-    call AniList for the same title.
+    Rows are (user_id, tracked_show_id, AniList media_id). Selected rows are
+    marked as attempted before returning, so failed provider calls also receive
+    a 30-minute retry delay and cannot starve other saved titles.
     """
     limit = max(1, min(int(limit), 100))
     stale_after_minutes = max(5, min(int(stale_after_minutes), 1440))
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT user_id, id, external_id
-            FROM tracked_shows
-            WHERE provider = 'anilist'
-              AND content_type = 'anime'
-              AND status NOT IN ('completed', 'dropped')
-              AND (
-                    airing_schedule_synced_at IS NULL
-                    OR airing_schedule_synced_at
-                       <= CURRENT_TIMESTAMP - make_interval(mins => %s)
-              )
-            ORDER BY airing_schedule_synced_at NULLS FIRST, id
-            LIMIT %s
+            WITH due AS (
+                SELECT user_id, id
+                FROM tracked_shows
+                WHERE provider = 'anilist'
+                  AND content_type = 'anime'
+                  AND status NOT IN ('completed', 'dropped')
+                  AND (
+                        airing_schedule_checked_at IS NULL
+                        OR airing_schedule_checked_at
+                           <= CURRENT_TIMESTAMP - make_interval(mins => %s)
+                  )
+                ORDER BY airing_schedule_checked_at NULLS FIRST, id
+                LIMIT %s
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE tracked_shows AS s
+            SET airing_schedule_checked_at = CURRENT_TIMESTAMP
+            FROM due
+            WHERE s.user_id = due.user_id
+              AND s.id = due.id
+            RETURNING s.user_id, s.id, s.external_id
             """,
             (stale_after_minutes, limit),
         ).fetchall()
@@ -807,15 +816,6 @@ def sync_anime_airing_schedule(
             ).fetchone()
             if row:
                 created_or_updated += 1
-
-        conn.execute(
-            """
-            UPDATE tracked_shows
-            SET airing_schedule_synced_at = CURRENT_TIMESTAMP
-            WHERE user_id = %s AND id = %s
-            """,
-            (user_id, tracked_show_id),
-        )
 
     return created_or_updated, cancelled_stale
 
