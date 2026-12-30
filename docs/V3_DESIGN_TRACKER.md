@@ -99,7 +99,7 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - [x] Draft the AniList permission request.
 - [x] Send the request to contact@anilist.co (user-confirmed; mailbox verification and exact sent timestamp not available in this review).
 - [ ] Record AniList's written response and any conditions.
-- [ ] Review Kitsu's official API terms and test catalogue/episode/airing coverage.
+- [x] Review Kitsu's published API documentation and attempt official terms/live-endpoint verification (terms and live calls remain inaccessible; legal/technical gate still open).
 - [x] Screen MyAnimeList's official API documentation entry points and developer registration requirements (full agreement text still unavailable; legal gate remains open).
 - [ ] Exclude providers whose terms prohibit competing trackers.
 - [ ] Select a provider only after both legal-use and technical checks pass.
@@ -253,3 +253,22 @@ References:
 - Developer setup notes describing registration and agreement acceptance (secondary): https://github.com/nurkholiqansori/Get-API-MyAnimeList
 
 This is a preliminary screening, not legal advice or provider authorization.
+
+
+### Follow-up: Kitsu terms and public API verification attempt (2026-12-31)
+
+- **Terms result: STILL UNRESOLVED.** The official Kitsu terms URL (https://kitsu.io/terms) is accessible only as a JavaScript-required placeholder in the research environment. The API documentation links to those terms, but does not reproduce their legal text. No reliable public copy of the current terms was found. This means we still cannot establish permission for a third-party Telegram tracker, data retention/caching, redistribution, attribution, or commercial use. Do not integrate Kitsu or persist Kitsu IDs until the actual terms are reviewed or Kitsu gives written permission.
+- **Important documentation clarification:** the official Kitsu API docs say most public-facing GET endpoints do not require authentication. They also say OAuth app registration has **not yet been implemented** in the documented API flow, despite describing client credentials. Do not rely on the sample client credentials in the docs as production credentials. Keep requests read-only and unauthenticated if/when a permitted test is performed; do not ask users for Kitsu passwords or link their Kitsu accounts.
+- **Search implementation caution:** Kitsu documents text filtering on the anime endpoint and pagination (default 10, maximum 20 for standard routes). It also points to Algolia for more advanced search. The docs warn that Algolia keys are dynamic and, when obtained for an authenticated user, can expose private account information and must not be shared. Do not copy/share user-specific Algolia keys or assume the documented search integration is suitable for a shared bot.
+- **Catalogue capability:** official docs expose anime metadata including titles, descriptions, poster images, average rating, start/end dates, status, episode count, subtype and an episodes relationship. This supports a possible catalogue/details use case, subject to permission.
+- **Live endpoint check:** attempted read-only public anime search and episode-list GET requests through the research environment, but both endpoints were inaccessible there. No live API response, uptime, rate-limit behaviour, or representative catalogue/episode data was verified. Do not mark live testing as passed.
+- **Reminder limitation remains:** documented episode air dates are date-only; no confirmed episode-level timestamp/timezone was established. Kitsu is not approved as an exact-time reminder provider.
+- **Decision unchanged:** Kitsu remains a technical candidate only. The API documentation's Apache 2.0 label applies to the documentation/specification and does not establish a licence for Kitsu's catalogue data. Legal permission is the blocking gate; live read-only testing is a later gate.
+- **No application code, database, provider IDs, production configuration, or reminder scheduling changed.
+
+References:
+- Kitsu official API documentation, public GET access, OAuth/app-registration notes, search/pagination, Algolia key warnings and anime fields: https://hummingbird-me.github.io/api-docs/
+- Kitsu official Terms of Service (JavaScript placeholder; substantive terms not retrievable): https://kitsu.io/terms
+- Read-only endpoint attempts could not be verified by the research environment; no live-test result is claimed.
+
+This is a preliminary technical screening, not legal advice or provider authorization.
