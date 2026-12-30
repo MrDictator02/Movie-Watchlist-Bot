@@ -37,6 +37,8 @@ from database import (
     get_group,
     get_movie_title,
     get_movie_preference,
+    get_user_settings,
+    set_episode_reminders_enabled,
     get_favourites_page,
     set_movie_favourite,
     set_movie_reaction,
@@ -856,10 +858,21 @@ async def callback_router(
                 )
                 return
             if choice == "settings":
+                preferences = await asyncio.to_thread(get_user_settings, user_id)
+                enabled = preferences["episode_reminders_enabled"]
+                status = "ON" if enabled else "OFF"
                 await query.edit_message_text(
-                    "⚙️ Settings are not ready yet. Your current lists and reminders are unchanged.",
+                    "⚙️ Settings\\n\\n"
+                    f"Episode reminders: {status}\\n"
+                    "Reminder time: 30 minutes before airing\\n"
+                    "Times shown in: India Standard Time (IST)\\n\\n"
+                    "You can turn episode reminders on or off here. Existing lists and watch progress are not affected.",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                        [InlineKeyboardButton(
+                            "🔕 Turn reminders OFF" if enabled else "🔔 Turn reminders ON",
+                            callback_data=f"sett:reminders:{0 if enabled else 1}",
+                        )],
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
                 return
@@ -882,6 +895,24 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "sett" and len(data) == 3 and data[1] == "reminders":
+            if data[2] not in {"0", "1"}:
+                await _edit_text_or_caption(message, "That setting is not valid. Open Settings again.")
+                return
+            enabled = data[2] == "1"
+            await asyncio.to_thread(set_episode_reminders_enabled, user_id, enabled)
+            status = "ON" if enabled else "OFF"
+            await query.edit_message_text(
+                f"⚙️ Settings\\n\\nEpisode reminders are now {status}.\\n"
+                "Reminder time: 30 minutes before airing\\n"
+                "Times shown in: India Standard Time (IST)",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
+                    [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                ]),
+            )
+            return
 
         if action == "dsurprise" and len(data) == 1:
             movie = await get_random_popular_movie(
