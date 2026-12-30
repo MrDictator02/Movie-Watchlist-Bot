@@ -592,4 +592,4 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added a regression test proving a different Telegram user cannot reuse another user's V3 search token to execute the group-selection/add-to-library callback.
 - Existing tests cover cross-user search-result access, unowned episode screens, episode toggles, status menus and legacy status callbacks. This is an offline automated review, not a live Telegram penetration test.
 - No credentials were read, no Telegram messages were sent, and no production code or reminder behaviour was changed. Anime and TV-series reminders remain postponed.
-- **Verification:** pending CI for the callback-security branch; do not mark the new test passed until GitHub Actions succeeds.
+- **Verification:** GitHub Actions run [52839289770](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52839289770) passed on commit ff2f6f66cadd162a82c6f497d47119fb4ca3be72. Python compilation succeeded and all 84 offline unit tests passed.
