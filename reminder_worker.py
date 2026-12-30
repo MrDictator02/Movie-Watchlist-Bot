@@ -6,15 +6,20 @@ import asyncio
 import logging
 import os
 from datetime import datetime, timezone
+
+import aiohttp
 from zoneinfo import ZoneInfo
 
+from anilist import get_anime_airing_schedule
 from telegram import Bot
 from telegram.error import TelegramError
 
 from database import (
     claim_due_episode_reminders,
+    list_anime_for_schedule_sync,
     mark_episode_reminder_failed,
     mark_episode_reminder_sent,
+    sync_anime_airing_schedule,
 )
 
 LOG = logging.getLogger("reminder_worker")
@@ -45,12 +50,76 @@ def _message(title: str, content_type: str, season: int, episode: int, airing_at
     )
 
 
+async def sync_upcoming_anime_schedules() -> tuple[int, int]:
+    """Refresh a small batch of AniList schedules before reminder delivery.
+
+    AniList supplies exact Unix airing timestamps. They are converted to
+    timezone-aware UTC datetimes for storage; user-facing messages are
+    formatted in IST by the delivery worker.
+    """
+    targets = await asyncio.to_thread(list_anime_for_schedule_sync, 5, 30)
+    if not targets:
+        return 0, 0
+
+    timeout = aiohttp.ClientTimeout(total=20, connect=7)
+    scheduled = 0
+    cancelled = 0
+    async with aiohttp.ClientSession(timeout=timeout) as session:
+        for user_id, tracked_show_id, media_id in targets:
+            try:
+                schedule = await get_anime_airing_schedule(
+                    media_id,
+                    per_page=50,
+                    session=session,
+                )
+                events = [
+                    (
+                        int(item["episode"]),
+                        datetime.fromtimestamp(
+                            int(item["airing_at"]),
+                            tz=timezone.utc,
+                        ),
+                    )
+                    for item in schedule
+                ]
+                added, removed = await asyncio.to_thread(
+                    sync_anime_airing_schedule,
+                    user_id,
+                    tracked_show_id,
+                    events,
+                )
+                scheduled += added
+                cancelled += removed
+            except Exception as exc:
+                # A failed provider request is not marked as synced, so the
+                # next worker run can retry it. Other shows still proceed.
+                LOG.warning(
+                    "Airing schedule refresh failed for tracked show %s (%s).",
+                    tracked_show_id,
+                    type(exc).__name__,
+                )
+
+    LOG.info(
+        "Anime schedule refresh finished: reminders_added_or_updated=%s stale_cancelled=%s",
+        scheduled,
+        cancelled,
+    )
+    return scheduled, cancelled
+
+
 async def run_worker() -> int:
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is not configured.")
 
     worker_id = _worker_id()
+    try:
+        await sync_upcoming_anime_schedules()
+    except Exception:
+        # Keep delivering already-scheduled reminders even if schedule sync
+        # temporarily cannot reach the database or AniList.
+        LOG.exception("Anime schedule refresh could not run; continuing with due reminders.")
+
     reminders = await asyncio.to_thread(
         claim_due_episode_reminders,
         worker_id,
