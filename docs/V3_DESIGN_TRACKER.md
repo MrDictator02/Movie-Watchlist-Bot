@@ -626,3 +626,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Runs `52839026073`, `52839054774`, and `52839061810` subsequently completed with failure (89 tests; one failure each).
 - All three failures are the same assertion in `test_exhausted_retryable_http_error_is_sanitized`: the test expected a sanitized `RuntimeError`, but no `RuntimeError` was raised after the final retryable HTTP error. This is a real unresolved mismatch between the intended test contract and the current request helper behaviour; Chat 2 should correct the implementation or revise the test only if the existing error contract explicitly calls for surfacing the HTTP exception.
 - Newer Chat 2 runs `52839100218` and `52839111394` were still in progress at this poll. Recheck their conclusions and the latest branch-head run before declaring Chat 2 ready.
+
+
+### Chat 2 final CI verification update (2026-12-31)
+
+- Chat 2's latest observed branch-head run `52839111394` completed successfully on commit `4126d24e820199765ecdfcabf3688d1676b1a85b`.
+- The job completed Python compilation and `python -m unittest discover -s tests -v`: **89 tests ran in 0.230 seconds; OK**.
+- The earlier retryable-HTTP error test failure and Discover fallback-metadata mismatch were corrected by subsequent Chat 2 commits; the latest branch-head CI is green.
+- The earlier failed runs remain part of the audit trail, but are superseded for current branch status by the successful latest-head run. Chat 2 is now CI-verified on its own branch; combined feature-branch CI after integration is still required.
