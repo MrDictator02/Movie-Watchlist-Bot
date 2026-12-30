@@ -950,3 +950,231 @@ def list_watched_episodes(
             (user_id, tracked_show_id, season_number),
         ).fetchall()
     return [int(row[0]) for row in rows]
+
+# ---------------------------------------------------------------------------
+# V3: episode reminder scheduling and leased delivery
+# ---------------------------------------------------------------------------
+
+def schedule_episode_reminder(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+    episode_number: int,
+    airing_at,
+) -> int | None:
+    """Schedule a reminder 30 minutes before an episode airs.
+
+    Returns the reminder ID, or None when the show is not owned by the user
+    or the reminder time has already passed. UTC-aware datetimes are expected.
+    """
+    season_number = int(season_number)
+    episode_number = int(episode_number)
+    if season_number < 0 or episode_number < 1:
+        raise ValueError("Season must be >= 0 and episode number must be >= 1.")
+    if getattr(airing_at, "tzinfo", None) is None:
+        raise ValueError("airing_at must be timezone-aware.")
+
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO episode_reminders
+                (user_id, tracked_show_id, season_number, episode_number,
+                 airing_at, scheduled_at)
+            SELECT s.user_id, s.id, %s, %s, %s, %s - INTERVAL '30 minutes'
+            FROM tracked_shows AS s
+            WHERE s.user_id = %s
+              AND s.id = %s
+              AND %s - INTERVAL '30 minutes' > CURRENT_TIMESTAMP
+            ON CONFLICT
+                (user_id, tracked_show_id, season_number, episode_number, airing_at)
+            DO UPDATE SET
+                scheduled_at = EXCLUDED.scheduled_at,
+                status = 'pending',
+                claimed_by = NULL,
+                claimed_until = NULL,
+                last_error = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE episode_reminders.status <> 'sent'
+            RETURNING id
+            """,
+            (
+                season_number,
+                episode_number,
+                airing_at,
+                airing_at,
+                user_id,
+                tracked_show_id,
+                airing_at,
+            ),
+        ).fetchone()
+    return int(row[0]) if row else None
+
+
+def cancel_episode_reminders(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int | None = None,
+    episode_number: int | None = None,
+) -> int:
+    """Cancel pending/processing reminders for a user's show or one episode."""
+    if season_number is not None and int(season_number) < 0:
+        raise ValueError("Season number must be >= 0.")
+    if episode_number is not None and int(episode_number) < 1:
+        raise ValueError("Episode number must be >= 1.")
+    if (season_number is None) != (episode_number is None):
+        raise ValueError("Provide both season_number and episode_number, or neither.")
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            UPDATE episode_reminders
+            SET status = 'cancelled',
+                claimed_by = NULL,
+                claimed_until = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s
+              AND tracked_show_id = %s
+              AND status IN ('pending', 'processing')
+              AND (%s::INTEGER IS NULL OR season_number = %s)
+              AND (%s::INTEGER IS NULL OR episode_number = %s)
+            RETURNING id
+            """,
+            (
+                user_id,
+                tracked_show_id,
+                season_number,
+                season_number,
+                episode_number,
+                episode_number,
+            ),
+        ).fetchall()
+    return len(rows)
+
+
+def claim_due_episode_reminders(
+    worker_id: str,
+    batch_size: int = 25,
+    lease_seconds: int = 120,
+) -> list[tuple[int, int, int, int, int, str, str, object]]:
+    """Atomically lease due reminders; expired leases can be reclaimed.
+
+    Returned rows are (reminder_id, user_id, show_id, season, episode,
+    title, content_type, airing_at). Callers must mark success/failure using
+    the same worker_id. A lease prevents simultaneous duplicate sends by
+    multiple workers; Telegram delivery itself cannot be made exactly-once.
+    """
+    worker_id = str(worker_id).strip()
+    if not worker_id or len(worker_id) > 120:
+        raise ValueError("worker_id must contain 1–120 characters.")
+    batch_size = max(1, min(int(batch_size), 100))
+    lease_seconds = max(30, min(int(lease_seconds), 900))
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            WITH due AS (
+                SELECT r.id
+                FROM episode_reminders AS r
+                WHERE (
+                    (r.status = 'pending' AND r.scheduled_at <= CURRENT_TIMESTAMP)
+                    OR
+                    (r.status = 'processing' AND r.claimed_until <= CURRENT_TIMESTAMP)
+                )
+                  AND r.airing_at > CURRENT_TIMESTAMP
+                ORDER BY r.scheduled_at, r.id
+                FOR UPDATE SKIP LOCKED
+                LIMIT %s
+            )
+            UPDATE episode_reminders AS r
+            SET status = 'processing',
+                claimed_by = %s,
+                claimed_until = CURRENT_TIMESTAMP + make_interval(secs => %s),
+                attempt_count = r.attempt_count + 1,
+                updated_at = CURRENT_TIMESTAMP
+            FROM due
+            JOIN tracked_shows AS s
+              ON s.id = r.tracked_show_id
+            WHERE r.id = due.id
+              AND s.user_id = r.user_id
+            RETURNING r.id, r.user_id, r.tracked_show_id,
+                      r.season_number, r.episode_number,
+                      s.title, s.content_type, r.airing_at
+            """,
+            (batch_size, worker_id, lease_seconds),
+        ).fetchall()
+    return [
+        (
+            int(row[0]),
+            int(row[1]),
+            int(row[2]),
+            int(row[3]),
+            int(row[4]),
+            str(row[5]),
+            str(row[6]),
+            row[7],
+        )
+        for row in rows
+    ]
+
+
+def mark_episode_reminder_sent(reminder_id: int, worker_id: str) -> bool:
+    """Mark a reminder sent only if the caller still owns its active lease."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE episode_reminders
+            SET status = 'sent',
+                sent_at = CURRENT_TIMESTAMP,
+                claimed_by = NULL,
+                claimed_until = NULL,
+                last_error = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+              AND status = 'processing'
+              AND claimed_by = %s
+            RETURNING id
+            """,
+            (reminder_id, worker_id),
+        ).fetchone()
+    return row is not None
+
+
+def mark_episode_reminder_failed(
+    reminder_id: int,
+    worker_id: str,
+    error: str,
+    max_attempts: int = 5,
+) -> bool:
+    """Release a failed reminder with exponential retry, or mark it failed."""
+    max_attempts = max(1, min(int(max_attempts), 20))
+    safe_error = str(error)[:1000]
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE episode_reminders
+            SET status = CASE
+                    WHEN attempt_count >= %s THEN 'failed'
+                    ELSE 'pending'
+                END,
+                scheduled_at = CASE
+                    WHEN attempt_count >= %s THEN scheduled_at
+                    ELSE CURRENT_TIMESTAMP
+                         + make_interval(
+                             secs => LEAST(
+                                 3600,
+                                 (60 * power(2, LEAST(attempt_count, 6)))::INTEGER
+                             )
+                         )
+                END,
+                claimed_by = NULL,
+                claimed_until = NULL,
+                last_error = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+              AND status = 'processing'
+              AND claimed_by = %s
+            RETURNING id
+            """,
+            (max_attempts, max_attempts, safe_error, reminder_id, worker_id),
+        ).fetchone()
+    return row is not None
