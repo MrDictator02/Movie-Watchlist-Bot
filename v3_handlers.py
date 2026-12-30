@@ -11,7 +11,10 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
-from database import (\n    add_tracked_show, find_group, get_library_page, get_tracked_show,\n    list_groups, set_episode_watched, set_show_status, toggle_episode_watched,\n)
+from database import (
+    add_tracked_show, find_group, get_library_page,
+    list_groups, set_episode_watched, set_show_status, toggle_episode_watched,
+)
 from tmdb import format_series, get_series_details, search_series
 
 
