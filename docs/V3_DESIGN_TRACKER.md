@@ -535,3 +535,39 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Test commit: `4a22072dc347a36917ed44db55fe8a162561c33f`.
 - **Verification:** CI is pending for this test commit.
 - **Scope:** test-only, feature branch; no production, merge, deployment, or reminder changes.
+
+
+## Engineering handover checkpoint (2026-12-31)
+
+### Verified current state
+- Branch: `feature/v3-series-anime`.
+- Latest code commit at this checkpoint: `b6d012e18950beb751fe1c04edf092e4d5ca9942` (removed the scheduled episode-reminder workflow from this feature branch).
+- Latest successful CI before that workflow-only deletion: run `52834638684`, commit `4709984b5e9387e9d0b58c422fbce9d7f6690607`.
+- CI executed Python 3.13 compilation and `python -m unittest discover -s tests -v`: **78 tests ran, all passed, zero failures**.
+- The CI job starts a PostgreSQL 16 service container, but the test command is the offline unittest suite. No PostgreSQL integration test suite was run by this workflow; do not treat container startup as database integration coverage.
+- The latest CI run on `b6d012e...` has not appeared in the workflow-run lookup at the time of this note. Recheck it before release.
+
+### Security / release caveats
+- V2 production and the default branch have not been modified by this work. No merge or deployment was performed.
+- Callback ownership regression tests cover cross-user show access and stale movie preference actions. These are automated unit tests, not a complete independent security audit.
+- `database.py` contains an idempotent startup schema migration and composite owner/group constraints; however, the repository test tree currently has no dedicated database migration integration test file. A live backup/restore rehearsal and migration test against a disposable PostgreSQL database remain outstanding.
+- External TMDb/AniList calls are covered by offline mocks/unit tests; live API behaviour, credentials, rate limits, and provider availability have not been verified in this CI run.
+- The scheduled episode-reminder workflow `.github/workflows/reminders.yml` was removed from this feature branch in commit `b6d012e...` because both anime and TV-series reminders are postponed. Historical reminder-worker code/tests and reminder-related database fields remain; do not invoke or reintroduce them without an explicit product decision. The workflow file was absent on `main` when checked.
+- No secret values were printed or committed during this work; a full repository secret-scanning audit has not been performed.
+
+### Deferred / Needs My Approval
+- **P0 — Release approval:** do not merge, deploy, run production migrations, or change production secrets until the user explicitly approves.
+- **P1 — Database migration verification:** add isolated PostgreSQL integration tests for fresh install, existing V2 database upgrade, idempotent second run, preservation of watched movie rows, and rollback/restore rehearsal. Run only against disposable/test DB until release approval.
+- **P1 — Production migration/backup:** before any eventual deployment, take a Neon backup/snapshot and rehearse restoration; requires user approval for production access/change.
+- **P1 — Telegram live smoke test:** requires user-provided private test chat ID and approval to send exactly one test message using a securely configured token. Do not ask for or expose token in chat.
+- **P1 — External integration smoke tests:** verify TMDb and AniList with approved test credentials, rate limits, error handling and representative records; no paid services.
+- **P2 — Release configuration / rollback:** confirm Render service settings, environment variable names, webhook/polling mode, health checks, and write an actionable rollback procedure before approval.
+- **Deferred by product decision:** anime reminders and TV-series reminders. Do not research or implement until explicitly reopened.
+
+### Next exact engineering action
+1. Recheck CI for deletion commit `b6d012e...`.
+2. Add a disposable-PostgreSQL integration test suite for `init_db()` migration and user/group foreign-key isolation; execute against a temporary CI database only.
+3. Review all migrations and database write paths, then add/verify rollback documentation without running against production.
+4. Run full test suite and compile on the latest branch head; record exact counts and run URL.
+5. Recheck release configuration and secret exposure without printing secret values.
+6. Produce the final release handover. No merge/deployment/production action is authorized.
