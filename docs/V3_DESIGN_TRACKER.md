@@ -504,3 +504,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Second CI correction:** run `52833616549` caught two assertions that were swapped between the mixed All Items fixture and the filtered Series fixture. Corrected both expectations in test commit `b22480ce78492f3e943753f43c60dfe2a2a3e314`; the implementation diff itself compiled, but do not mark the optimization verified until the corrected full suite passes.
 
 - **CI correction verified:** run `52833804511` passed after the Series-filter fake fixture and assertions were corrected. The one-connection query optimization is now CI-verified.
+
+
+### Follow-up: episode and status callback ownership coverage (2026-12-31)
+
+- Reviewed the V3 episode and tracking-status callback paths. The database operations are scoped to the Telegram user ID; stale or unowned show IDs return a no-longer-in-library response.
+- Added regression tests for an episode-toggle callback and the legacy tracking-status callback, confirming that callbacks use the requesting user's ID and do not report a successful change when the show is not owned by that user.
+- Test commit: `922c25bf735cded2df6c4610ab48f74d5b98c623`.
+- **Verification:** CI for this commit is pending; do not mark these two new tests as passed until the workflow succeeds.
+- Also confirmed TMDb series client tests passed in CI run `52832158479` (Python compilation and offline unit tests succeeded).
+- **Scope:** test-only, feature branch. No production changes, merge, deployment, or reminder scheduling work.
