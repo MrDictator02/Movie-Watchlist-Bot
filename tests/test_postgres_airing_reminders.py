@@ -61,6 +61,30 @@ class PostgresAiringReminderTests(unittest.TestCase):
             conn.execute("DELETE FROM tracked_shows WHERE user_id = %s", (self.user_id,))
             conn.execute("DELETE FROM watchlist_groups WHERE user_id = %s", (self.user_id,))
 
+    def test_shows_library_filter_excludes_movies(self):
+        movie_id = int(time.time_ns() % 2_000_000_000) + 1
+        result, _ = database.add_movie(
+            self.user_id,
+            movie_id,
+            "CI Test Movie",
+            2026,
+            None,
+            self.group_id,
+        )
+        self.assertEqual(result, "added")
+
+        rows, total = database.get_library_page(
+            self.user_id, None, "shows", 20, 0
+        )
+        self.assertEqual(total, 1)
+        self.assertEqual([row[0] for row in rows], ["anime"])
+
+        movie_rows, movie_total = database.get_library_page(
+            self.user_id, None, "movie", 20, 0
+        )
+        self.assertEqual(movie_total, 1)
+        self.assertEqual([row[0] for row in movie_rows], ["movie"])
+
     def test_migration_sync_cancel_claim_and_mark_sent(self):
         # Running the migration again must be safe and preserve the saved show.
         database.init_db()
