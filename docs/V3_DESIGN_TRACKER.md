@@ -474,7 +474,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added regression tests for expired Discover pagination and expired movie-selection buttons.
 - The tests confirm stale callbacks show a clear recovery message and do not attempt to fetch movie details.
 - Test commit: `5e0891d5a9d19f37c72b7483ef4134fe10948ba0`.
-- **Verification:** CI pending for this latest test commit.
+- **Verification:** GitHub Actions run `52833176177` passed on the latest tracker commit, including this test and the corrected Discover tests (73 offline unit tests passed; Python compilation succeeded).
 - **Scope:** test-only, feature branch. No production, merge, deployment, or reminder changes.
 
 
@@ -487,3 +487,5 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Scope:** test-only, feature branch; production remains untouched.
 
 - **CI correction:** run `52832963142` exposed two test assertions that expected no optional keyword arguments, while the existing message helper correctly passes Telegram's `reply_markup=None` and `disable_web_page_preview=True`. Updated the tests to assert the rendered recovery message independently of those helper options. Corrective test commit: `9cf325a8828fb446e0b88c2a3880b3290876489c`; rerun CI before marking verified.
+
+- **CI correction verified:** run `52833176177` passed after the assertion fix in `9cf325a8828fb446e0b88c2a3880b3290876489c`; the previous failures were test expectation mismatches only, not application-code failures.
