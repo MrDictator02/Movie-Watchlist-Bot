@@ -167,6 +167,41 @@ async def watchlist_command(
     )
 
 
+
+
+async def watched_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+    if not context.args:
+        await update.message.reply_text(
+            "Usage: /watched movie_id\n"
+            "Example: /watched 157336"
+        )
+        return
+
+    try:
+        movie_id = int(context.args[0])
+    except ValueError:
+        await update.message.reply_text(
+            "❌ Please enter a valid movie ID."
+        )
+        return
+
+    success = mark_watched(
+        user_id=update.effective_user.id,
+        movie_id=movie_id
+    )
+
+    if success:
+        await update.message.reply_text(
+            "✅ Movie marked as watched!"
+        )
+    else:
+        await update.message.reply_text(
+            "❌ Movie not found in your watchlist."
+        )
+
 # =========================
 # HELP COMMAND
 # =========================
