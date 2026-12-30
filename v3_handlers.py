@@ -561,7 +561,7 @@ async def v3_callback_router(
                 rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
             rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
             await query.edit_message_text(
-                f"🔎 {state['content_type'].title()} results for: {state['query']}\\nChoose the correct title:",
+                f"🔎 {state['content_type'].title()} results for: {state['query']}\nChoose the correct title:",
                 reply_markup=InlineKeyboardMarkup(rows),
             )
             return
