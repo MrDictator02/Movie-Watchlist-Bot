@@ -320,7 +320,7 @@ async def discover_movies(
     if not 1 <= page <= 500:
         raise ValueError("TMDb page must be between 1 and 500.")
     region = str(region).strip().upper()
-    if len(region) != 2 or not region.isalpha():
+    if len(region) != 2 or not region.isascii() or not region.isalpha():
         raise ValueError("Region must be a two-letter country code.")
 
     params: dict[str, Any] = {
