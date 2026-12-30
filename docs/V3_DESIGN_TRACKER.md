@@ -55,10 +55,10 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - **Implemented on V3 branch:** replaced the old four-button start screen with the planned six-button layout: Movies, Series & Anime, Search, Discover, My Lists, Settings (two buttons per row).
 - Search opens simple command instructions for movies, TV series and anime.
 - My Lists opens the current movie lists, Series & Anime lists, and Watched History screens.
-- Discover and Settings clearly say they are not ready yet; no unfinished feature is presented as working.
+- Discover opens Popular, Top Rated, Upcoming and Now Playing movie collections with five results per page, inline movie details and pagination. Upcoming and Now Playing use India (IN) as the initial region default. Settings remains marked as not ready.
 - CI is required before treating the menu changes as verified.
 
-### Watched-history data foundation
+### Movie Discover\n\n- **Implemented on V3 branch:** TMDb movie collections for Popular, Top Rated, Upcoming and Now Playing.\n- Five results per page, Previous/Next navigation, inline movie selection and the existing Add to Watchlist detail flow.\n- Upcoming and Now Playing currently default to India (IN); this is a documented initial default and can be made configurable later.\n\n### Watched-history data foundation
 
 - **Implemented on V3 branch:** separate durable history tables now store watched movies and watched show episodes.
 - Existing watched movie/episode rows are copied into those tables by an idempotent startup migration.
