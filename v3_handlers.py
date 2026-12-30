@@ -377,7 +377,16 @@ async def _get_owned_show(user_id: int, tracked_show_id: int):
     return str(row[0]), int(row[1]), str(row[2]), int(row[3]) if row[3] is not None else None
 
 
-async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, season_number: int, offset: int = 0) -> None:
+async def _show_episode_page(
+    message: Any,
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+    offset: int = 0,
+    return_type: str = "shows",
+    return_group_id: int = 0,
+    return_offset: int = 0,
+) -> None:
     show = await _get_owned_show(user_id, tracked_show_id)
     if not show:
         await message.edit_text("This series/anime is no longer in your library.")
@@ -385,12 +394,25 @@ async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, s
     provider, external_id, content_type, total_episodes = show
     if content_type == "series":
         season = await get_series_season(external_id, season_number, None)
-        episode_rows = [(int(ep.get("episode_number") or 0), str(ep.get("name") or "Episode")) for ep in (season.get("episodes") or []) if int(ep.get("episode_number") or 0) > 0]
+        episode_rows = [
+            (
+                int(ep.get("episode_number") or 0),
+                str(ep.get("name") or "Episode"),
+            )
+            for ep in (season.get("episodes") or [])
+            if int(ep.get("episode_number") or 0) > 0
+        ]
         season_name = str(season.get("name") or f"Season {season_number}")
     else:
-        episode_rows = [(n, f"Episode {n}") for n in range(1, max(0, int(total_episodes or 0)) + 1)]
+        episode_rows = [
+            (n, f"Episode {n}")
+            for n in range(1, max(0, int(total_episodes or 0)) + 1)
+        ]
         season_name = "Anime episodes"
-    watched = await asyncio.to_thread(list_watched_episodes, user_id, tracked_show_id, season_number)
+
+    watched = await asyncio.to_thread(
+        list_watched_episodes, user_id, tracked_show_id, season_number
+    )
     if watched is None:
         await message.edit_text("This series/anime is no longer in your library.")
         return
@@ -405,11 +427,22 @@ async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, s
         else f"Season {season_number} · {len(watched_set)} watched · {total} listed"
     )
     lines = [f"📖 {season_name}", progress_line, ""]
-    buttons = []
-    for number, name in episode_rows[start:start + size]:
+    buttons: list[list[InlineKeyboardButton]] = []
+    for number, name in episode_rows[start : start + size]:
         done = number in watched_set
         lines.append(f"{'✅' if done else '⬜'} Episode {number}: {name[:70]}")
-        buttons.append([InlineKeyboardButton(("↩️ Unwatch " if done else "✅ Watched ") + f"E{number}", callback_data=f"v3toggle:{tracked_show_id}:{season_number}:{number}:{start}")])
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    ("↩️ Unwatch " if done else "✅ Watched ") + f"E{number}",
+                    callback_data=(
+                        f"v3toggle:{tracked_show_id}:{season_number}:{number}:{start}:"
+                        f"{return_type}:{return_group_id}:{return_offset}"
+                    ),
+                )
+            ]
+        )
+
     if not episode_rows:
         if content_type == "anime" and not total_episodes:
             lines.append(
@@ -419,14 +452,38 @@ async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, s
             )
         else:
             lines.append("No episodes are listed by the provider yet.")
-    nav = []
+
+    nav: list[InlineKeyboardButton] = []
     if start > 0:
-        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3page:{tracked_show_id}:{season_number}:{start-size}"))
+        nav.append(
+            InlineKeyboardButton(
+                "⬅️ Previous",
+                callback_data=(
+                    f"v3page:{tracked_show_id}:{season_number}:{start-size}:"
+                    f"{return_type}:{return_group_id}:{return_offset}"
+                ),
+            )
+        )
     if start + size < total:
-        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3page:{tracked_show_id}:{season_number}:{start+size}"))
+        nav.append(
+            InlineKeyboardButton(
+                "Next ➡️",
+                callback_data=(
+                    f"v3page:{tracked_show_id}:{season_number}:{start+size}:"
+                    f"{return_type}:{return_group_id}:{return_offset}"
+                ),
+            )
+        )
     if nav:
         buttons.append(nav)
-    buttons.append([InlineKeyboardButton("⬅️ Back to Library", callback_data="lib:all:0:0")])
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                "⬅️ Back to Shows",
+                callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
+            )
+        ]
+    )
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 
