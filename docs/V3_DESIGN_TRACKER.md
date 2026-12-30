@@ -619,3 +619,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Review branch: `review/v3-regression-quality-followup-20261231`, based on feature head `a6aeeecd621b6710699fcd1cb31c72d25fa5aa9d`.
 - This follow-up is documentation-only and records verified cross-package status; it does not cherry-pick, merge, or alter the other work branches.
 - The current feature branch's compile and 83-test PostgreSQL-backed CI is green. Overall V3 integration/release readiness remains **not complete** until the outstanding package integrations and release gates above are closed.
+
+
+### Chat 2 CI poll update (2026-12-31)
+
+- Runs `52839026073`, `52839054774`, and `52839061810` subsequently completed with failure (89 tests; one failure each).
+- All three failures are the same assertion in `test_exhausted_retryable_http_error_is_sanitized`: the test expected a sanitized `RuntimeError`, but no `RuntimeError` was raised after the final retryable HTTP error. This is a real unresolved mismatch between the intended test contract and the current request helper behaviour; Chat 2 should correct the implementation or revise the test only if the existing error contract explicitly calls for surfacing the HTTP exception.
+- Newer Chat 2 runs `52839100218` and `52839111394` were still in progress at this poll. Recheck their conclusions and the latest branch-head run before declaring Chat 2 ready.
