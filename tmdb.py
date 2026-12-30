@@ -112,6 +112,8 @@ def format_movie(movie: dict[str, Any]) -> str:
     if len(overview) > 240:
         overview = overview[:237].rsplit(" ", 1)[0].rstrip(".,;: ") + "..."
     lines.extend(["", overview])
+    return "\\n".join(lines)
+
 
 async def search_series(
     query: str,
