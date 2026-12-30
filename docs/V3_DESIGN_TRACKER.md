@@ -433,7 +433,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Fix:** clamp requested history offsets to the last available page and build Previous/Next buttons from the corrected page.
 - **Regression coverage:** added tests that simulate a stale page request, verify the last available page and correct navigation, and protect real line breaks in history entries.
 - **Commits:** implementation `7769e1e7e9c03dda783db7010334219bcc43623b`; tests `78e209083e0b0b63dff9451607fa420bc071d0d6` and `a99496a52d8fdd963a2219a6eece40c6eb7b33fa`.
-- **Verification:** GitHub Actions CI pending; do not mark this fix verified until the run completes.
+- **Verification:** GitHub Actions Python CI run `52830789751` passed (Python compilation and all offline unit tests). The corrected history rendering and pagination regression tests are verified.
 - **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
 
 
