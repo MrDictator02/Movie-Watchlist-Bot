@@ -36,6 +36,10 @@ from database import (
     find_group,
     get_group,
     get_movie_title,
+    get_movie_preference,
+    get_favourites_page,
+    set_movie_favourite,
+    set_movie_reaction,
     get_watchlist_page,
     init_db,
     list_groups,
@@ -205,6 +209,69 @@ def _genre_keyboard(genres: list[dict[str, Any]]) -> InlineKeyboardMarkup:
 
 
 
+def _movie_details_keyboard(
+    token: str,
+    movie: dict[str, Any],
+    preference: tuple[bool, str | None],
+) -> InlineKeyboardMarkup:
+    is_favorite, reaction = preference
+    movie_id = int(movie.get("id") or 0)
+    rows = [
+        [InlineKeyboardButton("➕ Add to Watchlist", callback_data=f"ad:{token}")],
+        [InlineKeyboardButton(
+            "⭐ Remove Favourite" if is_favorite else "⭐ Add to Favourites",
+            callback_data=f"mf:{token}",
+        )],
+        [
+            InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
+            InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
+        ],
+    ]
+    return InlineKeyboardMarkup(rows)
+
+
+async def _show_favourites(
+    message: Any,
+    user_id: int,
+    page: int = 0,
+    edit: bool = True,
+) -> None:
+    page = max(0, int(page))
+    rows, total = await asyncio.to_thread(
+        get_favourites_page, user_id, WATCHLIST_PAGE_SIZE, page * WATCHLIST_PAGE_SIZE
+    )
+    total_pages = max(1, (total + WATCHLIST_PAGE_SIZE - 1) // WATCHLIST_PAGE_SIZE)
+    if page >= total_pages:
+        page = total_pages - 1
+        rows, total = await asyncio.to_thread(
+            get_favourites_page, user_id, WATCHLIST_PAGE_SIZE, page * WATCHLIST_PAGE_SIZE
+        )
+    lines = [f"⭐ Your Favourites ({total})", ""]
+    keyboard_rows: list[list[InlineKeyboardButton]] = []
+    if not rows:
+        lines.append("No favourites yet. Open a movie and tap ⭐ Add to Favourites.")
+    else:
+        for movie_id, title, year in rows:
+            year_text = f" ({year})" if year else ""
+            lines.append(f"• {title}{year_text}")
+            keyboard_rows.append([
+                InlineKeyboardButton(f"🎬 {title[:45]}", callback_data=f"mfo:{movie_id}")
+            ])
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"mfav:{page - 1}"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"mfav:{page + 1}"))
+    if nav:
+        keyboard_rows.append(nav)
+    keyboard_rows.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
+    text = "\\n".join(lines)
+    if edit:
+        await message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
+    else:
+        await message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
+
+
 def _movie_label(movie: dict[str, Any]) -> str:
     title = str(movie.get("title") or "Untitled movie")
     date = str(movie.get("release_date") or "")
@@ -296,6 +363,7 @@ async def _send_movie_details(
     movie: dict[str, Any],
     token: str,
     session: aiohttp.ClientSession | None = None,
+    user_id: int | None = None,
 ) -> None:
     movie_id = int(movie.get("id") or 0)
     if movie_id > 0:
@@ -305,9 +373,9 @@ async def _send_movie_details(
         except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError, ValueError):
             logger.warning("Could not load extended TMDb details for movie %s", movie_id, exc_info=True)
     text = format_movie(movie)
-    keyboard = InlineKeyboardMarkup(
-        [[InlineKeyboardButton("➕ Add to Watchlist", callback_data=f"ad:{token}")]]
-    )
+    user_id = int(user_id or 0)
+    preference = await asyncio.to_thread(get_movie_preference, user_id, movie_id) if user_id and movie_id > 0 else (False, None)
+    keyboard = _movie_details_keyboard(token, movie, preference)
     poster_path = movie.get("poster_path")
 
     if poster_path:
@@ -555,6 +623,7 @@ async def _search_command(
                 movies[0],
                 token,
                 session=context.application.bot_data.get("tmdb_session"),
+                user_id=update.effective_user.id,
             )
             return
 
@@ -751,6 +820,7 @@ async def callback_router(
                         [InlineKeyboardButton("🎬 Movie Lists", callback_data="hm:movies")],
                         [InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows")],
                         [InlineKeyboardButton("📜 Watched History", callback_data="hist:0")],
+                        [InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0")],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
@@ -825,7 +895,7 @@ async def callback_router(
             search_state = _get_search_session(context, search_token)
             assert search_state is not None
             search_state["selected_movie"] = movie
-            await _send_movie_details(message, movie, search_token, session=context.application.bot_data.get("tmdb_session"))
+            await _send_movie_details(message, movie, search_token, session=context.application.bot_data.get("tmdb_session"), user_id=user_id)
             return
 
         if action == "druntimes" and len(data) == 1:
@@ -1029,6 +1099,79 @@ async def callback_router(
             )
             return
 
+        if action == "mfav" and len(data) == 2:
+            await _show_favourites(message, user_id, int(data[1]), edit=True)
+            return
+
+        if action == "mfo" and len(data) == 2:
+            movie_id = int(data[1])
+            movie = await get_movie_details(
+                movie_id, session=context.application.bot_data.get("tmdb_session")
+            )
+            token = _new_search_session(
+                context, str(movie.get("title") or "Favourite"),
+                {"results": [movie], "page": 1, "total_pages": 1, "total_results": 1},
+            )
+            state = _get_search_session(context, token)
+            assert state is not None
+            state["selected_movie"] = movie
+            await _send_movie_details(
+                message, movie, token,
+                session=context.application.bot_data.get("tmdb_session"),
+                user_id=user_id,
+            )
+            return
+
+        if action == "mf" and len(data) == 2:
+            token = data[1]
+            state = _get_search_session(context, token)
+            movie = state.get("selected_movie") if state else None
+            if not movie:
+                await _edit_text_or_caption(message, "⌛ This movie selection expired. Search again.")
+                return
+            current_favourite, _reaction = await asyncio.to_thread(
+                get_movie_preference, user_id, int(movie.get("id") or 0)
+            )
+            await asyncio.to_thread(
+                set_movie_favourite,
+                user_id, int(movie.get("id") or 0),
+                str(movie.get("title") or "Unknown"),
+                int(str(movie.get("release_date") or "")[:4]) if str(movie.get("release_date") or "")[:4].isdigit() else None,
+                movie.get("poster_path"), not current_favourite,
+            )
+            preference = await asyncio.to_thread(get_movie_preference, user_id, int(movie.get("id") or 0))
+            await query.edit_message_reply_markup(
+                reply_markup=_movie_details_keyboard(token, movie, preference)
+            )
+            return
+
+        if action == "mr" and len(data) == 3:
+            reaction, token = data[1], data[2]
+            if reaction not in {"like", "dislike"}:
+                await _edit_text_or_caption(message, "That reaction is not available.")
+                return
+            state = _get_search_session(context, token)
+            movie = state.get("selected_movie") if state else None
+            if not movie:
+                await _edit_text_or_caption(message, "⌛ This movie selection expired. Search again.")
+                return
+            _favourite, current_reaction = await asyncio.to_thread(
+                get_movie_preference, user_id, int(movie.get("id") or 0)
+            )
+            new_reaction = None if current_reaction == reaction else reaction
+            await asyncio.to_thread(
+                set_movie_reaction,
+                user_id, int(movie.get("id") or 0),
+                str(movie.get("title") or "Unknown"),
+                int(str(movie.get("release_date") or "")[:4]) if str(movie.get("release_date") or "")[:4].isdigit() else None,
+                movie.get("poster_path"), new_reaction,
+            )
+            preference = await asyncio.to_thread(get_movie_preference, user_id, int(movie.get("id") or 0))
+            await query.edit_message_reply_markup(
+                reply_markup=_movie_details_keyboard(token, movie, preference)
+            )
+            return
+
         if action == "sr" and len(data) == 3:
             token, index = data[1], int(data[2])
             state = _get_search_session(context, token)
@@ -1044,7 +1187,7 @@ async def callback_router(
                 await query.edit_message_reply_markup(reply_markup=None)
             except BadRequest:
                 pass
-            await _send_movie_details(message, movie, token, session=context.application.bot_data.get("tmdb_session"))
+            await _send_movie_details(message, movie, token, session=context.application.bot_data.get("tmdb_session"), user_id=user_id)
             return
 
         if action == "sp" and len(data) == 3:
