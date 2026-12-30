@@ -391,3 +391,16 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Commits:** implementation `f5f8fa45bc418f7102a64bcdc9bea8a36a5ae664`; test `ad6b3e4a2fc6e8f6940b5616775f312249de178e`.
 - **Verification:** pending CI for the latest branch changes. The earlier series-search navigation fix passed Python CI run `52828834479`; the empty-Discover and session-retention changes still need CI confirmation.
 - **Scope:** feature branch only; production remains untouched. Reminder work remains postponed.
+
+
+### Verification: Discover and V3 search-session fixes (2026-12-31)
+
+- GitHub Actions Python CI run `52829440013` completed successfully. Python compilation and offline unit tests passed for the empty Discover back-navigation fix and V3 search-session cap fix.
+
+### Follow-up: Watched History home navigation (2026-12-31)
+
+- **Improvement:** replaced the text-only `Use /start` history exit with a working Home button that returns to the main menu.
+- **Regression coverage:** added a callback-router test asserting the history screen offers `hm:home`.
+- **Commits:** implementation `ddaa85c6d2d3d9f10eaaeb257609ef08be4a9fae`; test `7c814fc11f945d11dad1a6594c47c6c9f2134b08`.
+- **Verification:** Python CI run `52829583026` pending.
+- **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
