@@ -55,5 +55,32 @@ class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
         add_movie.assert_not_awaited()
 
 
+    async def test_expired_favourite_button_does_not_read_or_write_preferences(self):
+        update, context, query, message = self.make_update("mf:expired")
+
+        with (
+            patch.object(bot, "get_movie_preference", new=AsyncMock()) as get_preference,
+            patch.object(bot, "set_movie_favourite", new=AsyncMock()) as set_favourite,
+        ):
+            await bot.callback_router(update, context)
+
+        self.assertIn("movie selection expired", message.edit_text.await_args.args[0].lower())
+        get_preference.assert_not_awaited()
+        set_favourite.assert_not_awaited()
+
+    async def test_expired_reaction_button_does_not_read_or_write_preferences(self):
+        update, context, query, message = self.make_update("mr:like:expired")
+
+        with (
+            patch.object(bot, "get_movie_preference", new=AsyncMock()) as get_preference,
+            patch.object(bot, "set_movie_reaction", new=AsyncMock()) as set_reaction,
+        ):
+            await bot.callback_router(update, context)
+
+        self.assertIn("movie selection expired", message.edit_text.await_args.args[0].lower())
+        get_preference.assert_not_awaited()
+        set_reaction.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
