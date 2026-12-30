@@ -320,7 +320,11 @@ def _search_results_text(session: dict[str, Any]) -> str:
     return f"🔎 {session['query']}\nSelect a movie:"
 
 
-def _group_keyboard(groups: list[tuple[int, str, int]], prefix: str = "wg") -> InlineKeyboardMarkup:
+def _group_keyboard(
+    groups: list[tuple[int, str, int]],
+    prefix: str = "wg",
+    back_callback: str = "hm:home",
+) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
     for group_id, name, count in groups:
         rows.append(
@@ -331,6 +335,7 @@ def _group_keyboard(groups: list[tuple[int, str, int]], prefix: str = "wg") -> I
                 )
             ]
         )
+    rows.append([InlineKeyboardButton("⬅️ Back", callback_data=back_callback)])
     return InlineKeyboardMarkup(rows)
 
 
@@ -412,9 +417,10 @@ async def _show_group_menu(
     user_id: int,
     edit: bool = False,
     intro: str = "📚 Choose a watchlist group:",
+    back_callback: str = "hm:home",
 ) -> None:
     groups = await asyncio.to_thread(list_groups, user_id)
-    markup = _group_keyboard(groups)
+    markup = _group_keyboard(groups, back_callback=back_callback)
     if edit:
         await message.edit_text(intro, reply_markup=markup)
     else:
@@ -496,7 +502,7 @@ async def _show_watchlist(
         keyboard_rows.append(nav)
 
     keyboard_rows.append(
-        [InlineKeyboardButton("📚 All groups", callback_data="gl")]
+        [InlineKeyboardButton("⬅️ Back to groups", callback_data="gl")]
     )
     markup = InlineKeyboardMarkup(keyboard_rows)
     text = "\n".join(text_lines)
@@ -809,17 +815,33 @@ async def callback_router(
                     intro="🎬 Choose a movie watchlist group:",
                 )
                 return
+            if choice == "moviegroups":
+                await _show_group_menu(
+                    message, user_id, edit=True,
+                    intro="🎬 Choose a movie watchlist group:",
+                    back_callback="hm:mylists",
+                )
+                return
             if choice == "mylists":
                 await query.edit_message_text(
                     "📚 My Lists\nChoose which list to open:",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("📚 All Items", callback_data="lib:all:0:0")],
-                        [InlineKeyboardButton("🎬 Movies", callback_data="lib:movie:0:0")],
-                        [InlineKeyboardButton("📺 Series & Anime", callback_data="lib:shows:0:0")],
-                        [InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"), InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0")],
-                        [InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0")],
-                        [InlineKeyboardButton("📜 Watched History", callback_data="hist:0")],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [
+                            InlineKeyboardButton("📚 All Items", callback_data="lib:all:0:0"),
+                            InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups"),
+                        ],
+                        [
+                            InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
+                            InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"),
+                        ],
+                        [
+                            InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0"),
+                            InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0"),
+                        ],
+                        [
+                            InlineKeyboardButton("📜 Watched History", callback_data="hist:0"),
+                            InlineKeyboardButton("⬅️ Home", callback_data="hm:home"),
+                        ],
                     ]),
                 )
                 return
@@ -839,14 +861,22 @@ async def callback_router(
                 await query.edit_message_text(
                     "🧭 Discover Movies\nChoose a collection:",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular")],
-                        [InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated")],
-                        [InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming")],
-                        [InlineKeyboardButton("🎟 Now Playing (India)", callback_data="dcat:now_playing")],
-                        [InlineKeyboardButton("🎭 Browse by Genre", callback_data="dgenres")],
-                        [InlineKeyboardButton("📅 By Release Year", callback_data="dyears")],
-                        [InlineKeyboardButton("⏱ By Runtime", callback_data="druntimes")],
-                        [InlineKeyboardButton("🎲 Surprise Me", callback_data="dsurprise")],
+                        [
+                            InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
+                            InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated"),
+                        ],
+                        [
+                            InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming"),
+                            InlineKeyboardButton("🎟 Now Playing", callback_data="dcat:now_playing"),
+                        ],
+                        [
+                            InlineKeyboardButton("🎭 Genre", callback_data="dgenres"),
+                            InlineKeyboardButton("📅 Release Year", callback_data="dyears"),
+                        ],
+                        [
+                            InlineKeyboardButton("⏱ Runtime", callback_data="druntimes"),
+                            InlineKeyboardButton("🎲 Surprise Me", callback_data="dsurprise"),
+                        ],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
