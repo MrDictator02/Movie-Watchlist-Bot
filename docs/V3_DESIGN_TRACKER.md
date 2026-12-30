@@ -476,3 +476,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Test commit: `5e0891d5a9d19f37c72b7483ef4134fe10948ba0`.
 - **Verification:** CI pending for this latest test commit.
 - **Scope:** test-only, feature branch. No production, merge, deployment, or reminder changes.
+
+
+### Follow-up: Movie search expired-action recovery (2026-12-31)
+
+- Added regression tests for expired movie-result selection, expired Add to Watchlist actions, and expired group-selection actions.
+- Tests verify stale buttons show a recovery message and do not fetch details, load groups, or write to the user's library.
+- Test commit: `9d3abc6b2718a0e38554be39c2c206ae9447bdcf`.
+- **Verification:** CI pending for this test commit.
+- **Scope:** test-only, feature branch; production remains untouched.
