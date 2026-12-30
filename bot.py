@@ -46,6 +46,7 @@ from database import (
     init_db,
     list_groups,
     remove_movie,
+    rename_group,
     toggle_watched,
 )
 from tmdb import discover_movies, format_movie, get_movie_details, get_movie_genres, get_random_popular_movie, search_movie
@@ -689,75 +690,106 @@ async def watchlist_command(
     await _show_watchlist(update.effective_message, user_id, group[0], page=0)
 
 
+async def _parse_group_scope(args: list[str]) -> tuple[str, str]:
+    values = list(args)
+    group_type = "movie"
+    if values and values[0].lower() in {"movie", "movies", "show", "shows", "series", "anime"}:
+        group_type = "shows" if values.pop(0).lower() in {"show", "shows", "series", "anime"} else "movie"
+    return group_type, " ".join(values).strip()
+
+
 async def newgroup_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    raw_name = " ".join(context.args or [])
+    group_type, raw_name = await _parse_group_scope(context.args or [])
     try:
         name = validate_group_name(raw_name)
     except ValueError as exc:
         await update.effective_message.reply_text(
-            f"{exc}\nUsage: /newgroup Hollywood"
+            f"{exc}\nUsage: /newgroup [movies|shows] group name"
         )
         return
-
     try:
         created = await asyncio.to_thread(
-            create_group,
-            update.effective_user.id,
-            name,
+            create_group, update.effective_user.id, name, group_type
         )
     except Exception:
         logger.exception("Could not create a watchlist group")
-        await update.effective_message.reply_text(
-            "❌ Could not create the group. Please try again."
-        )
+        await update.effective_message.reply_text("❌ Could not create the group. Please try again.")
         return
-
+    label = "Series & Anime" if group_type == "shows" else "Movies"
     if created is None:
         await update.effective_message.reply_text(
-            f"ℹ️ A group named '{name}' already exists."
+            f"ℹ️ A {label} group named '{name}' already exists."
         )
     else:
         await update.effective_message.reply_text(
-            f"✅ Created the '{created[1]}' group. Use /watchlist to open it."
+            f"✅ Created the {label} group '{created[1]}'."
         )
+
+
+async def renamegroup_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    raw = " ".join(context.args or [])
+    if "|" not in raw:
+        await update.effective_message.reply_text(
+            "Usage: /renamegroup [movies|shows] old group name | new group name"
+        )
+        return
+    left, new_name = (part.strip() for part in raw.split("|", 1))
+    group_type, old_name = await _parse_group_scope(left.split())
+    try:
+        new_name = validate_group_name(new_name)
+    except ValueError as exc:
+        await update.effective_message.reply_text(str(exc))
+        return
+    group = await asyncio.to_thread(find_group, update.effective_user.id, old_name, group_type)
+    if not group:
+        await update.effective_message.reply_text(f"❌ Group '{old_name}' was not found.")
+        return
+    result = await asyncio.to_thread(
+        rename_group, update.effective_user.id, group[0], new_name, group_type
+    )
+    messages = {
+        "renamed": f"✅ Renamed '{old_name}' to '{new_name}'.",
+        "duplicate": f"ℹ️ A group named '{new_name}' already exists in this section.",
+        "protected": "❌ The General group cannot be renamed.",
+        "missing": "❌ That group no longer exists.",
+    }
+    await update.effective_message.reply_text(messages.get(result, "❌ Could not rename that group."))
 
 
 async def deletegroup_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    raw_name = " ".join(context.args or []).strip()
+    group_type, raw_name = await _parse_group_scope(context.args or [])
     if not raw_name:
         await update.effective_message.reply_text(
-            "Usage: /deletegroup group name\nAll items in that group (movies, series and anime) will be moved to General."
+            "Usage: /deletegroup [movies|shows] group name\nItems move to that section's General group."
         )
         return
-    group = await asyncio.to_thread(find_group, update.effective_user.id, raw_name)
+    group = await asyncio.to_thread(find_group, update.effective_user.id, raw_name, group_type)
     if not group:
         await update.effective_message.reply_text(
-            f"❌ Group '{raw_name}' was not found. Use /groups."
+            f"❌ Group '{raw_name}' was not found in {'Series & Anime' if group_type == 'shows' else 'Movies'}."
         )
         return
     if group[1].casefold() == "general":
-        await update.effective_message.reply_text(
-            "❌ The General group cannot be deleted."
-        )
+        await update.effective_message.reply_text("❌ The General group cannot be deleted.")
         return
-
-    markup = InlineKeyboardMarkup(
+    markup = InlineKeyboardMarkup([
         [
-            [
-                InlineKeyboardButton(
-                    "Delete group",
-                    callback_data=f"dg:{group[0]}",
-                ),
-                InlineKeyboardButton("Cancel", callback_data="dn"),
-            ]
+            InlineKeyboardButton(
+                "Delete group",
+                callback_data=f"dg:{group_type}:{group[0]}",
+            ),
+            InlineKeyboardButton("Cancel", callback_data="dn"),
         ]
-    )
+    ])
+    label = "series and anime" if group_type == "shows" else "movies"
     await update.effective_message.reply_text(
-        f"Delete the '{group[1]}' group? Movies, series and anime in it will be moved to General, not deleted.",
+        f"Delete the '{group[1]}' group? Its {label} will move to that section's General group, not be deleted.",
         reply_markup=markup,
     )
 
@@ -1399,9 +1431,13 @@ async def callback_router(
             await _show_watchlist(message, user_id, group_id, page, edit=True)
             return
 
-        if action == "dg" and len(data) == 2:
+        if action == "dg" and len(data) in {2, 3}:
+            group_type = data[1] if len(data) == 3 else "movie"
+            group_id = int(data[2]) if len(data) == 3 else int(data[1])
+            if group_type not in {"movie", "shows"}:
+                raise ValueError("Invalid group section")
             success, moved_count, group_name = await asyncio.to_thread(
-                delete_group, user_id, int(data[1])
+                delete_group, user_id, group_id, group_type
             )
             if success:
                 await message.edit_text(
@@ -1535,6 +1571,7 @@ def main() -> None:
     application.add_handler(CommandHandler("watchlist", watchlist_command))
     application.add_handler(CommandHandler("newgroup", newgroup_command))
     application.add_handler(CommandHandler("deletegroup", deletegroup_command))
+    application.add_handler(CommandHandler("renamegroup", renamegroup_command))
     application.add_handler(CommandHandler("remove", remove_command))
     application.add_handler(CommandHandler("watched", watched_command))
     application.add_handler(CallbackQueryHandler(callback_router))
