@@ -405,6 +405,7 @@ async def _show_episode_page(
     return_type: str = "shows",
     return_group_id: int = 0,
     return_offset: int = 0,
+    session: Any = None,
 ) -> None:
     show = await _get_owned_show(user_id, tracked_show_id)
     if not show:
@@ -412,7 +413,7 @@ async def _show_episode_page(
         return
     provider, external_id, content_type, total_episodes = show
     if content_type == "series":
-        season = await get_series_season(external_id, season_number, None)
+        season = await get_series_season(external_id, season_number, session)
         episode_rows = [
             (
                 int(ep.get("episode_number") or 0),
@@ -757,6 +758,7 @@ async def v3_callback_router(
                     return_type,
                     return_group_id,
                     return_offset,
+                    context.application.bot_data.get("tmdb_session"),
                 )
             return
 
@@ -776,6 +778,7 @@ async def v3_callback_router(
                 return_type,
                 return_group_id,
                 return_offset,
+                context.application.bot_data.get("tmdb_session"),
             )
             return
 
@@ -803,6 +806,7 @@ async def v3_callback_router(
                 return_type,
                 return_group_id,
                 return_offset,
+                context.application.bot_data.get("tmdb_session"),
             )
             return
 
