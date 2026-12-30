@@ -665,7 +665,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 ### Follow-up: separate group scopes and watchlist UX (2026-12-31)
 
-- **Implemented on the V3 feature branch; CI verification pending.**
+- **Implemented on the V3 feature branch.** CI run 52854275798 passed compile plus all 104 unit/PostgreSQL integration tests after the database, handler and regression-test changes. Subsequent command-hint text changes are under a fresh CI run.
 - Added a group_type scope (movie or shows) to user groups and a one-time migration marker. On first migration, legacy group names are copied into the Series & Anime scope and existing tracked shows are remapped to those show-group IDs. Movie rows keep their original group IDs. Future groups are created only in the selected section.
 - Group listing, lookup, creation, rename, deletion, movie add, show add and show move now validate the matching group scope. Deleting a movie group moves only movies to Movies → General; deleting a Series & Anime group moves only tracked shows to Series & Anime → General. General cannot be renamed or deleted.
 - New command syntax:
