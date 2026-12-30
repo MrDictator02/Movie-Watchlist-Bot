@@ -94,5 +94,31 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(r"\nChoose", rendered)
 
 
+    async def test_history_home_button_returns_to_main_menu(self):
+        query = type("CallbackQuery", (), {
+            "data": "hist:home",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        update = type("Update", (), {"callback_query": query})()
+        context = type("Context", (), {})()
+
+        await v3_handlers.v3_callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        query.edit_message_text.assert_awaited_once_with(
+            "📜 Watched History",
+            reply_markup=unittest.mock.ANY,
+        )
+        markup = query.edit_message_text.await_args.kwargs["reply_markup"]
+        callbacks = [
+            button.callback_data
+            for row in markup.inline_keyboard
+            for button in row
+        ]
+        self.assertEqual(callbacks, ["hm:home"])
+
+
 if __name__ == "__main__":
     unittest.main()
