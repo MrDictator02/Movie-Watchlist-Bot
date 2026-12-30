@@ -42,7 +42,7 @@ from database import (
     remove_movie,
     toggle_watched,
 )
-from tmdb import discover_movies, format_movie, get_movie_genres, search_movie
+from tmdb import discover_movies, format_movie, get_movie_genres, get_random_popular_movie, search_movie
 from v3_handlers import anime_command, episode_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 
@@ -769,6 +769,7 @@ async def callback_router(
                         [InlineKeyboardButton("🎭 Browse by Genre", callback_data="dgenres")],
                         [InlineKeyboardButton("📅 By Release Year", callback_data="dyears")],
                         [InlineKeyboardButton("⏱ By Runtime", callback_data="druntimes")],
+                        [InlineKeyboardButton("🎲 Surprise Me", callback_data="dsurprise")],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
@@ -800,6 +801,23 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "dsurprise" and len(data) == 1:
+            movie = await get_random_popular_movie(
+                session=context.application.bot_data.get("tmdb_session")
+            )
+            if not movie:
+                await _edit_text_or_caption(message, "TMDb did not return a movie. Please try again.")
+                return
+            search_token = _new_search_session(
+                context, "Surprise Me",
+                {"results": [movie], "page": 1, "total_pages": 1, "total_results": 1},
+            )
+            search_state = _get_search_session(context, search_token)
+            assert search_state is not None
+            search_state["selected_movie"] = movie
+            await _send_movie_details(message, movie, search_token)
+            return
 
         if action == "druntimes" and len(data) == 1:
             await message.edit_text(
