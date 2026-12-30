@@ -812,12 +812,24 @@ def sync_anime_airing_schedule(
                 ON CONFLICT
                     (user_id, tracked_show_id, season_number, episode_number, airing_at)
                 DO UPDATE SET
-                    scheduled_at = EXCLUDED.scheduled_at,
+                    scheduled_at = CASE
+                        WHEN episode_reminders.status IN ('failed', 'cancelled')
+                        THEN EXCLUDED.scheduled_at
+                        ELSE episode_reminders.scheduled_at
+                    END,
                     status = 'pending',
                     claimed_by = NULL,
                     claimed_until = NULL,
-                    attempt_count = 0,
-                    last_error = NULL,
+                    attempt_count = CASE
+                        WHEN episode_reminders.status IN ('failed', 'cancelled')
+                        THEN 0
+                        ELSE episode_reminders.attempt_count
+                    END,
+                    last_error = CASE
+                        WHEN episode_reminders.status IN ('failed', 'cancelled')
+                        THEN NULL
+                        ELSE episode_reminders.last_error
+                    END,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
                 RETURNING id
@@ -1211,12 +1223,24 @@ def schedule_episode_reminder(
             ON CONFLICT
                 (user_id, tracked_show_id, season_number, episode_number, airing_at)
             DO UPDATE SET
-                scheduled_at = EXCLUDED.scheduled_at,
+                scheduled_at = CASE
+                    WHEN episode_reminders.status IN ('failed', 'cancelled')
+                    THEN EXCLUDED.scheduled_at
+                    ELSE episode_reminders.scheduled_at
+                END,
                 status = 'pending',
                 claimed_by = NULL,
                 claimed_until = NULL,
-                attempt_count = 0,
-                last_error = NULL,
+                attempt_count = CASE
+                    WHEN episode_reminders.status IN ('failed', 'cancelled')
+                    THEN 0
+                    ELSE episode_reminders.attempt_count
+                END,
+                last_error = CASE
+                    WHEN episode_reminders.status IN ('failed', 'cancelled')
+                    THEN NULL
+                    ELSE episode_reminders.last_error
+                END,
                 updated_at = CURRENT_TIMESTAMP
             WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
             RETURNING id
