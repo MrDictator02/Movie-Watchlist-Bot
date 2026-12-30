@@ -27,7 +27,7 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🎌 Anime: Example Anime (2023)", text)
         self.assertIn("📺 Series: Example Series (2022)", text)
         self.assertIn("8 episode(s) watched", text)
-        self.assertIn("Example Movie (2024)\\n   Watched", text)
+        self.assertIn("Example Movie (2024)\n   Watched", text)
         buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in buttons for button in row]
         self.assertIn("hist:5", callbacks)
