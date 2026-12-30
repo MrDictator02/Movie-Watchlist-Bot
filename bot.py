@@ -817,10 +817,12 @@ async def callback_router(
                 await query.edit_message_text(
                     "📚 My Lists\nChoose which list to open:",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("🎬 Movie Lists", callback_data="hm:movies")],
-                        [InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows")],
-                        [InlineKeyboardButton("📜 Watched History", callback_data="hist:0")],
+                        [InlineKeyboardButton("📚 All Items", callback_data="lib:all:0:0")],
+                        [InlineKeyboardButton("🎬 Movies", callback_data="lib:movie:0:0")],
+                        [InlineKeyboardButton("📺 Series & Anime", callback_data="lib:shows:0:0")],
+                        [InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"), InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0")],
                         [InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0")],
+                        [InlineKeyboardButton("📜 Watched History", callback_data="hist:0")],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
