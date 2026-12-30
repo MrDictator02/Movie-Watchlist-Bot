@@ -579,4 +579,4 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Defence-in-depth change:** both callback routers now reject empty, non-string, or over-64-byte UTF-8 callback payloads before parsing or performing actions. Rejected payloads receive a generic alert; callback contents are not echoed or logged.
 - **Regression coverage:** added boundary tests for 64/65-byte ASCII payloads, multibyte UTF-8 payloads, empty/non-string inputs, and both routers' early rejection behavior.
 - **Scope:** isolated branch `security/chat3-telegram-callback-hardening`; no production, merge, deployment, reminder, or secret changes.
-- **Verification:** local execution was not available in this GitHub-only editing session. CI must run on the branch before integration; do not claim tests passed until then.
+- **Verification:** CI was configured to run on isolated `security/**` branches so this patch receives the same compile and offline unittest checks as the development branch. Await the branch run before integration.
