@@ -1101,8 +1101,8 @@ def claim_due_episode_reminders(
                   AND r.airing_at > CURRENT_TIMESTAMP
                   AND r.attempt_count < 5
                 ORDER BY r.scheduled_at, r.id
-                FOR UPDATE OF r SKIP LOCKED
                 LIMIT %s
+                FOR UPDATE OF r SKIP LOCKED
             )
             UPDATE episode_reminders AS r
             SET status = 'processing',
