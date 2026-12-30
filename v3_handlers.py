@@ -57,59 +57,44 @@ async def _search_content(
 ) -> None:
     query = " ".join(context.args or []).strip()
     if not query:
-        await update.effective_message.reply_text(
-            f"Usage: /{content_type} title"
-        )
+        await update.effective_message.reply_text(f"Usage: /{content_type} title")
         return
-
+    token = _session_token()
+    sessions = _sessions(context)
+    sessions[token] = {
+        "user_id": update.effective_user.id,
+        "content_type": content_type,
+        "query": query,
+        "results": [],
+    }
     status = await update.effective_message.reply_text(
         "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList") + "..."
     )
     session = context.application.bot_data.get("tmdb_session")
     try:
-        if content_type == "series":
-            payload = await search_series(query, session=session)
-        else:
-            payload = await search_anime(query, session=session)
+        payload = await search_series(query, session=session) if content_type == "series" else await search_anime(query, session=session)
         results = payload.get("results") or []
         if not results:
             await status.edit_text(f"No {content_type} results found for: {query}")
             return
-
-        token = _session_token()
-        sessions = _sessions(context)
-        sessions[token] = {
-            "user_id": update.effective_user.id,
-            "content_type": content_type,
-            "query": query,
-            "results": results[:SEARCH_LIMIT],
-        }
-        while len(sessions) > 8:
-            sessions.pop(next(iter(sessions)))
+        sessions[token]["results"] = results[:SEARCH_LIMIT]
         rows = []
         for index, item in enumerate(results[:SEARCH_LIMIT]):
-            title = (
-                str(item.get("name") or "Unknown")
-                if content_type == "series"
-                else anime_title(item)
-            )
-            rows.append(
-                [
-                    InlineKeyboardButton(
-                        title[:55],
-                        callback_data=f"v3pick:{token}:{index}",
-                    )
-                ]
-            )
+            title = str(item.get("name") or "Unknown") if content_type == "series" else anime_title(item)
+            rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
         rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
         await status.edit_text(
             f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:",
             reply_markup=InlineKeyboardMarkup(rows),
         )
     except Exception:
-        # Avoid leaking provider response bodies or request details to Telegram.
+        # Keep provider details out of Telegram; retain the query for a safe retry.
         await status.edit_text(
-            f"❌ {content_type.title()} search failed. Please try again later."
+            f"❌ {content_type.title()} search is temporarily unavailable.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔄 Retry", callback_data=f"v3retry:{token}")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ]),
         )
 
 
@@ -629,6 +614,31 @@ async def v3_callback_router(
                 )
                 return
             await _show_history(query.message, user_id, _callback_int(data[1], maximum=1_000_000))
+            return
+
+        if action == "v3retry" and len(data) == 2:
+            token = data[1]
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id:
+                await query.edit_message_text("This search expired. Please search again.")
+                return
+            content_type = state["content_type"]
+            session = context.application.bot_data.get("tmdb_session")
+            payload = await search_series(state["query"], session=session) if content_type == "series" else await search_anime(state["query"], session=session)
+            results = payload.get("results") or []
+            if not results:
+                await query.edit_message_text(f"No {content_type} results found for: {state['query']}")
+                return
+            state["results"] = results[:SEARCH_LIMIT]
+            rows = []
+            for index, item in enumerate(state["results"]):
+                title = str(item.get("name") or "Unknown") if content_type == "series" else anime_title(item)
+                rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
+            rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
+            await query.edit_message_text(
+                f"🔎 {content_type.title()} results for: {state['query']}\nChoose the correct title:",
+                reply_markup=InlineKeyboardMarkup(rows),
+            )
             return
 
         if action == "v3results" and len(data) == 2:
