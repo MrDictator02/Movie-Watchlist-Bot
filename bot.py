@@ -403,7 +403,16 @@ async def start_command(
         "/groups — View your groups\n"
         "/newgroup name — Create a group\n"
         "/deletegroup name — Delete a group (items move to General)\n\n"
-        "Movies and shows have separate screens. Use the Status button on a show to change its tracking status."
+        "Movies and shows have separate screens. Use the Status button on a show to change its tracking status.",
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
+                    InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
+                ],
+                [InlineKeyboardButton("📁 Manage Groups", callback_data="gl")],
+            ]
+        ),
     )
 
 
@@ -626,6 +635,15 @@ async def callback_router(
 
     try:
         await query.answer()
+
+        if action == "hm" and len(data) == 2 and data[1] == "movies":
+            await _show_group_menu(
+                message,
+                user_id,
+                edit=True,
+                intro="🎬 Choose a movie watchlist group:",
+            )
+            return
 
         if action == "sr" and len(data) == 3:
             token, index = data[1], int(data[2])
