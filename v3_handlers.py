@@ -347,7 +347,12 @@ async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, s
     total = len(episode_rows)
     page = min(max(0, offset // size), max(0, (total - 1) // size))
     start = page * size
-    lines = [f"📖 {season_name}", f"Season {season_number} · {len(watched_set)} watched · {total} listed", ""]
+    progress_line = (
+        f"{len(watched_set)}/{total} episodes watched"
+        if content_type == "anime"
+        else f"Season {season_number} · {len(watched_set)} watched · {total} listed"
+    )
+    lines = [f"📖 {season_name}", progress_line, ""]
     buttons = []
     for number, name in episode_rows[start:start + size]:
         done = number in watched_set
@@ -492,7 +497,11 @@ async def v3_callback_router(
                 details = await get_series_details(external_id, context.application.bot_data.get("tmdb_session"))
                 seasons = [x for x in (details.get("seasons") or []) if int(x.get("season_number", -1)) >= 0]
                 rows = [[InlineKeyboardButton(f"Season {int(x.get('season_number', 0))} · {int(x.get('episode_count') or 0)} eps", callback_data=f"v3page:{tracked_show_id}:{int(x.get('season_number', 0))}:0")] for x in seasons]
-                await query.edit_message_text(f"📺 {details.get('name') or 'Series'}\nChoose a season:", reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+                rows.append([InlineKeyboardButton("⬅️ Back to Library", callback_data="lib:all:0:0")])
+                await query.edit_message_text(
+                    f"📺 {details.get('name') or 'Series'}\nChoose a season:",
+                    reply_markup=InlineKeyboardMarkup(rows),
+                )
             else:
                 await _show_episode_page(query.message, user_id, tracked_show_id, 0, 0)
             return
