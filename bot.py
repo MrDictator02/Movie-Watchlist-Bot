@@ -155,12 +155,22 @@ def _discover_text(state: dict[str, Any]) -> str:
         "now_playing": "Now Playing in India",
         "genre": f"{state.get('genre_name', 'Genre')} Movies",
         "year": f"Movies Released in {state.get('year', 'Selected Year')}",
+        "runtime": f"Movies • {state.get('runtime_label', 'Runtime Filter')}",
     }
     return (
         f"🧭 {labels.get(state['category'], 'Discover Movies')}\n"
         f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
         "Choose a movie to view its details."
     )
+
+def _runtime_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("Under 90 minutes", callback_data="drun:0:90")],
+        [InlineKeyboardButton("91–120 minutes", callback_data="drun:91:120")],
+        [InlineKeyboardButton("Over 120 minutes", callback_data="drun:121:0")],
+        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+    ])
+
 
 def _year_keyboard() -> InlineKeyboardMarkup:
     current_year = date.today().year
@@ -758,6 +768,7 @@ async def callback_router(
                         [InlineKeyboardButton("🎟 Now Playing (India)", callback_data="dcat:now_playing")],
                         [InlineKeyboardButton("🎭 Browse by Genre", callback_data="dgenres")],
                         [InlineKeyboardButton("📅 By Release Year", callback_data="dyears")],
+                        [InlineKeyboardButton("⏱ By Runtime", callback_data="druntimes")],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
@@ -789,6 +800,48 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "druntimes" and len(data) == 1:
+            await message.edit_text(
+                "⏱ Filter Movies by Runtime\\nChoose a length:",
+                reply_markup=_runtime_keyboard(),
+            )
+            return
+
+        if action == "drun" and len(data) == 3:
+            runtime_min, runtime_max = int(data[1]), int(data[2])
+            valid_ranges = {(0, 90), (91, 120), (121, 0)}
+            if (runtime_min, runtime_max) not in valid_ranges:
+                await _edit_text_or_caption(message, "That runtime filter is not available. Open Discover again.")
+                return
+            payload = await discover_movies(
+                "runtime", page=1, region="IN",
+                runtime_min=runtime_min or None,
+                runtime_max=runtime_max or None,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
+            if not payload["results"]:
+                await message.edit_text(
+                    "No movies found for that runtime.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Runtime filters", callback_data="druntimes")],
+                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                    ]),
+                )
+                return
+            token = _new_discover_session(context, "runtime", payload)
+            state = _get_discover_sessions(context).get(token)
+            assert state is not None
+            labels = {(0, 90): "Under 90 Minutes", (91, 120): "91–120 Minutes", (121, 0): "Over 120 Minutes"}
+            state["runtime_label"] = labels[(runtime_min, runtime_max)]
+            state["runtime_min"] = runtime_min or None
+            state["runtime_max"] = runtime_max or None
+            await message.edit_text(
+                _discover_text(state),
+                reply_markup=_discover_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
+            return
 
         if action == "dyears" and len(data) == 1:
             await message.edit_text(
@@ -906,6 +959,8 @@ async def callback_router(
                 state["category"], page=next_page, region="IN",
                 genre_id=state.get("genre_id"),
                 year=state.get("year"),
+                runtime_min=state.get("runtime_min"),
+                runtime_max=state.get("runtime_max"),
                 session=context.application.bot_data.get("tmdb_session"),
             )
             state.update({
