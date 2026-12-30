@@ -68,6 +68,32 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         )
         get_season.assert_not_awaited()
 
+    async def test_episode_page_reuses_shared_tmdb_session(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        shared_session = object()
+        season = {"name": "Season 1", "episodes": [{"episode_number": 1, "name": "Pilot"}]}
+
+        with (
+            patch.object(
+                v3_handlers, "_get_owned_show",
+                new=AsyncMock(return_value=("tmdb", 42, "series", 1)),
+            ),
+            patch.object(
+                v3_handlers, "get_series_season",
+                new=AsyncMock(return_value=season),
+            ) as get_season,
+            patch.object(
+                v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=[])
+            ),
+        ):
+            await v3_handlers._show_episode_page(
+                message, 7, 99, 1, session=shared_session
+            )
+
+        get_season.assert_awaited_once_with(42, 1, shared_session)
+        self.assertIn("Pilot", message.edit_text.await_args.args[0])
+
+
     async def test_group_selection_rejects_another_users_search_session(self):
         query = type("CallbackQuery", (), {
             "data": "v3grp:private-token:123",
