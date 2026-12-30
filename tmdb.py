@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import secrets
 from typing import Any
 
 import aiohttp
@@ -342,3 +343,23 @@ async def discover_movies(
     timeout = aiohttp.ClientTimeout(total=15, connect=5)
     async with aiohttp.ClientSession(timeout=timeout) as own_session:
         return await request(own_session)
+
+
+
+async def get_random_popular_movie(
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any] | None:
+    """Choose a random movie from a bounded sample of TMDb's popular pages."""
+    first_page = await discover_movies("popular", page=1, session=session)
+    total_pages = max(1, int(first_page.get("total_pages") or 1))
+    sample_pages = min(total_pages, 20)
+    selected_page = secrets.randbelow(sample_pages) + 1
+    payload = first_page
+    if selected_page != 1:
+        payload = await discover_movies(
+            "popular", page=selected_page, session=session
+        )
+    results = payload.get("results") or []
+    if not results:
+        return None
+    return secrets.choice(results)
