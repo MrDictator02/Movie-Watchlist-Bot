@@ -674,16 +674,21 @@ def list_tracked_shows_page(
         raise ValueError("content_type must be None, 'series', or 'anime'.")
     limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
-    filters = """
+    count_filters = """
         user_id = %s
         AND (%s::BIGINT IS NULL OR group_id = %s)
         AND (%s::TEXT IS NULL OR content_type = %s)
+    """
+    page_filters = """
+        s.user_id = %s
+        AND (%s::BIGINT IS NULL OR s.group_id = %s)
+        AND (%s::TEXT IS NULL OR s.content_type = %s)
     """
     params = (user_id, group_id, group_id, content_type, content_type)
 
     with get_connection() as conn:
         count_row = conn.execute(
-            f"SELECT COUNT(*) FROM tracked_shows WHERE {filters}",
+            f"SELECT COUNT(*) FROM tracked_shows WHERE {count_filters}",
             params,
         ).fetchone()
         rows = conn.execute(
@@ -698,7 +703,7 @@ def list_tracked_shows_page(
                          AND ep.watched = TRUE
                    ) AS watched_episodes
             FROM tracked_shows AS s
-            WHERE {filters.replace("user_id =", "s.user_id =").replace("group_id =", "s.group_id =").replace("content_type =", "s.content_type =")}
+            WHERE {page_filters}
             ORDER BY s.updated_at DESC, s.id DESC
             LIMIT %s OFFSET %s
             """,
