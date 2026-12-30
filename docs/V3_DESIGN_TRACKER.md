@@ -54,7 +54,7 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 
 - **Implemented on V3 branch:** replaced the old four-button start screen with the planned six-button layout: Movies, Series & Anime, Search, Discover, My Lists, Settings (two buttons per row).
 - Search opens simple command instructions for movies, TV series and anime.
-- My Lists opens the current movie lists, Series & Anime lists, and Watched History screens.
+- My Lists now opens one combined library with All Items, Movies, Series & Anime, Series and Anime filters, plus separate Favourites and Watched History views.
 - Discover opens Popular, Top Rated, Upcoming and Now Playing movie collections with five results per page, inline movie details and pagination. Upcoming and Now Playing use India (IN) as the initial region default. Settings remains marked as not ready.
 - CI is required before treating the menu changes as verified.
 
@@ -74,9 +74,11 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 
 ### Unified My Lists
 
-- **In progress:** use the existing combined library query to show All Items, Movies, Series & Anime, Series and Anime in one paginated screen.
-- Movie watched state remains independently toggleable; series/anime retain their episode and status actions.
-- Favourites and Watched History remain separate views because their meaning differs from active library membership.
+- **Implemented on V3 branch:** one paginated library view combines movies, TV series and anime, with All Items, Movies, Series & Anime, Series and Anime filters.
+- Each movie keeps its own watchlist group and watched state; watched status can be toggled directly from the combined list.
+- Series/anime retain their episode progress and tracking-status actions.
+- Group filters preserve the selected content filter. Favourites and Watched History remain separate views because their meaning differs from active library membership.
+- Added offline unit tests and a PostgreSQL integration test for combined results and group IDs.
 
 ### Watched-history data foundation
 
