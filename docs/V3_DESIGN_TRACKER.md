@@ -467,3 +467,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Test commit: `f01a89c9a82d893a3b02c14463a8c337067167b6`.
 - **Verification:** GitHub Actions run `52832750958` passed for test commit `f01a89c9a82d893a3b02c14463a8c337067167b6` (Python compilation and offline unit tests succeeded).
 - **Scope:** test-only change on `feature/v3-series-anime`; no production changes, merge, deployment, or reminder scheduling work.
+
+
+### Follow-up: Discover expired-button recovery (2026-12-31)
+
+- Added regression tests for expired Discover pagination and expired movie-selection buttons.
+- The tests confirm stale callbacks show a clear recovery message and do not attempt to fetch movie details.
+- Test commit: `5e0891d5a9d19f37c72b7483ef4134fe10948ba0`.
+- **Verification:** CI pending for this latest test commit.
+- **Scope:** test-only, feature branch. No production, merge, deployment, or reminder changes.
