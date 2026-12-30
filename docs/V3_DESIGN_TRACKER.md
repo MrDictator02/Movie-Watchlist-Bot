@@ -634,3 +634,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - The job completed Python compilation and `python -m unittest discover -s tests -v`: **89 tests ran in 0.230 seconds; OK**.
 - The earlier retryable-HTTP error test failure and Discover fallback-metadata mismatch were corrected by subsequent Chat 2 commits; the latest branch-head CI is green.
 - The earlier failed runs remain part of the audit trail, but are superseded for current branch status by the successful latest-head run. Chat 2 is now CI-verified on its own branch; combined feature-branch CI after integration is still required.
+
+
+### Cross-branch status correction (2026-12-31)
+
+- Chat 1 PR #1 is closed as merged into `feature/v3-series-anime`; the migration suite is present on the feature branch and passes its 83-test CI.
+- Chat 2 PR #2 remains open as a draft. CI run `52839111394` passed 89 tests on commit `4126d24e820199765ecdfcabf3688d1676b1a85b`, but the PR head subsequently advanced to `3ae63611b8562438248cecf6a829abe663d1d28a`; its latest observed run `52839353924` was still in progress at this check. Treat the successful run as verification of the earlier commit only until the new head completes CI.
+- Chat 3 has two distinct branches. The earlier `security/chat3-telegram-callback-hardening` branch contains `telegram_security.py` and `tests/test_telegram_callback_security.py`; its CI run `52837301537` passed 80 tests. The newer `work/chat3-telegram-callback-security` branch has CI runs `52839253654` and `52839289770` passing, but its diff from the feature head is limited to the CI workflow, tracker, and expanded `tests/test_v3_library_ui.py`; it does **not** contain the Telegram callback helper/test files. Neither Chat 3 branch has an open PR in the current PR list. Do not mistake the newer test-only branch's green CI for integration of the callback hardening implementation.
+- Chat 4 PR #3 remains open as a draft; run `52838618296` passed 83 tests. Its rollback runbook is still branch-only.
+- No Chat 2, Chat 3, or Chat 4 PR has been merged at this status check. Do not merge them as part of Chat 5; the main development chat should review each package, resolve the current-head CI gate, and integrate in a controlled order.
