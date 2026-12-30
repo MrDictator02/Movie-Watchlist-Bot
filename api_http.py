@@ -58,12 +58,12 @@ async def _request_with_retries(
                     pending = session.post(url, json=json_body)
                 async with pending as response:
                     status = getattr(response, "status", 200)
-                    if status in RETRYABLE_STATUSES and attempt + 1 < max_attempts:
+                    if status in RETRYABLE_STATUSES:
+                        if attempt + 1 >= max_attempts:
+                            raise RuntimeError(
+                                f"{provider} returned HTTP {status}."
+                            ) from None
                         delay = _retry_delay(response, attempt)
-                    else:
-                        delay = None
-                    if delay is not None:
-                        pass
                     else:
                         response.raise_for_status()
                         try:
