@@ -258,6 +258,22 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("IMDb:", text)
         self.assertNotIn("Trailer:", text)
 
+
+    async def test_discover_normalizes_malformed_paging_and_filters_invalid_rows(self):
+        session = FakeSession({
+            "page": "not-a-number",
+            "total_pages": "invalid",
+            "total_results": None,
+            "results": ["not a movie", {"id": 12, "title": "Valid Movie"}],
+        })
+
+        result = await discover_movies("popular", page=3, session=session)
+
+        self.assertEqual(result["page"], 3)
+        self.assertEqual(result["total_pages"], 1)
+        self.assertEqual(result["total_results"], 1)
+        self.assertEqual(result["results"], [{"id": 12, "title": "Valid Movie"}])
+
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
 
