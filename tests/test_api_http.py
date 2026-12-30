@@ -24,7 +24,7 @@ class FakeResponse:
     def raise_for_status(self):
         if self.error:
             raise self.error
-        if self.status >= 400 and self.status not in {429, 500, 502, 503, 504}:
+        if self.status >= 400:
             raise aiohttp.ClientResponseError(
                 request_info=None, history=(), status=self.status,
                 message="provider error",
