@@ -265,7 +265,7 @@ async def _show_favourites(
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
-    text = "\\n".join(lines)
+    text = "\n".join(lines)
     if edit:
         await message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
     else:
