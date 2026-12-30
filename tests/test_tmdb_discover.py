@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from tmdb import discover_movies
+from tmdb import discover_movies, search_series
 
 
 class FakeResponse:
@@ -273,6 +273,20 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["total_pages"], 1)
         self.assertEqual(result["total_results"], 1)
         self.assertEqual(result["results"], [{"id": 12, "title": "Valid Movie"}])
+
+
+    async def test_series_search_counts_only_valid_result_rows(self):
+        session = FakeSession({
+            "page": 1,
+            "total_pages": 1,
+            "total_results": None,
+            "results": ["invalid row", {"id": 7, "name": "Valid Series"}],
+        })
+
+        result = await search_series("Example", session=session)
+
+        self.assertEqual(result["results"], [{"id": 7, "name": "Valid Series"}])
+        self.assertEqual(result["total_results"], 1)
 
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
