@@ -17,6 +17,7 @@ from database import (
     set_show_status, toggle_episode_watched, toggle_watched,
 )
 from tmdb import format_series, get_series_details, get_series_season, search_series
+from telegram_security import is_valid_callback_data
 
 
 SEARCH_LIMIT = 5
@@ -546,7 +547,10 @@ async def v3_callback_router(
     context: ContextTypes.DEFAULT_TYPE,
 ) -> None:
     query = update.callback_query
-    if query is None or not query.data:
+    if query is None:
+        return
+    if not is_valid_callback_data(query.data):
+        await query.answer("Invalid button. Please reopen the menu.", show_alert=True)
         return
     data = query.data.split(":")
     action = data[0]
