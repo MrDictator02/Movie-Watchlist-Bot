@@ -936,6 +936,23 @@ def set_show_status(
             """,
             (status, user_id, tracked_show_id),
         ).fetchone()
+        if row and status in {"completed", "dropped"}:
+            # Do not deliver reminders for a show the user has finished or
+            # abandoned. Already-claimed deliveries may be in flight, so only
+            # pending rows are cancelled here.
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET status = 'cancelled',
+                    claimed_by = NULL,
+                    claimed_until = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s
+                  AND tracked_show_id = %s
+                  AND status = 'pending'
+                """,
+                (user_id, tracked_show_id),
+            )
     return row is not None
 
 
