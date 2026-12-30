@@ -182,7 +182,7 @@ async def _show_library(
         if item_type == "movie":
             keyboard.append([InlineKeyboardButton(
                 "↩️ Unwatch" if watched else "✅ Watched",
-                callback_data=f"v3mw:{item_id}:{item_group_id}:{page_offset}",
+                callback_data=f"v3mw:{item_id}:{item_group_id}:{page_offset}:{content_type}",
             )])
         else:
             keyboard.append([
@@ -800,13 +800,13 @@ async def v3_callback_router(
             await _show_library_group_picker(query.message, user_id, content_type)
             return
 
-        if action == "v3mw" and len(data) == 4:
-            movie_id, group_id, offset = int(data[1]), int(data[2]), int(data[3])
+        if action == "v3mw" and len(data) == 5:
+            movie_id, group_id, offset, content_type = int(data[1]), int(data[2]), int(data[3]), data[4]
             changed = await asyncio.to_thread(toggle_watched, user_id, movie_id, group_id)
             if changed is None:
                 await query.edit_message_text("That movie is no longer in your list.")
                 return
-            await _show_library(query.message, user_id, "all", 0, offset)
+            await _show_library(query.message, user_id, content_type, 0, offset)
             return
 
         if action == "lib" and len(data) == 4:
