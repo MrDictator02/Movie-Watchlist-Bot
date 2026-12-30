@@ -68,6 +68,42 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         )
         get_season.assert_not_awaited()
 
+    async def test_episode_callbacks_reject_negative_or_out_of_range_values(self):
+        invalid_callbacks = (
+            "v3page:42:1:-8",
+            "v3page:42:1000:0",
+            "v3toggle:42:1:0:0",
+            "v3toggle:42:1:3:-1",
+        )
+        for callback_data in invalid_callbacks:
+            with self.subTest(callback_data=callback_data):
+                query = type("CallbackQuery", (), {
+                    "data": callback_data,
+                    "from_user": type("User", (), {"id": 7})(),
+                    "answer": AsyncMock(),
+                    "edit_message_text": AsyncMock(),
+                    "message": type("Message", (), {"edit_text": AsyncMock()})(),
+                })()
+                update = type("Update", (), {"callback_query": query})()
+                context = type("Context", (), {
+                    "application": type("Application", (), {
+                        "bot_data": {"tmdb_session": None},
+                    })(),
+                })()
+                with (
+                    patch.object(v3_handlers, "_show_episode_page", new=AsyncMock()) as show_page,
+                    patch.object(v3_handlers, "toggle_episode_watched", new=AsyncMock()) as toggle,
+                ):
+                    await v3_handlers.v3_callback_router(update, context)
+
+                query.answer.assert_awaited_once()
+                query.edit_message_text.assert_awaited_once_with(
+                    "This button is invalid or expired. Please try again."
+                )
+                show_page.assert_not_awaited()
+                toggle.assert_not_awaited()
+
+
     async def test_episode_page_reuses_shared_tmdb_session(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         shared_session = object()
