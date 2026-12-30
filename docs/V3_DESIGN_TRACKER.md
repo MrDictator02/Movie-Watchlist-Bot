@@ -145,3 +145,18 @@ Research references:
 - TVmaze free plan, rate limits and licensing: https://www.tvmaze.com/api/plans
 - TVmaze episode airtime policy and timestamp semantics: https://www.tvmaze.com/faq/15/episodes
 - TVmaze staff clarification on CC BY-SA use: https://www.tvmaze.com/threads/7008/clarification-on-cc-by-sa-40-licensing-and-adapted-datasets
+
+### Follow-up: exact TMDb-to-TVmaze mapping assessment
+
+- **Confirmed bridge:** TMDb's TV-series external-IDs endpoint is `GET /tv/{series_id}/external_ids`; it can return `imdb_id` and `tvdb_id`. TVmaze documents exact lookup by either `/lookup/shows?imdb={imdb_id}` or `/lookup/shows?thetvdb={tvdb_id}`. This is an ID-based match, not a fuzzy title match.
+- **Representative documented example:** TVmaze's own API documentation uses IMDb `tt0944947` and TheTVDB ID `81189` as the same lookup example (Game of Thrones). Its changelog confirms that lookup returns a permanent redirect to the matched TVmaze show, or 404 when no match exists.
+- **What this proves:** a reliable bridge exists for a TMDb series when TMDb has at least one external ID that TVmaze recognizes. It does **not** prove coverage for every tracked show. Missing external IDs, missing TVmaze records, remakes/reboots, and alternate versions remain possible gaps.
+- **Live-test limitation:** the web research environment could read the official endpoint documentation but could not open the raw `api.tvmaze.com` lookup responses. No live API response was independently verified in this pass, and no claim is made that representative live requests passed. A controlled integration test is still required before adoption.
+- **Implementation implication:** add a small TMDb helper for `/tv/{id}/external_ids` only if/when the provider is approved. Then attempt exact TVmaze lookup by IMDb first and TheTVDB second. Treat 404 as "unmatched"; treat timeouts, 429, and server errors as temporary provider failures, not as unmatched shows. Persist a TVmaze ID only after an exact lookup response has been validated. Keep existing TMDb IDs as the canonical tracking IDs.
+- **License gate remains open:** TVmaze's public API is CC BY-SA. Until attribution and ShareAlike handling are explicitly accepted for this project, do not integrate or persist TVmaze-derived schedule data. No user-facing changes or schema migrations are justified yet.
+- **Decision:** exact matching is technically feasible for a subset of shows, but **TVmaze is not approved for integration yet**. Keep TV-series reminders disabled unless a separate approved source supplies a trustworthy episode-level timestamp and timezone. This investigation made no application-code or database changes.
+
+References:
+- TMDb TV external IDs endpoint reference: https://developers.themoviedb.org/3/tv/get-tv-external-ids
+- TVmaze show lookup documentation: https://www.tvmaze.com/api
+- TVmaze lookup example and 404/301 behavior: https://www.tvmaze.com/threads/4/api-changelog
