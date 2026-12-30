@@ -50,6 +50,17 @@ For each candidate, verify before selection:
 
 Keep a provider-neutral anime interface. Do not couple V3's user progress/history to a provider's list database. Store only the minimum provider identifiers and permitted metadata; keep per-user watch progress in the bot's own database. Make provider switching possible without losing user progress.
 
+### Watched-history data foundation
+
+- **Implemented on V3 branch:** separate durable history tables now store watched movies and watched show episodes.
+- Existing watched movie/episode rows are copied into those tables by an idempotent startup migration.
+- Marking an item unwatched removes it from Watched History.
+- Removing a movie or show from the active library does not erase its watched history.
+- Re-adding a movie restores its watched state; re-adding a show restores its watched episodes.
+- A database helper returns one row per watched movie or show, newest activity first.
+- **Not yet implemented:** Telegram Watched History screen and navigation.
+- PostgreSQL tests cover remove/re-add and old-row migration; CI result is pending.
+
 ### Next actions
 
 - [x] Draft the AniList permission request.
