@@ -500,3 +500,4 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Verification:** latest CI pending.
 - **Scope:** feature branch only; no production, merge, deployment, or reminder changes.
 - **Test-fixture review:** updated the library fake connection to return a Series row for the Series filter, rather than reusing an unfiltered mixed result. Corrective test commit: `edf03ffd53ea884cb022aa1d2582346bf7782f56`; latest CI will verify the optimized query and corrected fixture together.
+- README now documents the six Home destinations, Discover collections/filters and India region default, separate Favourites/reactions, and combined My Lists filters (documentation-only update; commit `9f1933c7f31de721f9c4e8010e84e2402a2a9678`).
