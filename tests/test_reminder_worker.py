@@ -18,7 +18,8 @@ class FakeBot:
         self.messages = []
         self.initialized = False
         self.shutdown_called = False
-        self.fail_send = False
+        self.fail_send = getattr(self.__class__, "fail_next_send", False)
+        self.__class__.fail_next_send = False
         self.__class__.instances.append(self)
 
     async def initialize(self):
