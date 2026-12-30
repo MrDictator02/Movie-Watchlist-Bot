@@ -410,7 +410,7 @@ async def start_command(
                     InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
                     InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
                 ],
-                [InlineKeyboardButton("📁 Manage Groups", callback_data="gl")],
+                [InlineKeyboardButton("📜 Watched History", callback_data="hist:0"), InlineKeyboardButton("📁 Manage Groups", callback_data="gl")],
             ]
         ),
     )
