@@ -389,7 +389,7 @@ def create_group(user_id: int, name: str) -> tuple[int, str] | None:
 
 
 def delete_group(user_id: int, group_id: int) -> tuple[bool, int, str | None]:
-    """Delete a non-General group and move its movies to General atomically."""
+    """Delete a non-General group and move all its library items to General atomically."""
     with get_connection() as conn:
         group = conn.execute(
             """
@@ -948,8 +948,8 @@ def set_show_status(
         ).fetchone()
         if row and status in {"completed", "dropped"}:
             # Do not deliver reminders for a show the user has finished or
-            # abandoned. Already-claimed deliveries may be in flight, so only
-            # pending rows are cancelled here.
+            # abandoned. Revoke pending and leased reminders; a Telegram send
+            # already in flight cannot be recalled.
             conn.execute(
                 """
                 UPDATE episode_reminders
