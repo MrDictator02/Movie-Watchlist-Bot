@@ -48,5 +48,83 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("lib:shows:3:10", callbacks)
 
 
+    async def test_episode_page_does_not_fetch_provider_data_for_unowned_show(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+
+        with (
+            patch.object(
+                v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)
+            ),
+            patch.object(
+                v3_handlers, "get_series_season", new=AsyncMock()
+            ) as get_season,
+        ):
+            await v3_handlers._show_episode_page(
+                message, 8, 42, 1, 0, "shows", 0, 0
+            )
+
+        message.edit_text.assert_awaited_once_with(
+            "This series/anime is no longer in your library."
+        )
+        get_season.assert_not_awaited()
+
+    async def test_episode_callback_rejects_another_users_show(self):
+        query = type("CallbackQuery", (), {
+            "data": "v3ep:42:shows:0:0",
+            "from_user": type("User", (), {"id": 8})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+            "message": type("Message", (), {"edit_text": AsyncMock()})(),
+        })()
+        context = type("Context", (), {
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
+        update = type("Update", (), {"callback_query": query})()
+
+        with (
+            patch.object(
+                v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)
+            ),
+            patch.object(
+                v3_handlers, "get_series_details", new=AsyncMock()
+            ) as get_details,
+        ):
+            await v3_handlers.v3_callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        query.edit_message_text.assert_awaited_once_with(
+            "This series/anime is no longer in your library."
+        )
+        get_details.assert_not_awaited()
+
+    async def test_status_menu_rejects_another_users_show(self):
+        query = type("CallbackQuery", (), {
+            "data": "v3sm:42:series:0:0",
+            "from_user": type("User", (), {"id": 8})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        context = type("Context", (), {})()
+        update = type("Update", (), {"callback_query": query})()
+
+        with (
+            patch.object(
+                v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)
+            ),
+            patch.object(
+                v3_handlers, "_show_status_menu", new=AsyncMock()
+            ) as show_status,
+        ):
+            await v3_handlers.v3_callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        query.edit_message_text.assert_awaited_once_with(
+            "That series/anime is no longer in your library."
+        )
+        show_status.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
