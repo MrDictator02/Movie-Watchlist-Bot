@@ -227,7 +227,7 @@ async def get_series_season(
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
         data = await request_json(
             active_session, "GET", f"{TMDB_BASE_URL}/tv/{series_id}/season/{season_number}",
-            params=params,,
+            params=params,
             provider="TMDb", timeout=15,
         )
         if not isinstance(data, dict):
