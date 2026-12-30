@@ -185,6 +185,12 @@ async def _show_library(
             InlineKeyboardButton("Watching", callback_data=f"v3st:{item_id}:watching"),
             InlineKeyboardButton("Done", callback_data=f"v3st:{item_id}:completed"),
         ]
+        status_buttons.append(
+            InlineKeyboardButton("Hold", callback_data=f"v3st:{item_id}:on_hold")
+        )
+        status_buttons.append(
+            InlineKeyboardButton("Drop", callback_data=f"v3st:{item_id}:dropped")
+        )
         keyboard.append(status_buttons)
     nav = []
     if page > 0:
