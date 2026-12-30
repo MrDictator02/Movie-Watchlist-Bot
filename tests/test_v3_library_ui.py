@@ -19,7 +19,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             "to_thread",
             new=AsyncMock(side_effect=[
                 ([], 6),
-                [(3, "Drama", 6)],
+                (3, "Drama"),
                 ([remaining_row], 6),
             ]),
         ) as run_in_thread:
@@ -48,6 +48,23 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("lib:shows:3:10", callbacks)
 
 
+
+
+    async def test_missing_show_group_points_to_show_group_picker(self):
+        update = type("Update", (), {
+            "effective_user": type("User", (), {"id": 7})(),
+            "effective_message": type("Message", (), {"reply_text": AsyncMock()})(),
+        })()
+        context = type("Context", (), {"args": ["Missing"]})()
+
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=None)
+        ):
+            await v3_handlers.shows_command(update, context)
+
+        reply = update.effective_message.reply_text.await_args.args[0]
+        self.assertIn("My Lists → Series & Anime", reply)
+        self.assertNotIn("Use /groups", reply)
 
     async def test_movie_group_filters_never_offer_series_or_anime(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()

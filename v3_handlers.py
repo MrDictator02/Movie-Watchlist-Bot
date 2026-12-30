@@ -368,7 +368,7 @@ async def shows_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         group = await asyncio.to_thread(find_group, user_id, group_name, "shows")
         if not group:
             await update.effective_message.reply_text(
-                f"Group '{group_name}' was not found. Use /groups."
+                f"Group '{group_name}' was not found. Open My Lists → Series & Anime to see your groups."
             )
             return
         loading = await update.effective_message.reply_text("📺 Loading shows...")

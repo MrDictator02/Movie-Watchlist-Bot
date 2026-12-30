@@ -7,7 +7,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 - `/search movie name` and `/add movie name` keep the existing TMDb movie flow.
 - `/series title` searches TMDb TV series and lets the user save a selected series to a group.
 - `/anime title` searches AniList anime and lets the user save a selected title to a group.
-- `/library` provides All, Movies, Series and Anime filters; `/library group name` scopes the library to one group.
+- `/library` is a backward-compatible alias for the Series & Anime library (`/shows`); `/library group name` opens a Series & Anime group. The combined Movies + Series + Anime library is available from My Lists.
 - `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
 - The Home menu links to Movies, Series & Anime, Search, Discover, My Lists and Settings. Notification preferences are not available yet; anime and TV-series reminders remain postponed.
 - Discover includes Popular, Top Rated, Upcoming and Now Playing collections, plus Genre, Release Year, Runtime and Surprise Me filters. Upcoming and Now Playing default to India (IN).
@@ -40,8 +40,8 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 | `/search movie name` | Search and choose a movie |
 | `/series title` | Search and save a TV series |
 | `/anime title` | Search and save an anime |
-| `/library` | Browse all items or filter Movies, Series and Anime |
-| `/library group name` | Browse one group across content types |
+| `/library` | Backward-compatible alias for `/shows` (Series & Anime library) |
+| `/library group name` | Open a Series & Anime group (same as `/shows group name`) |
 | `/history` | Browse watched movies and show-episode history |
 | `/episode show_id season episode` | Toggle one episode's watched state |
 | `/episode show_id season episode watched` | Mark an episode watched (use `unwatched` to undo) |
