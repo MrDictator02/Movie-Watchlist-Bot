@@ -1017,7 +1017,7 @@ async def callback_router(
             search_state = _get_search_session(context, search_token)
             assert search_state is not None
             search_state["selected_movie"] = movie
-            await _send_movie_details(message, movie, search_token)
+            await _send_movie_details(message, movie, search_token, session=context.application.bot_data.get("tmdb_session"))
             return
 
         if action == "hm" and len(data) == 2 and data[1] == "movies":
