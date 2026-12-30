@@ -99,9 +99,14 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - [x] Draft the AniList permission request.
 - [x] Send the request to contact@anilist.co (user-confirmed; mailbox verification and exact sent timestamp not available in this review).
 - [ ] Record AniList's written response and any conditions.
-- [x] Review Kitsu's published API documentation and attempt official terms/live-endpoint verification (terms and live calls remain inaccessible; legal/technical gate still open).
+- [x] Screen Kitsu's official API documentation and attempt terms/live-endpoint verification (terms and live calls remain inaccessible; adoption blocked).
 - [x] Screen MyAnimeList's official API documentation entry points and developer registration requirements (full agreement text still unavailable; legal gate remains open).
-- [ ] Exclude providers whose terms prohibit competing trackers.
+- [x] Review Anica's API terms and authentication model; limited supplementary notifications are permitted, but per-user OAuth and live tests remain unresolved.
+- [x] Screen Tenrai and Jikan; Tenrai's upstream MAL data rights remain unresolved and Jikan is not selected because it scrapes MAL.
+- [ ] Obtain clear written permission or other reliable upstream data-use authorization for any MAL-derived catalogue provider before adoption.
+- [ ] Decide whether requiring each user to authorize an Anica account is acceptable, if Anica remains a candidate.
+- [ ] Complete authenticated/live provider tests and prove a safe migration path for existing AniList IDs and user progress.
+- [x] Record providers explicitly rejected or blocked by their terms (Taizen; Jikan not selected; AniList blocked pending permission).
 - [ ] Select a provider only after both legal-use and technical checks pass.
 
 ### Research references
