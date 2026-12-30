@@ -3,41 +3,47 @@ import os
 import psycopg
 
 
-def get_connection():
+def get_connection() -> psycopg.Connection:
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise RuntimeError("Missing DATABASE_URL environment variable.")
 
-    # Use the Neon connection string from its dashboard.
-    # It normally includes sslmode=require.
+    # Use the connection string from Neon. It should include sslmode=require.
     return psycopg.connect(database_url, connect_timeout=10)
 
 
 def init_db() -> None:
+    """Create the watchlist table and its lookup index if they do not exist."""
     with get_connection() as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS watchlist (
-                id SERIAL PRIMARY KEY,
+                id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
                 movie_id INTEGER NOT NULL,
                 title TEXT NOT NULL,
                 release_year INTEGER,
                 poster_path TEXT,
                 watched BOOLEAN NOT NULL DEFAULT FALSE,
-                added_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                added_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE (user_id, movie_id)
             );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS watchlist_user_added_at_idx
+            ON watchlist (user_id, added_at DESC);
             """
         )
 
 
 def add_movie(
-    user_id,
-    movie_id,
-    title,
-    release_year=None,
-    poster_path=None,
+    user_id: int,
+    movie_id: int,
+    title: str,
+    release_year: int | None = None,
+    poster_path: str | None = None,
 ) -> bool:
     with get_connection() as conn:
         row = conn.execute(
@@ -54,7 +60,7 @@ def add_movie(
     return row is not None
 
 
-def get_watchlist(user_id):
+def get_watchlist(user_id: int) -> list[tuple]:
     with get_connection() as conn:
         rows = conn.execute(
             """
@@ -69,7 +75,7 @@ def get_watchlist(user_id):
     return rows
 
 
-def mark_watched(user_id, movie_id) -> bool:
+def mark_watched(user_id: int, movie_id: int) -> bool:
     with get_connection() as conn:
         result = conn.execute(
             """
@@ -83,7 +89,7 @@ def mark_watched(user_id, movie_id) -> bool:
     return result.rowcount > 0
 
 
-def remove_movie(user_id, movie_id) -> bool:
+def remove_movie(user_id: int, movie_id: int) -> bool:
     with get_connection() as conn:
         result = conn.execute(
             """
