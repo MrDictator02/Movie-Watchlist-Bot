@@ -12,6 +12,23 @@ on:
 jobs:
   compile:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: watchlist_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d watchlist_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/watchlist_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/watchlist_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
