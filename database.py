@@ -959,7 +959,7 @@ def set_show_status(
                     updated_at = CURRENT_TIMESTAMP
                 WHERE user_id = %s
                   AND tracked_show_id = %s
-                  AND status = 'pending'
+                  AND status IN ('pending', 'processing')
                 """,
                 (user_id, tracked_show_id),
             )
@@ -1056,7 +1056,7 @@ def set_episode_watched(
                   AND tracked_show_id = %s
                   AND season_number = %s
                   AND episode_number = %s
-                  AND status = 'pending'
+                  AND status IN ('pending', 'processing')
                 """,
                 (user_id, tracked_show_id, season_number, episode_number),
             )
@@ -1106,7 +1106,7 @@ def toggle_episode_watched(
                   AND tracked_show_id = %s
                   AND season_number = %s
                   AND episode_number = %s
-                  AND status = 'pending'
+                  AND status IN ('pending', 'processing')
                 """,
                 (user_id, tracked_show_id, season_number, episode_number),
             )
