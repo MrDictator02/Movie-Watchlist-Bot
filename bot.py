@@ -541,7 +541,7 @@ async def deletegroup_command(
     raw_name = " ".join(context.args or []).strip()
     if not raw_name:
         await update.effective_message.reply_text(
-            "Usage: /deletegroup group name\nMovies in that group will be moved to General."
+            "Usage: /deletegroup group name\nAll items in that group (movies, series and anime) will be moved to General."
         )
         return
     group = await asyncio.to_thread(find_group, update.effective_user.id, raw_name)
@@ -568,7 +568,7 @@ async def deletegroup_command(
         ]
     )
     await update.effective_message.reply_text(
-        f"Delete the '{group[1]}' group? Any movies in it will be moved to General, not deleted.",
+        f"Delete the '{group[1]}' group? Movies, series and anime in it will be moved to General, not deleted.",
         reply_markup=markup,
     )
 
@@ -786,7 +786,7 @@ async def callback_router(
             )
             if success:
                 await message.edit_text(
-                    f"✅ Deleted '{group_name}'. {moved_count} movie(s) moved to General."
+                    f"✅ Deleted '{group_name}'. {moved_count} item(s) moved to General."
                 )
             elif group_name and group_name.casefold() == "general":
                 await message.edit_text("❌ The General group cannot be deleted.")
