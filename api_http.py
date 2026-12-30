@@ -105,8 +105,8 @@ async def request_json(
     This helper is intended only for idempotent reads (TMDb GET and AniList
     read-only GraphQL POST). A supplied shared session is never closed.
     """
-    if max_attempts < 1:
-        raise ValueError("max_attempts must be positive.")
+    if max_attempts < 1 or max_attempts > MAX_ATTEMPTS:
+        raise ValueError(f"max_attempts must be between 1 and {MAX_ATTEMPTS}.")
     if timeout <= 0:
         raise ValueError("timeout must be positive.")
     if session is not None and not session.closed:
