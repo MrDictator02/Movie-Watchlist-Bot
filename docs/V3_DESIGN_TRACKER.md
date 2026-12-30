@@ -489,3 +489,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **CI correction:** run `52832963142` exposed two test assertions that expected no optional keyword arguments, while the existing message helper correctly passes Telegram's `reply_markup=None` and `disable_web_page_preview=True`. Updated the tests to assert the rendered recovery message independently of those helper options. Corrective test commit: `9cf325a8828fb446e0b88c2a3880b3290876489c`; rerun CI before marking verified.
 
 - **CI correction verified:** run `52833176177` passed after the assertion fix in `9cf325a8828fb446e0b88c2a3880b3290876489c`; the previous failures were test expectation mismatches only, not application-code failures.
+
+
+### Follow-up: unified-library database efficiency (2026-12-31)
+
+- Simplified `get_library_page` so each page request uses one database connection for both page rows and the matching count query.
+- Removed the previous duplicate combined-count query and second connection for filtered views; content-specific counts remain filtered by the same user, group, content type and status.
+- Added a regression test asserting a Series-filter request uses one connection and the correct count query.
+- Code commit: `941b091b03c4028d11473a4ecf1e5a4bbbb850a7`; test commit: `83e0ad06f710479f91b87da769082b2f32a1292d`.
+- **Verification:** latest CI pending.
+- **Scope:** feature branch only; no production, merge, deployment, or reminder changes.
