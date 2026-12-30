@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import bot
+from tmdb import format_movie
 
 
 class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
@@ -84,3 +85,45 @@ class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class CompactMovieCardTests(unittest.TestCase):
+    def test_search_banner_is_compact_and_omits_redundant_counts(self):
+        state = {
+            "query": "Dune",
+            "offset": 0,
+            "results": [{}, {}, {}],
+            "total_results": 999,
+            "tmdb_page": 1,
+        }
+        text = bot._search_results_text(state)
+        self.assertEqual(text, "🔎 Dune\\nSelect a movie:")
+        self.assertNotIn("TMDb", text)
+        self.assertNotIn("matching movies", text)
+
+    def test_reaction_buttons_use_full_width_rows(self):
+        keyboard = bot._movie_details_keyboard("token", {"id": 1}, (False, None))
+        self.assertEqual(keyboard.inline_keyboard[2][0].text, "👍 Like")
+        self.assertEqual(len(keyboard.inline_keyboard[2]), 1)
+        self.assertEqual(keyboard.inline_keyboard[3][0].text, "👎 Dislike")
+        self.assertEqual(len(keyboard.inline_keyboard[3]), 1)
+
+    def test_movie_card_truncates_long_overview_and_omits_external_links(self):
+        movie = {
+            "title": "Example",
+            "release_date": "2020-01-01",
+            "vote_average": 7.5,
+            "overview": "A detailed plot. " * 40,
+            "external_ids": {"imdb_id": "tt1234567"},
+            "videos": {"results": [{
+                "site": "YouTube", "key": "trailer123",
+                "type": "Trailer", "official": True,
+            }]},
+        }
+        text = format_movie(movie)
+        overview = text.split("\\n\\n", 1)[1]
+        self.assertLessEqual(len(overview), 240)
+        self.assertTrue(overview.endswith("..."))
+        self.assertNotIn("imdb.com", text)
+        self.assertNotIn("youtube.com", text)
