@@ -1070,6 +1070,21 @@ def claim_due_episode_reminders(
     lease_seconds = max(30, min(int(lease_seconds), 900))
 
     with get_connection() as conn:
+        # A worker may crash after its final lease. Close that abandoned
+        # reminder instead of leaving it in processing forever.
+        conn.execute(
+            """
+            UPDATE episode_reminders
+            SET status = 'failed',
+                claimed_by = NULL,
+                claimed_until = NULL,
+                last_error = COALESCE(last_error, 'Delivery lease expired after maximum attempts'),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE status = 'processing'
+              AND claimed_until <= CURRENT_TIMESTAMP
+              AND attempt_count >= 5
+            """
+        )
         rows = conn.execute(
             """
             WITH due AS (
