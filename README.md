@@ -34,6 +34,8 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 | `/anime title` | Search and save an anime |
 | `/library` | Browse all items or filter Movies, Series and Anime |
 | `/library group name` | Browse one group across content types |
+| `/episode show_id season episode` | Toggle one episode's watched state |
+| `/episode show_id season episode watched` | Mark an episode watched (use `unwatched` to undo) |
 | `/add movie name` | Search and add using the interactive flow |
 | `/groups` | List watchlist groups |
 | `/newgroup group name` | Create a group (up to 40 characters) |
