@@ -1,8 +1,19 @@
-# Movie Watchlist Telegram Bot — Version 2
+# Movie Watchlist Telegram Bot — V3 development branch
 
-A Telegram bot that searches TMDb and stores each user's movies in PostgreSQL watchlist groups.
+A single Telegram bot for Movies, TV Series and Anime. Movies and shows share user-owned groups; series and anime are stored separately from movies and support episode progress in PostgreSQL.
 
-## Version 2 features
+## V3 features implemented on this branch
+
+- `/search movie name` and `/add movie name` keep the existing TMDb movie flow.
+- `/series title` searches TMDb TV series and lets the user save a selected series to a group.
+- `/anime title` searches AniList anime and lets the user save a selected title to a group.
+- `/library` provides All, Movies, Series and Anime filters; `/library group name` scopes the library to one group.
+- Movies, series and anime share the existing user-owned groups.
+- Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
+- Reminder tables and leased, retryable reminder-delivery operations are present in the database layer. A production reminder worker is not enabled yet; Render Free cannot guarantee punctual delivery while the service is asleep.
+- Existing movie watchlist flows and records are retained.
+
+## Existing movie features
 
 - `/search movie name` displays inline TMDb results. Select a movie to see its details and poster, then tap **Add to Watchlist** and choose a group.
 - `/add movie name` uses the same interactive flow. It no longer silently adds the first search result.
@@ -19,6 +30,10 @@ A Telegram bot that searches TMDb and stores each user's movies in PostgreSQL wa
 |---|---|
 | `/start` or `/help` | Show help |
 | `/search movie name` | Search and choose a movie |
+| `/series title` | Search and save a TV series |
+| `/anime title` | Search and save an anime |
+| `/library` | Browse all items or filter Movies, Series and Anime |
+| `/library group name` | Browse one group across content types |
 | `/add movie name` | Search and add using the interactive flow |
 | `/groups` | List watchlist groups |
 | `/newgroup group name` | Create a group (up to 40 characters) |
@@ -32,7 +47,7 @@ A Telegram bot that searches TMDb and stores each user's movies in PostgreSQL wa
 
 On startup, `init_db()` creates `watchlist_groups` and adds `group_id` to the existing `watchlist` table when needed. Every pre-existing movie is assigned to its owner's `General` group. The migration is idempotent, preserves movie rows and their watched states, and adds a composite foreign key so a movie cannot reference another user's group. A movie remains unique per Telegram user across all groups.
 
-Deleting a custom group moves its movies to General inside one database transaction. The General group cannot be deleted.
+Deleting a custom group moves its movies, series and anime to General inside one database transaction. The General group cannot be deleted.
 
 **Back up your Neon database before deploying any schema migration.** The migration is designed to preserve the current schema's data, but a backup is the safest rollback point.
 
@@ -53,7 +68,7 @@ Render supplies `PORT` and `RENDER_EXTERNAL_HOSTNAME` automatically for a Web Se
 - Runtime: Python 3.13 is supported by the pinned packages in this project.
 - Set the four secrets above in Render Environment settings. Do not commit `.env` or expose tokens in logs/screenshots.
 
-After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, create a group, add a movie, and use the watchlist action buttons.
+After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, `/series Breaking Bad`, `/anime Naruto`, create a group, add items, and open `/library`. This V3 branch is not the live production branch until the remaining episode UI, reminder worker, and integration tests are complete.
 
 ## Local development
 
