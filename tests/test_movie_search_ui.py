@@ -98,7 +98,7 @@ class CompactMovieCardTests(unittest.TestCase):
             "tmdb_page": 1,
         }
         text = bot._search_results_text(state)
-        self.assertEqual(text, "🔎 Dune\\nSelect a movie:")
+        self.assertEqual(text, "🔎 Dune\nSelect a movie:")
         self.assertNotIn("TMDb", text)
         self.assertNotIn("matching movies", text)
 
@@ -122,7 +122,7 @@ class CompactMovieCardTests(unittest.TestCase):
             }]},
         }
         text = format_movie(movie)
-        overview = text.split("\\n\\n", 1)[1]
+        overview = text.split("\n\n", 1)[1]
         self.assertLessEqual(len(overview), 240)
         self.assertTrue(overview.endswith("..."))
         self.assertNotIn("imdb.com", text)
