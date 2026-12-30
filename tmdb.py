@@ -387,7 +387,7 @@ async def get_movie_details(
     movie_id: int,
     session: aiohttp.ClientSession | None = None,
 ) -> dict[str, Any]:
-    """Fetch extended movie details, external IDs and available video links."""
+    """Fetch movie details used by the compact Telegram detail card."""
     api_key = os.getenv("TMDB_API_KEY")
     if not api_key:
         raise RuntimeError("Missing TMDB_API_KEY environment variable.")
@@ -397,7 +397,6 @@ async def get_movie_details(
     params = {
         "api_key": api_key,
         "language": "en-US",
-        "append_to_response": "videos,external_ids",
     }
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
