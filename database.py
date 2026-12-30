@@ -789,7 +789,8 @@ def sync_anime_airing_schedule(
                 INSERT INTO episode_reminders
                     (user_id, tracked_show_id, season_number, episode_number,
                      airing_at, scheduled_at)
-                VALUES (%s, %s, 0, %s, %s, %s - INTERVAL '30 minutes')
+                SELECT %s, %s, 0, %s, %s, %s - INTERVAL '30 minutes'
+                WHERE %s - INTERVAL '30 minutes' > CURRENT_TIMESTAMP
                 ON CONFLICT
                     (user_id, tracked_show_id, season_number, episode_number, airing_at)
                 DO UPDATE SET
@@ -802,7 +803,7 @@ def sync_anime_airing_schedule(
                 WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
                 RETURNING id
                 """,
-                (user_id, tracked_show_id, episode_number, airing_at, airing_at),
+                (user_id, tracked_show_id, episode_number, airing_at, airing_at, airing_at),
             ).fetchone()
             if row:
                 created_or_updated += 1
@@ -810,8 +811,7 @@ def sync_anime_airing_schedule(
         conn.execute(
             """
             UPDATE tracked_shows
-            SET airing_schedule_synced_at = CURRENT_TIMESTAMP,
-                updated_at = CURRENT_TIMESTAMP
+            SET airing_schedule_synced_at = CURRENT_TIMESTAMP
             WHERE user_id = %s AND id = %s
             """,
             (user_id, tracked_show_id),
