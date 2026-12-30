@@ -88,6 +88,25 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         ):
             await anilist.search_anime("Example", session=session)
 
+
+    async def test_search_handles_malformed_page_shape_without_crashing(self):
+        session = FakeSession({"data": {"Page": "invalid"}})
+
+        result = await anilist.search_anime("Example", session=session)
+
+        self.assertEqual(result, {
+            "results": [],
+            "page": 1,
+            "has_next_page": False,
+            "total_results": 0,
+        })
+
+    async def test_search_handles_malformed_graphql_errors(self):
+        session = FakeSession({"errors": "provider error"})
+
+        with self.assertRaisesRegex(RuntimeError, "AniList API error: GraphQL request failed"):
+            await anilist.search_anime("Example", session=session)
+
     def test_format_anime_falls_back_to_romaji_and_removes_html(self):
         rendered = anilist.format_anime({
             "title": {"romaji": "Example Title"},
