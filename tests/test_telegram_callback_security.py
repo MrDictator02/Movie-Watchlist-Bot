@@ -34,10 +34,6 @@ class TelegramCallbackSecurityTests(unittest.IsolatedAsyncioTestCase):
                 query.edit_message_text.assert_not_awaited()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CallbackNumericValidationTests(unittest.TestCase):
     def test_callback_numbers_require_bounded_ascii_decimal_values(self):
         for value in ("", "-1", "+1", "1.0", "١", "999999999999999999999"):
@@ -52,3 +48,7 @@ class CallbackNumericValidationTests(unittest.TestCase):
             bot._callback_int("0", minimum=1)
         with self.assertRaises(ValueError):
             bot._callback_int("13", maximum=12)
+
+
+if __name__ == "__main__":
+    unittest.main()

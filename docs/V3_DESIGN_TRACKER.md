@@ -726,6 +726,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 4. **Database backup/restore rehearsal — external operational blocker.** Rehearse the documented migration and restore procedure against a disposable PostgreSQL database. No production migration, backup, or restore is authorized.
 5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (330 commits ahead, 1 behind at this review), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
 6. **Notification preferences — product decision required.** If reopened, specify which non-reminder notifications should exist and their default state. Anime and TV-series reminders remain postponed.
+7. **Render monitoring workspace — user confirmation required.** The current Render connector session has no workspace selected. One workspace is available: `MrDictator's Workspace`. Confirm that this is the intended workspace before read-only service/deploy inspection. No Render resources were read or changed in this pass.
 
 ### Release-readiness decision
 
