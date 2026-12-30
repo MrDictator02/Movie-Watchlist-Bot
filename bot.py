@@ -42,7 +42,7 @@ from database import (
     toggle_watched,
 )
 from tmdb import format_movie, search_movie
-from v3_handlers import anime_command, episode_command, library_command, series_command, v3_callback_router
+from v3_handlers import anime_command, episode_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 
 load_dotenv()
@@ -392,14 +392,14 @@ async def start_command(
         "SERIES & ANIME\n"
         "/series title — Search for a TV series\n"
         "/anime title — Search for anime\n"
-        "/library — Browse movies, series and anime\n"
-        "Open a series or anime in the library to track episodes.\n"
+        "/shows — Browse series and anime, track episodes\n"
+        "/library — Shortcut to /shows\n"
         "/episode show_id 0 episode watched — Manually track an anime episode\n\n"
         "GROUPS\n"
         "/groups — View your groups\n"
         "/newgroup name — Create a group\n"
         "/deletegroup name — Delete a group (items move to General)\n\n"
-        "Use the buttons in /library to update show status and episode progress."
+        "Movies and shows have separate screens. Use the Status button on a show to change its tracking status."
     )
 
 
@@ -914,9 +914,10 @@ def main() -> None:
     application.add_handler(CommandHandler("search", search_command))
     application.add_handler(CommandHandler("series", series_command))
     application.add_handler(CommandHandler("anime", anime_command))
+    application.add_handler(CommandHandler("shows", shows_command))
     application.add_handler(CommandHandler("library", library_command))
     application.add_handler(CommandHandler("episode", episode_command))
-    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3ep|v3page|v3toggle|lib):"))
+    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3ep|v3page|v3toggle|lib):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
     application.add_handler(CommandHandler("watchlist", watchlist_command))
