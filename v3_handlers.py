@@ -619,7 +619,7 @@ async def v3_callback_router(
             return
 
         if action == "v3pick" and len(data) == 3:
-            token, index = data[1], int(data[2])
+            token, index = data[1], _callback_int(data[2], maximum=SEARCH_LIMIT - 1)
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
                 await query.edit_message_text("This search expired. Please search again.")
@@ -674,7 +674,7 @@ async def v3_callback_router(
             return
 
         if action == "v3grp" and len(data) == 3:
-            token, group_id = data[1], int(data[2])
+            token, group_id = data[1], _callback_int(data[2])
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
                 await query.edit_message_text("This selection expired. Please search again.")
