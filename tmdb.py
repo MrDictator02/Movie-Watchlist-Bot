@@ -223,7 +223,7 @@ def format_series(series: dict[str, Any]) -> str:
     return f"📺 {title} ({year})\n⭐ Rating: {rating_text}\n\n{overview}"
 
 
-DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing", "genre", "year"}
+DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing", "genre", "year", "runtime"}
 
 
 async def get_movie_genres(
@@ -259,6 +259,8 @@ async def discover_movies(
     session: aiohttp.ClientSession | None = None,
     genre_id: int | None = None,
     year: int | None = None,
+    runtime_min: int | None = None,
+    runtime_max: int | None = None,
 ) -> dict[str, Any]:
     """Fetch a paginated TMDb movie-discovery collection."""
     api_key = os.getenv("TMDB_API_KEY")
@@ -279,6 +281,17 @@ async def discover_movies(
         year = int(year)
     elif year is not None:
         raise ValueError("Release year can only be used with year discovery.")
+    if category == "runtime":
+        if runtime_min is None and runtime_max is None:
+            raise ValueError("A runtime range is required for runtime discovery.")
+        if runtime_min is not None and int(runtime_min) < 0:
+            raise ValueError("Minimum runtime cannot be negative.")
+        if runtime_max is not None and int(runtime_max) <= 0:
+            raise ValueError("Maximum runtime must be positive.")
+        if runtime_min is not None and runtime_max is not None and int(runtime_min) > int(runtime_max):
+            raise ValueError("Minimum runtime cannot exceed maximum runtime.")
+    elif runtime_min is not None or runtime_max is not None:
+        raise ValueError("Runtime limits can only be used with runtime discovery.")
     page = int(page)
     if not 1 <= page <= 500:
         raise ValueError("TMDb page must be between 1 and 500.")
@@ -297,8 +310,14 @@ async def discover_movies(
         params.update({"with_genres": int(genre_id), "sort_by": "popularity.desc"})
     if category == "year":
         params.update({"primary_release_year": int(year), "sort_by": "popularity.desc"})
+    if category == "runtime":
+        if runtime_min is not None:
+            params["with_runtime.gte"] = int(runtime_min)
+        if runtime_max is not None:
+            params["with_runtime.lte"] = int(runtime_max)
+        params["sort_by"] = "popularity.desc"
 
-    endpoint = f"{TMDB_BASE_URL}/discover/movie" if category in {"genre", "year"} else f"{TMDB_BASE_URL}/movie/{category}"
+    endpoint = f"{TMDB_BASE_URL}/discover/movie" if category in {"genre", "year", "runtime"} else f"{TMDB_BASE_URL}/movie/{category}"
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
         async with active_session.get(
