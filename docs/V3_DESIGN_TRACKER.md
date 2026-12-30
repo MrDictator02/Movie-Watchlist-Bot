@@ -357,3 +357,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Updated `README.md` to remove the misleading claim that anime reminders are an active V3 feature and replaced the old worker setup instructions with a clear postponed-status notice covering both anime and TV-series reminders.
 - Updated the Home menu/Settings tracker note to distinguish legacy reminder code and controls from active, approved V3 scope.
 - No reminder code, workflows, settings, database structures, production secrets, or production behaviour were changed. No tests were run because this was a documentation-only change.
+
+
+### Follow-up: series search Back-to-Results navigation fix (2026-12-31)
+
+- **Bug found:** returning from series details to search results rendered the literal characters `\\n` before 'Choose the correct title' instead of a line break.
+- **Fix:** corrected the search-results message formatting in v3_handlers.py.
+- **Regression coverage:** added an async callback-router test that checks the message contains a real line break and not the literal escape sequence.
+- **Commits:** code fix `afa4074b69266bc391cbadb058d2c87d5c1f0689`; regression test `e77c4bbd6864e13f8a6950a66c823f23af25725a`.
+- **Verification:** pending GitHub Actions run for the test commit; do not treat the test as passed until CI reports success.
+- **Scope:** branch-only code/test changes. No merge, deployment, production changes, or reminder work.
