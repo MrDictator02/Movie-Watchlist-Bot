@@ -41,6 +41,8 @@ class FakeConnection:
             f"SQL placeholder mismatch: {normalized}",
         )
 
+        if normalized.startswith("WITH due AS"):
+            return FakeCursor(many=[(1001, 42, 12345)])
         if normalized.startswith("SELECT id FROM tracked_shows"):
             return FakeCursor(one=(42,))
         if normalized.startswith("SELECT episode_number, airing_at"):
@@ -83,8 +85,18 @@ class AiringScheduleTests(unittest.TestCase):
         self.assertTrue(
             any(sql.startswith("INSERT INTO episode_reminders") for sql, _ in fake_connection.executed)
         )
+    def test_due_anime_are_claimed_before_provider_requests(self):
+        fake_connection = FakeConnection(existing_reminders=[])
+
+        with patch.object(database, "get_connection", return_value=fake_connection):
+            rows = database.list_anime_for_schedule_sync(limit=5, stale_after_minutes=30)
+
+        self.assertEqual(rows, [(1001, 42, 12345)])
         self.assertTrue(
-            any("airing_schedule_synced_at = CURRENT_TIMESTAMP" in sql for sql, _ in fake_connection.executed)
+            any(
+                "SET airing_schedule_checked_at = CURRENT_TIMESTAMP" in sql
+                for sql, _ in fake_connection.executed
+            )
         )
 
     def test_schedule_sync_rejects_naive_datetime(self):
