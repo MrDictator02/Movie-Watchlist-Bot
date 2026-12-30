@@ -252,6 +252,7 @@ async def _show_library_group_picker(
                 )
             ]
         )
+    keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
     await message.edit_text(
         f"Choose a group to view your {label}:",
         reply_markup=InlineKeyboardMarkup(keyboard),
