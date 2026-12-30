@@ -171,7 +171,7 @@ async def search_series(
             "results": [item for item in results if isinstance(item, dict)],
             "page": _safe_int(data.get("page"), page, 500) or page,
             "total_pages": _safe_int(data.get("total_pages"), 1, 500) or 1,
-            "total_results": _safe_int(data.get("total_results"), len(results)),
+            "total_results": _safe_int(data.get("total_results"), len(valid_results)),
         }
 
     if session is not None and not session.closed:
