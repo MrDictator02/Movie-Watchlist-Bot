@@ -9,6 +9,10 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 - `/anime title` searches AniList anime and lets the user save a selected title to a group.
 - `/library` provides All, Movies, Series and Anime filters; `/library group name` scopes the library to one group.
 - `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
+- The Home menu links to Movies, Series & Anime, Search, Discover, My Lists and Settings.
+- Discover includes Popular, Top Rated, Upcoming and Now Playing collections, plus Genre, Release Year, Runtime and Surprise Me filters. Upcoming and Now Playing default to India (IN).
+- Movie Favourites are separate from watchlist/watched status; Like and Dislike are separate, mutually exclusive reactions.
+- My Lists combines movies, series and anime with All Items, Movies, Series & Anime, Series and Anime filters; Favourites and Watched History have their own screens.
 - Movies, series and anime share the existing user-owned groups.
 - Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
 - **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
