@@ -10,6 +10,7 @@ Features in this release:
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 import logging
 import os
 import re
@@ -153,12 +154,26 @@ def _discover_text(state: dict[str, Any]) -> str:
         "upcoming": "Upcoming Movies",
         "now_playing": "Now Playing in India",
         "genre": f"{state.get('genre_name', 'Genre')} Movies",
+        "year": f"Movies Released in {state.get('year', 'Selected Year')}",
     }
     return (
         f"🧭 {labels.get(state['category'], 'Discover Movies')}\n"
         f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
         "Choose a movie to view its details."
     )
+
+def _year_keyboard() -> InlineKeyboardMarkup:
+    current_year = date.today().year
+    rows: list[list[InlineKeyboardButton]] = []
+    years = list(range(current_year, current_year - 6, -1))
+    for index in range(0, len(years), 2):
+        rows.append([
+            InlineKeyboardButton(str(year), callback_data=f"dyr:{year}")
+            for year in years[index:index + 2]
+        ])
+    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    return InlineKeyboardMarkup(rows)
+
 
 def _genre_keyboard(genres: list[dict[str, Any]]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
@@ -742,6 +757,7 @@ async def callback_router(
                         [InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming")],
                         [InlineKeyboardButton("🎟 Now Playing (India)", callback_data="dcat:now_playing")],
                         [InlineKeyboardButton("🎭 Browse by Genre", callback_data="dgenres")],
+                        [InlineKeyboardButton("📅 By Release Year", callback_data="dyears")],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
@@ -773,6 +789,43 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "dyears" and len(data) == 1:
+            await message.edit_text(
+                "📅 Browse Movies by Release Year\\nChoose a year:",
+                reply_markup=_year_keyboard(),
+            )
+            return
+
+        if action == "dyr" and len(data) == 2:
+            year = int(data[1])
+            current_year = date.today().year
+            if not current_year - 5 <= year <= current_year:
+                await _edit_text_or_caption(message, "That year is no longer available. Open Discover again.")
+                return
+            payload = await discover_movies(
+                "year", page=1, region="IN", year=year,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
+            if not payload["results"]:
+                await message.edit_text(
+                    f"No movies found for {year}.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Years", callback_data="dyears")],
+                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                    ]),
+                )
+                return
+            token = _new_discover_session(context, "year", payload)
+            state = _get_discover_sessions(context).get(token)
+            assert state is not None
+            state["year"] = year
+            await message.edit_text(
+                _discover_text(state),
+                reply_markup=_discover_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
+            return
 
         if action == "dgenres" and len(data) == 1:
             genres = await get_movie_genres(
@@ -852,6 +905,7 @@ async def callback_router(
             payload = await discover_movies(
                 state["category"], page=next_page, region="IN",
                 genre_id=state.get("genre_id"),
+                year=state.get("year"),
                 session=context.application.bot_data.get("tmdb_session"),
             )
             state.update({
