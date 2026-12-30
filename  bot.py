@@ -253,6 +253,12 @@ def main():
         CommandHandler("watchlist", watchlist_command)
     )
 
+app.add_handler(
+    CommandHandler("watched", watched_command)
+)
+
+
+
     app.add_handler(
         CommandHandler("help", help_command)
     )
