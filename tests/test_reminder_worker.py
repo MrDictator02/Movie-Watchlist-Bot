@@ -92,7 +92,8 @@ class ReminderWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mark_failed.call_args.args[0], 72)
         self.assertEqual(mark_failed.call_args.args[1], reminder_worker._worker_id())
         self.assertIn("TelegramError", mark_failed.call_args.args[2])
-        self.assertEqual(mark_failed.call_args.args[4], 5)
+        # max_attempts is the fourth positional argument in the database API.
+        self.assertEqual(mark_failed.call_args.args[3], 5)
         self.assertTrue(FakeBot.instances[0].shutdown_called)
 
 
