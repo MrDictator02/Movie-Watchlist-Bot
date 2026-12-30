@@ -608,3 +608,14 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added `telegram_security.py` to reject empty, non-string, or greater-than-64-byte UTF-8 callback data before parsing in both the legacy and V3 callback routers.
 - Added `tests/test_telegram_callback_security.py` covering the 64/65-byte boundary, multibyte UTF-8, empty/non-string values, and early rejection by both routers.
 - The source branch's isolated CI passed, but combined feature-branch CI is required to verify this integration. No live Telegram message or production operation was performed.
+
+
+### Parallel work integration checkpoint (2026-12-31)
+
+- **Chat 1 — Database safety:** PR #1 merged into the V3 feature branch. Dedicated disposable-PostgreSQL migration tests passed on the integrated feature branch (run `52838319937` at the earlier integration checkpoint); latest combined CI also includes them.
+- **Chat 2 — External API reliability:** integrated the shared `api_http.py` helper, routed all seven TMDb request paths and AniList GraphQL through bounded per-request timeouts/retries, sanitized terminal errors, defensive response parsing, and offline regression tests. The old stale/conflicted PR #2 was closed after this manual port. Latest combined CI run `52842250406` passed compilation and the unit/PostgreSQL test step on commit `005d833c74d57ae1cf70981196b03cb2a1c0f720`.
+- **Chat 3 — Callback security:** PR #4's cross-user callback regression test was merged (merge commit `b316ac887cb7d39ae6b7c479e06207b7e6656236`). The 64-byte UTF-8 callback validator and tests from the separate security branch were ported onto the current feature branch; stale PR #5 was closed as superseded. Combined CI passed on the resulting feature checkpoint (run `52841810593`), and the latest combined run includes these changes.
+- **Chat 4 — Release/rollback:** added `docs/RELEASE_ROLLBACK.md` to the feature branch and recorded the unverified live Render, Telegram, and backup/restore gates. Stale PR #3 was closed after its documentation was ported.
+- **Chat 5 — Quality review:** review notes remain in this tracker; this package did not make application-code changes.
+- **Latest verified feature head:** `005d833c74d57ae1cf70981196b03cb2a1c0f720`; GitHub Actions run `52842250406` completed successfully, including Python compilation and the unit/PostgreSQL integration test step.
+- **Still not release-ready:** no live TMDb/AniList or Telegram smoke test, no live Render dashboard verification, no disposable backup/restore rehearsal, and no full secret scan are claimed. AniList provider authorization remains a separate blocker. No merge to `main`, deployment, production database/secret operation, or reminder work was performed. Anime and TV-series reminders remain postponed.
