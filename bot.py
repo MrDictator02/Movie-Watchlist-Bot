@@ -1428,9 +1428,17 @@ async def callback_router(
                 group_name = group[1] if group else "your watchlist"
                 result_text = f"✅ {title} added to {group_name}."
             elif status == "exists":
-                result_text = f"ℹ️ {title} is already in your {existing_group or 'watchlist'} group."
+                existing = await asyncio.to_thread(
+                    find_group, user_id, existing_group or "General", "movie"
+                )
+                result_text = f"ℹ️ {title} is already saved in Movies → {existing_group or 'your watchlist'}."
+                markup = InlineKeyboardMarkup([
+                    [InlineKeyboardButton("📂 Open existing group", callback_data=f"wg:{existing[0]}:0")]
+                ]) if existing else None
+                await _edit_text_or_caption(message, result_text, reply_markup=markup)
+                return
             else:
-                result_text = "❌ That group is no longer available. Please try again."
+                result_text = "❌ That movie group is no longer available. Reopen Movies and try again."
             await _edit_text_or_caption(message, result_text)
             return
 
