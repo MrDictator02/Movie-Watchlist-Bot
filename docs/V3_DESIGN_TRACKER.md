@@ -582,3 +582,14 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Safety:** no production database, credentials, secrets, deployment, merge, or reminder behaviour was touched. The test database URL is supplied only by the existing CI environment.
 - **Still deferred:** a real backup/restore rehearsal and production snapshot/restore procedure. These require a separately approved disposable snapshot workflow; no production connection should be used for tests.
 - **Integration:** review and cherry-pick the Chat 1 branch commit(s) into the feature branch only after its CI run passes. Do not merge to `main` or deploy.
+
+### Chat 3 — Telegram and callback security review (2026-12-31)
+
+- Reviewed the active V3 callback router in v3_handlers.py and the registered router prefix in bot.py.
+- Search-result, detail, selection, save and group-selection callbacks bind session state to the Telegram user ID; callback handlers reject a session whose owner does not match the pressing user.
+- Episode, status and watched-state paths scope reads/writes to the pressing Telegram user. The episode screen checks show ownership before provider lookups; database update helpers include user_id in their predicates.
+- set_show_status validates status values against SHOW_STATUSES before issuing a user-scoped update. Composite database foreign keys constrain group/show/progress ownership.
+- Added a regression test proving a different Telegram user cannot reuse another user's V3 search token to execute the group-selection/add-to-library callback.
+- Existing tests cover cross-user search-result access, unowned episode screens, episode toggles, status menus and legacy status callbacks. This is an offline automated review, not a live Telegram penetration test.
+- No credentials were read, no Telegram messages were sent, and no production code or reminder behaviour was changed. Anime and TV-series reminders remain postponed.
+- **Verification:** pending CI for the callback-security branch; do not mark the new test passed until GitHub Actions succeeds.
