@@ -46,6 +46,7 @@ from database import (
     init_db,
     list_groups,
     remove_movie,
+    move_movie,
     rename_group,
     toggle_watched,
 )
@@ -489,6 +490,9 @@ async def _show_watchlist(
                     ),
                 ]
             )
+            keyboard_rows.append([
+                InlineKeyboardButton("📁 Move to another group", callback_data=f"mv:{movie_id}:{group_id}:{page}")
+            ])
 
     nav: list[InlineKeyboardButton] = []
     if page > 0:
@@ -1398,6 +1402,26 @@ async def callback_router(
 
         if action == "pg" and len(data) == 3:
             await _show_watchlist(message, user_id, int(data[1]), int(data[2]), edit=True)
+            return
+
+        if action == "mv" and len(data) == 4:
+            movie_id, source_group, page = map(int, data[1:])
+            groups = await asyncio.to_thread(list_groups, user_id, "movie")
+            choices = [
+                [InlineKeyboardButton(f"📁 {name} ({count})", callback_data=f"mvt:{movie_id}:{target}:{source_group}:{page}")]
+                for target, name, count in groups if target != source_group
+            ]
+            choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"pg:{source_group}:{page}")])
+            await message.edit_text("Move this movie to which group?", reply_markup=InlineKeyboardMarkup(choices))
+            return
+
+        if action == "mvt" and len(data) == 5:
+            movie_id, target_group, source_group, page = map(int, data[1:])
+            moved = await asyncio.to_thread(move_movie, user_id, movie_id, target_group)
+            if not moved:
+                await message.edit_text("❌ Could not move this movie. It may no longer be in your list.")
+                return
+            await _show_watchlist(message, user_id, source_group, page, edit=True)
             return
 
         if action == "wt" and len(data) == 4:
