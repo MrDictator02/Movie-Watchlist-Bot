@@ -189,7 +189,7 @@ async def _show_library(
         if item_type == "movie":
             keyboard.append([InlineKeyboardButton(
                 "↩️ Unwatch" if watched else "✅ Watched",
-                callback_data=f"v3mw:{item_id}:{item_group_id}:{page_offset}:{content_type}",
+                callback_data=f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}",
             )])
         else:
             keyboard.append([
@@ -646,8 +646,8 @@ async def v3_callback_router(
             return_type = data[2] if len(data) == 5 else "shows"
             return_group_id = int(data[3]) if len(data) == 5 else 0
             return_offset = int(data[4]) if len(data) == 5 else 0
-            if return_type not in {"shows", "series", "anime"}:
-                return_type = "shows"
+            if return_type not in {"all", "shows", "series", "anime"}:
+                return_type = "all"
             show = await _get_owned_show(user_id, tracked_show_id)
             if not show:
                 await query.edit_message_text("This series/anime is no longer in your library.")
@@ -750,8 +750,8 @@ async def v3_callback_router(
             content_type = data[2]
             group_id = int(data[3])
             offset = int(data[4])
-            if content_type not in {"shows", "series", "anime"}:
-                await query.edit_message_text("Invalid shows filter.")
+            if content_type not in {"all", "shows", "series", "anime"}:
+                await query.edit_message_text("Invalid list filter.")
                 return
             if not await _get_owned_show(user_id, tracked_show_id):
                 await query.edit_message_text("That series/anime is no longer in your library.")
@@ -788,7 +788,7 @@ async def v3_callback_router(
             content_type = data[3]
             group_id = int(data[4])
             offset = int(data[5])
-            if status is None or content_type not in {"shows", "series", "anime"}:
+            if status is None or content_type not in {"all", "shows", "series", "anime"}:
                 await query.edit_message_text("Invalid status selection.")
                 return
             changed = await asyncio.to_thread(
@@ -809,13 +809,14 @@ async def v3_callback_router(
             await _show_library_group_picker(query.message, user_id, content_type)
             return
 
-        if action == "v3mw" and len(data) == 5:
-            movie_id, group_id, offset, content_type = int(data[1]), int(data[2]), int(data[3]), data[4]
-            changed = await asyncio.to_thread(toggle_watched, user_id, movie_id, group_id)
+        if action == "v3mw" and len(data) == 6:
+            movie_id, movie_group_id, group_id, offset = map(int, data[1:5])
+            content_type = data[5]
+            changed = await asyncio.to_thread(toggle_watched, user_id, movie_id, movie_group_id)
             if changed is None:
                 await query.edit_message_text("That movie is no longer in your list.")
                 return
-            await _show_library(query.message, user_id, content_type, 0, offset)
+            await _show_library(query.message, user_id, content_type, group_id, offset)
             return
 
         if action == "lib" and len(data) == 4:
