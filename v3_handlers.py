@@ -153,7 +153,7 @@ async def _show_library(
     title = f"📚 My Lists — {labels[content_type]}"
 
     if group_id:
-        groups = await asyncio.to_thread(list_groups, user_id)
+        groups = await asyncio.to_thread(list_groups, user_id, "shows")
         group_name = next((name for gid, name, _ in groups if gid == group_id), None)
         if group_name is None:
             await message.edit_text("That group is no longer available. Use /shows again.")
@@ -258,7 +258,7 @@ async def _show_library_group_picker(
         "all": "all items", "movie": "movies", "shows": "series and anime",
         "series": "series", "anime": "anime",
     }.get(content_type, "all items")
-    groups = await asyncio.to_thread(list_groups, user_id)
+    groups = await asyncio.to_thread(list_groups, user_id, "shows")
     keyboard = [[
         InlineKeyboardButton(
             "📚 All groups",
@@ -333,7 +333,7 @@ async def shows_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     user_id = update.effective_user.id
     group_name = " ".join(context.args or []).strip()
     if group_name:
-        group = await asyncio.to_thread(find_group, user_id, group_name)
+        group = await asyncio.to_thread(find_group, user_id, group_name, "shows")
         if not group:
             await update.effective_message.reply_text(
                 f"Group '{group_name}' was not found. Use /groups."
@@ -653,7 +653,7 @@ async def v3_callback_router(
             if not state or state.get("user_id") != user_id or not state.get("selected"):
                 await query.edit_message_text("This selection expired. Please search again.")
                 return
-            groups = await asyncio.to_thread(list_groups, user_id)
+            groups = await asyncio.to_thread(list_groups, user_id, "shows")
             keyboard = [
                 [
                     InlineKeyboardButton(
