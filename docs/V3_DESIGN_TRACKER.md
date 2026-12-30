@@ -435,3 +435,6 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Commits:** implementation `7769e1e7e9c03dda783db7010334219bcc43623b`; tests `78e209083e0b0b63dff9451607fa420bc071d0d6` and `a99496a52d8fdd963a2219a6eece40c6eb7b33fa`.
 - **Verification:** GitHub Actions CI pending; do not mark this fix verified until the run completes.
 - **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
+
+
+- **CI correction:** the first run exposed a rendering regression in the changed line: the release-year suffix had been dropped. Restored the year display; the existing screen assertions cover the title/year text and the new real-line-break assertion. Corrective code commit: `185418e46af6983f852577bad5928f7d4de49eda`. Re-run CI before marking verified.
