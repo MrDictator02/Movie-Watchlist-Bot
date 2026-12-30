@@ -994,7 +994,7 @@ def schedule_episode_reminder(
                 claimed_until = NULL,
                 last_error = NULL,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE episode_reminders.status NOT IN ('sent', 'processing')
+            WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
             RETURNING id
             """,
             (
