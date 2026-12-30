@@ -72,19 +72,19 @@ async def _request_with_retries(
                             if attempt + 1 >= max_attempts:
                                 raise RuntimeError(
                                     f"{provider} returned invalid JSON after {max_attempts} attempts."
-                                ) from exc
+                                ) from None
                             delay = min(MAX_RETRY_DELAY, 0.25 * (2 ** attempt))
             await asyncio.sleep(delay)
         except aiohttp.ClientResponseError as exc:
             # Never propagate request_info/URL: TMDb API keys are query params.
             raise RuntimeError(
                 f"{provider} returned HTTP {exc.status}."
-            ) from exc
+            ) from None
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
             if attempt + 1 >= max_attempts:
                 raise RuntimeError(
                     f"{provider} request failed after {max_attempts} attempts ({type(exc).__name__})."
-                ) from exc
+                ) from None
             await asyncio.sleep(min(MAX_RETRY_DELAY, 0.25 * (2 ** attempt)))
     raise RuntimeError(f"{provider} request failed without a response.")
 
