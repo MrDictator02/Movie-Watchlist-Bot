@@ -66,7 +66,8 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - Upcoming and Now Playing use India (IN) as the documented initial region default.
 - Browse by Genre, Release Year and Runtime are implemented. Genre options come from TMDb; year options cover the current year and previous five years; runtime ranges are under 90, 91–120 and over 120 minutes.
 - Surprise Me selects a random movie from a bounded sample of Popular pages.
-- Movie details show runtime, genres, IMDb link and an available YouTube trailer when TMDb provides them.
+- Movie detail cards show runtime and genres when available, with the plot overview capped at 240 characters. IMDb and YouTube trailer URLs are intentionally omitted to keep the Telegram message compact.
+- Movie search banners show only the search term and a short selection prompt. Like and Dislike actions use separate full-width inline-button rows.
 
 ### Movie preferences
 
