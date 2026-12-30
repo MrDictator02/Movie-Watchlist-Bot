@@ -4,6 +4,7 @@ import os
 import re
 
 from telegram import Update
+from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from database import (
@@ -55,17 +56,33 @@ async def search_command(
             return
 
         for movie in movies[:5]:
-            caption = format_movie(movie)
-            poster_path = movie.get("poster_path")
+    caption = format_movie(movie)
+    poster_path = movie.get("poster_path")
 
-            if poster_path:
-                poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
-                await update.effective_message.reply_photo(
-                    photo=poster_url,
-                    caption=caption[:1024],
-                )
-            else:
-                await update.effective_message.reply_text(caption[:4000])
+    if poster_path:
+        poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
+
+        try:
+            await update.effective_message.reply_photo(
+                photo=poster_url,
+                caption=caption[:1024],
+            )
+
+        except TelegramError:
+            logger.warning(
+                "Poster failed for movie: %s. Sending text instead.",
+                movie.get("title"),
+                exc_info=True,
+            )
+
+            await update.effective_message.reply_text(
+                caption[:4000]
+            )
+
+    else:
+        await update.effective_message.reply_text(
+            caption[:4000]
+        )
 
     except Exception:
         logger.exception("Movie search failed")
