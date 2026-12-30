@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 
 import psycopg
 from psycopg_pool import ConnectionPool
@@ -113,6 +114,7 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'plan_to_watch'
                     CHECK (status IN ('plan_to_watch', 'watching', 'completed', 'on_hold', 'dropped')),
                 total_episodes INTEGER CHECK (total_episodes IS NULL OR total_episodes >= 0),
+                airing_schedule_synced_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 CONSTRAINT tracked_shows_provider_type_check CHECK (
@@ -194,6 +196,15 @@ def init_db() -> None:
 
         # Reminder claims are leased so a second worker cannot send the same
         # reminder concurrently. Expired leases are eligible for recovery.
+        conn.execute(
+            "ALTER TABLE tracked_shows ADD COLUMN IF NOT EXISTS airing_schedule_synced_at TIMESTAMPTZ"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS tracked_shows_anime_sync_idx "
+            "ON tracked_shows (airing_schedule_synced_at NULLS FIRST, id) "
+            "WHERE provider = 'anilist' AND status NOT IN ('completed', 'dropped')"
+        )
+
         conn.execute(
             "ALTER TABLE episode_reminders ADD COLUMN IF NOT EXISTS claimed_by TEXT"
         )
@@ -655,6 +666,158 @@ def add_tracked_show(
             (user_id, provider, content_type, int(external_id)),
         ).fetchone()
         return "exists", str(existing[0]) if existing else None
+
+
+def list_anime_for_schedule_sync(
+    limit: int = 20,
+    stale_after_minutes: int = 30,
+) -> list[tuple[int, int, int]]:
+    """Return active AniList anime whose airing schedule needs refreshing.
+
+    Rows are (user_id, tracked_show_id, AniList media_id). A successful sync
+    updates the per-show timestamp so frequent worker runs do not repeatedly
+    call AniList for the same title.
+    """
+    limit = max(1, min(int(limit), 100))
+    stale_after_minutes = max(5, min(int(stale_after_minutes), 1440))
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT user_id, id, external_id
+            FROM tracked_shows
+            WHERE provider = 'anilist'
+              AND content_type = 'anime'
+              AND status NOT IN ('completed', 'dropped')
+              AND (
+                    airing_schedule_synced_at IS NULL
+                    OR airing_schedule_synced_at
+                       <= CURRENT_TIMESTAMP - make_interval(mins => %s)
+              )
+            ORDER BY airing_schedule_synced_at NULLS FIRST, id
+            LIMIT %s
+            """,
+            (stale_after_minutes, limit),
+        ).fetchall()
+    return [(int(row[0]), int(row[1]), int(row[2])) for row in rows]
+
+
+def sync_anime_airing_schedule(
+    user_id: int,
+    tracked_show_id: int,
+    airing_events: list[tuple[int, datetime]],
+) -> tuple[int, int]:
+    """Replace stale pending anime reminders and upsert current future airings.
+
+    Each event is (episode_number, timezone-aware airing datetime). Database
+    timestamps are stored as UTC instants. The reminder is scheduled 30
+    minutes before airing; events whose reminder time has already passed are
+    not inserted. Returns (created_or_updated, cancelled_stale).
+    """
+    normalized: list[tuple[int, datetime]] = []
+    for episode_number, airing_at in airing_events:
+        episode_number = int(episode_number)
+        if episode_number < 1:
+            continue
+        if (
+            not isinstance(airing_at, datetime)
+            or airing_at.tzinfo is None
+            or airing_at.utcoffset() is None
+        ):
+            raise ValueError("Every airing timestamp must be timezone-aware.")
+        normalized.append((episode_number, airing_at.astimezone(timezone.utc)))
+
+    current_keys = {(episode, airing_at) for episode, airing_at in normalized}
+    created_or_updated = 0
+    cancelled_stale = 0
+
+    with get_connection() as conn:
+        show = conn.execute(
+            """
+            SELECT id
+            FROM tracked_shows
+            WHERE user_id = %s
+              AND id = %s
+              AND provider = 'anilist'
+              AND content_type = 'anime'
+              AND status NOT IN ('completed', 'dropped')
+            FOR UPDATE
+            """,
+            (user_id, tracked_show_id),
+        ).fetchone()
+        if not show:
+            return 0, 0
+
+        existing = conn.execute(
+            """
+            SELECT episode_number, airing_at
+            FROM episode_reminders
+            WHERE user_id = %s
+              AND tracked_show_id = %s
+              AND season_number = 0
+              AND status = 'pending'
+              AND airing_at > CURRENT_TIMESTAMP
+            """,
+            (user_id, tracked_show_id),
+        ).fetchall()
+
+        for row in existing:
+            old_key = (int(row[0]), row[1].astimezone(timezone.utc))
+            if old_key not in current_keys:
+                changed = conn.execute(
+                    """
+                    UPDATE episode_reminders
+                    SET status = 'cancelled',
+                        claimed_by = NULL,
+                        claimed_until = NULL,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = %s
+                      AND tracked_show_id = %s
+                      AND season_number = 0
+                      AND episode_number = %s
+                      AND airing_at = %s
+                      AND status = 'pending'
+                    RETURNING id
+                    """,
+                    (user_id, tracked_show_id, old_key[0], old_key[1]),
+                ).fetchone()
+                if changed:
+                    cancelled_stale += 1
+
+        for episode_number, airing_at in sorted(normalized, key=lambda item: item[1]):
+            row = conn.execute(
+                """
+                INSERT INTO episode_reminders
+                    (user_id, tracked_show_id, season_number, episode_number,
+                     airing_at, scheduled_at)
+                VALUES (%s, %s, 0, %s, %s, %s - INTERVAL '30 minutes')
+                ON CONFLICT
+                    (user_id, tracked_show_id, season_number, episode_number, airing_at)
+                DO UPDATE SET
+                    scheduled_at = EXCLUDED.scheduled_at,
+                    status = 'pending',
+                    claimed_by = NULL,
+                    claimed_until = NULL,
+                    last_error = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
+                RETURNING id
+                """,
+                (user_id, tracked_show_id, episode_number, airing_at, airing_at),
+            ).fetchone()
+            if row:
+                created_or_updated += 1
+
+        conn.execute(
+            """
+            UPDATE tracked_shows
+            SET airing_schedule_synced_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND id = %s
+            """,
+            (user_id, tracked_show_id),
+        )
+
+    return created_or_updated, cancelled_stale
 
 
 def get_tracked_show(
