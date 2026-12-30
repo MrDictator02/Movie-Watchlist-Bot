@@ -792,7 +792,7 @@ async def callback_router(
 
         if action == "dyears" and len(data) == 1:
             await message.edit_text(
-                "📅 Browse Movies by Release Year\\nChoose a year:",
+                "📅 Browse Movies by Release Year\nChoose a year:",
                 reply_markup=_year_keyboard(),
             )
             return
