@@ -1878,7 +1878,7 @@ def get_library_page(
 
     content_type accepts None/'all', 'movie', 'series', 'anime', or 'shows'.
     Each row is (type, item_id, title, year, status, watched_count,
-    total_episodes, group_name). For movies, watched_count is 0 or 1.
+    total_episodes, group_name, group_id). For movies, watched_count is 0 or 1.
     """
     if content_type == "all":
         content_type = None
@@ -1900,6 +1900,7 @@ def get_library_page(
                     CASE WHEN w.watched THEN 1 ELSE 0 END::INTEGER AS watched_count,
                     NULL::INTEGER AS total_episodes,
                     g.name AS group_name,
+                    w.group_id AS group_id,
                     w.added_at AS sort_at
                 FROM watchlist AS w
                 JOIN watchlist_groups AS g
@@ -1924,6 +1925,7 @@ def get_library_page(
                     ) AS watched_count,
                     s.total_episodes,
                     g.name AS group_name,
+                    s.group_id AS group_id,
                     s.created_at AS sort_at
                 FROM tracked_shows AS s
                 JOIN watchlist_groups AS g
@@ -1932,7 +1934,7 @@ def get_library_page(
                   AND (%s::BIGINT IS NULL OR s.group_id = %s)
             )
             SELECT content_type, item_id, title, release_year, status,
-                   watched_count, total_episodes, group_name
+                   watched_count, total_episodes, group_name, group_id
             FROM library_items
             WHERE (
                 %s::TEXT IS NULL
@@ -2006,6 +2008,7 @@ def get_library_page(
             int(row[5]),
             int(row[6]) if row[6] is not None else None,
             str(row[7]),
+            int(row[8]),
         )
         for row in rows
     ]
