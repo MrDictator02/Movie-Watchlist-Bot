@@ -7,8 +7,18 @@ from typing import Any
 
 import aiohttp
 
+from api_http import request_json
+
 ANILIST_URL = "https://graphql.anilist.co"
 MAX_QUERY_LENGTH = 100
+
+
+def _safe_int(value: Any, default: int) -> int:
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return normalized if normalized >= 0 else default
 
 
 async def _graphql(
@@ -20,14 +30,20 @@ async def _graphql(
     payload = {"query": query, "variables": variables}
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.post(ANILIST_URL, json=payload) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "POST", ANILIST_URL,
+            json_body=payload, provider="AniList", timeout=20,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("AniList returned an unexpected response.")
         errors = data.get("errors")
         if errors:
-            message = str(errors[0].get("message") or "GraphQL request failed")
+            first_error = errors[0] if isinstance(errors, list) and errors else {}
+            message = (
+                str(first_error.get("message") or "GraphQL request failed")
+                if isinstance(first_error, dict)
+                else "GraphQL request failed"
+            )
             raise RuntimeError(f"AniList API error: {message[:240]}")
         result = data.get("data")
         if not isinstance(result, dict):
@@ -85,16 +101,21 @@ async def search_anime(
         {"search": search, "page": page, "perPage": per_page},
         session,
     )
-    page_data = data.get("Page") or {}
-    page_info = page_data.get("pageInfo") or {}
-    results = page_data.get("media") or []
+    page_data = data.get("Page")
+    if not isinstance(page_data, dict):
+        page_data = {}
+    page_info = page_data.get("pageInfo")
+    if not isinstance(page_info, dict):
+        page_info = {}
+    results = page_data.get("media")
     if not isinstance(results, list):
         results = []
+    results = [item for item in results if isinstance(item, dict)]
     return {
         "results": results,
-        "page": int(page_info.get("currentPage") or page),
+        "page": _safe_int(page_info.get("currentPage"), page) or page,
         "has_next_page": bool(page_info.get("hasNextPage")),
-        "total_results": int(page_info.get("total") or len(results)),
+        "total_results": _safe_int(page_info.get("total"), len(results)),
     }
 
 
@@ -133,9 +154,15 @@ async def get_anime_airing_schedule(
         {"mediaId": media_id, "page": page, "perPage": per_page},
         session,
     )
-    page_data = data.get("Page") or {}
-    schedule = page_data.get("airingSchedules") or {}
-    nodes = schedule.get("nodes") or []
+    page_data = data.get("Page")
+    if not isinstance(page_data, dict):
+        return []
+    schedule = page_data.get("airingSchedules")
+    if not isinstance(schedule, dict):
+        return []
+    nodes = schedule.get("nodes")
+    if not isinstance(nodes, list):
+        return []
     normalized: list[dict[str, int]] = []
     for node in nodes:
         if not isinstance(node, dict):

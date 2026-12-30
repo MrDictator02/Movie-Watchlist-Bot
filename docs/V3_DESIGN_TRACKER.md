@@ -571,3 +571,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 4. Run full test suite and compile on the latest branch head; record exact counts and run URL.
 5. Recheck release configuration and secret exposure without printing secret values.
 6. Produce the final release handover. No merge/deployment/production action is authorized.
+
+
+### Chat 2 — External API reliability hardening (2026-12-31)
+
+- Added shared `api_http.py` request handling for TMDb and AniList read-only API calls: a per-request timeout also applies when callers supply a shared session, up to three bounded attempts for transient network failures / HTTP 429 / selected 5xx responses, bounded `Retry-After` handling, retry for malformed JSON, and sanitized terminal network errors.
+- Routed all seven TMDb request paths and the AniList GraphQL request through the shared helper. Existing caller-owned sessions are reused and are not closed by the helper; internally created sessions use explicit connect/total timeouts.
+- Added offline tests for transient 503 recovery, 429 backoff capping, permanent 401 non-retry, malformed JSON recovery, per-request timeout enforcement on shared sessions, sanitized exhausted connection failures, and malformed provider response shapes.
+- **AniList product/legal gate remains BLOCKED:** technical hardening does not grant authorization. Do not enable or release AniList-powered tracking until written permission is obtained and reviewed.
+- **Verification:** six isolated reliability-helper unit tests passed locally. Full repository CI was not triggered for the isolated branch; full-suite/compile verification remains outstanding. Live provider calls were not made and no credentials were used.
+- **Scope:** isolated work branch only. No merge, deployment, production changes, secrets, paid services, or reminder work.

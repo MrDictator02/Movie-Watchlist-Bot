@@ -9,8 +9,20 @@ from typing import Any
 
 import aiohttp
 
+from api_http import request_json
+
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 MAX_QUERY_LENGTH = 100
+
+
+def _safe_int(value: Any, default: int, maximum: int | None = None) -> int:
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    if normalized < 0:
+        return default
+    return min(normalized, maximum) if maximum is not None else normalized
 
 
 async def search_movie(
@@ -47,21 +59,20 @@ async def search_movie(
     timeout = aiohttp.ClientTimeout(total=15, connect=5)
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.get(
-            f"{TMDB_BASE_URL}/search/movie", params=params
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", f"{TMDB_BASE_URL}/search/movie", params=params,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("TMDb returned an unexpected response.")
         results = data.get("results", [])
         if not isinstance(results, list):
             results = []
         return {
-            "results": results,
-            "page": int(data.get("page") or page),
-            "total_pages": min(int(data.get("total_pages") or 1), 500),
-            "total_results": int(data.get("total_results") or len(results)),
+            "results": [item for item in results if isinstance(item, dict)],
+            "page": _safe_int(data.get("page"), page, 500) or page,
+            "total_pages": _safe_int(data.get("total_pages"), 1, 500) or 1,
+            "total_results": _safe_int(data.get("total_results"), len(results)),
         }
 
     if session is not None and not session.closed:
@@ -146,21 +157,20 @@ async def search_series(
     }
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.get(
-            f"{TMDB_BASE_URL}/search/tv", params=params
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", f"{TMDB_BASE_URL}/search/tv", params=params,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("TMDb returned an unexpected TV response.")
         results = data.get("results", [])
         if not isinstance(results, list):
             results = []
         return {
-            "results": results,
-            "page": int(data.get("page") or page),
-            "total_pages": min(int(data.get("total_pages") or 1), 500),
-            "total_results": int(data.get("total_results") or len(results)),
+            "results": [item for item in results if isinstance(item, dict)],
+            "page": _safe_int(data.get("page"), page, 500) or page,
+            "total_pages": _safe_int(data.get("total_pages"), 1, 500) or 1,
+            "total_results": _safe_int(data.get("total_results"), len(results)),
         }
 
     if session is not None and not session.closed:
@@ -184,11 +194,10 @@ async def get_series_details(
     params = {"api_key": api_key, "language": "en-US"}
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.get(
-            f"{TMDB_BASE_URL}/tv/{series_id}", params=params
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", f"{TMDB_BASE_URL}/tv/{series_id}", params=params,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("TMDb returned an unexpected TV details response.")
         return data
@@ -216,12 +225,11 @@ async def get_series_season(
     params = {"api_key": api_key, "language": "en-US"}
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.get(
-            f"{TMDB_BASE_URL}/tv/{series_id}/season/{season_number}",
-            params=params,
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", f"{TMDB_BASE_URL}/tv/{series_id}/season/{season_number}",
+            params=params,,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("TMDb returned an unexpected season response.")
         return data
@@ -260,11 +268,10 @@ async def get_movie_genres(
     params = {"api_key": api_key, "language": "en-US"}
 
     async def request(active_session: aiohttp.ClientSession) -> list[dict[str, Any]]:
-        async with active_session.get(
-            f"{TMDB_BASE_URL}/genre/movie/list", params=params
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", f"{TMDB_BASE_URL}/genre/movie/list", params=params,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict) or not isinstance(data.get("genres"), list):
             raise RuntimeError("TMDb returned an unexpected genre response.")
         return [item for item in data["genres"] if isinstance(item, dict)]
@@ -344,21 +351,20 @@ async def discover_movies(
     endpoint = f"{TMDB_BASE_URL}/discover/movie" if category in {"genre", "year", "runtime"} else f"{TMDB_BASE_URL}/movie/{category}"
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.get(
-            endpoint, params=params
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", endpoint, params=params,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("TMDb returned an unexpected discovery response.")
         results = data.get("results", [])
         if not isinstance(results, list):
             results = []
         return {
-            "results": results,
-            "page": int(data.get("page") or page),
-            "total_pages": min(int(data.get("total_pages") or 1), 500),
-            "total_results": int(data.get("total_results") or len(results)),
+            "results": [item for item in results if isinstance(item, dict)],
+            "page": _safe_int(data.get("page"), page, 500) or page,
+            "total_pages": _safe_int(data.get("total_pages"), 1, 500) or 1,
+            "total_results": _safe_int(data.get("total_results"), len(results)),
         }
 
     if session is not None and not session.closed:
@@ -406,11 +412,10 @@ async def get_movie_details(
     }
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
-        async with active_session.get(
-            f"{TMDB_BASE_URL}/movie/{movie_id}", params=params
-        ) as response:
-            response.raise_for_status()
-            data = await response.json()
+        data = await request_json(
+            active_session, "GET", f"{TMDB_BASE_URL}/movie/{movie_id}", params=params,
+            provider="TMDb", timeout=15,
+        )
         if not isinstance(data, dict):
             raise RuntimeError("TMDb returned an unexpected movie details response.")
         return data
