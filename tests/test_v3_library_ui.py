@@ -68,6 +68,38 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         )
         get_season.assert_not_awaited()
 
+    async def test_group_selection_rejects_another_users_search_session(self):
+        query = type("CallbackQuery", (), {
+            "data": "v3grp:private-token:123",
+            "from_user": type("User", (), {"id": 8})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "private-token": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "selected": {"id": 42, "name": "Private Series"},
+                    }
+                }
+            }
+        })()
+        update = type("Update", (), {"callback_query": query})()
+
+        with patch.object(
+            v3_handlers, "add_tracked_show",
+            new=AsyncMock(),
+        ) as add_show:
+            await v3_handlers.v3_callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        query.edit_message_text.assert_awaited_once_with(
+            "This selection expired. Please search again."
+        )
+        add_show.assert_not_awaited()
+
     async def test_episode_callback_rejects_another_users_show(self):
         query = type("CallbackQuery", (), {
             "data": "v3ep:42:shows:0:0",

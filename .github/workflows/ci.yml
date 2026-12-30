@@ -6,6 +6,7 @@ on:
       - main
       - feature/v3-series-anime
       - work/chat1-db-migration-safety
+      - work/chat3-telegram-callback-security
   pull_request:
     branches:
       - main
