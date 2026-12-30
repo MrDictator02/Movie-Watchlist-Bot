@@ -10,7 +10,8 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 - `/library` provides All, Movies, Series and Anime filters; `/library group name` scopes the library to one group.
 - Movies, series and anime share the existing user-owned groups.
 - Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
-- Reminder tables and leased, retryable reminder-delivery operations are present in the database layer. A production reminder worker is not enabled yet; Render Free cannot guarantee punctual delivery while the service is asleep.
+- AniList airing schedules are refreshed by the GitHub Actions reminder worker. Upcoming anime episodes with reliable airing timestamps are stored in PostgreSQL, with reminders scheduled 30 minutes before airing.
+- The reminder worker uses database leases and retry handling, and formats all user-facing airing times in IST. GitHub Actions runs approximately every five minutes; delivery is not guaranteed to the exact minute.
 - Existing movie watchlist flows and records are retained.
 
 ## Existing movie features
@@ -63,6 +64,17 @@ Deleting a custom group moves its movies, series and anime to General inside one
 
 Render supplies `PORT` and `RENDER_EXTERNAL_HOSTNAME` automatically for a Web Service. Do not add them manually.
 
+## GitHub Actions reminder worker
+
+The V3 branch includes `.github/workflows/reminders.yml`, which runs the reminder worker on a five-minute schedule and supports manual runs. Before enabling it on the default branch, add these repository Actions secrets:
+
+- `DATABASE_URL` — the Neon PostgreSQL connection string.
+- `TELEGRAM_BOT_TOKEN` — the BotFather token for this bot.
+
+The worker refreshes AniList schedules for saved anime in small batches, creates or updates reminders 30 minutes before exact airing timestamps, and sends due reminders. Airing timestamps are stored as UTC instants; messages show IST only. TMDb series are not given invented airing times, so this automatic schedule is currently anime-only.
+
+GitHub Actions scheduled runs can be delayed. A five-minute schedule is approximate, not an exact delivery guarantee. The workflow is present on the V3 feature branch; automatic scheduled runs should only be relied on after the workflow is on the repository's default branch. Do not add production secrets or enable production delivery before the integration test plan is approved.
+
 ## Render deployment
 
 - Build command: `pip install -r requirements.txt`
@@ -70,7 +82,7 @@ Render supplies `PORT` and `RENDER_EXTERNAL_HOSTNAME` automatically for a Web Se
 - Runtime: Python 3.13 is supported by the pinned packages in this project.
 - Set the four secrets above in Render Environment settings. Do not commit `.env` or expose tokens in logs/screenshots.
 
-After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, `/series Breaking Bad`, `/anime Naruto`, create a group, add items, and open `/library`. This V3 branch is not the live production branch until the remaining episode UI, reminder worker, and integration tests are complete.
+After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, `/series Breaking Bad`, `/anime Naruto`, create a group, add items, and open `/library`. This V3 branch is not the live production branch. Do not merge or deploy until episode-tracking flows, schedule synchronisation, database operations, and Telegram delivery have been tested.
 
 ## Local development
 
