@@ -253,6 +253,15 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id BIGINT PRIMARY KEY,
+                episode_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS episode_reminders (
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
@@ -1027,6 +1036,21 @@ def sync_anime_airing_schedule(
     cancelled_stale = 0
 
     with get_connection() as conn:
+        preferences = conn.execute(
+            "SELECT episode_reminders_enabled FROM user_settings WHERE user_id = %s",
+            (user_id,),
+        ).fetchone()
+        if preferences and not preferences[0]:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET status = 'cancelled', claimed_by = NULL, claimed_until = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND status IN ('pending', 'processing')
+                """,
+                (user_id,),
+            )
+            return 0, 0
         show = conn.execute(
             """
             SELECT id
@@ -1707,6 +1731,10 @@ def claim_due_episode_reminders(
                 )
                   AND r.airing_at > CURRENT_TIMESTAMP
                   AND r.attempt_count < 5
+                  AND COALESCE((
+                      SELECT us.episode_reminders_enabled
+                      FROM user_settings AS us WHERE us.user_id = r.user_id
+                  ), TRUE) = TRUE
                 ORDER BY r.scheduled_at, r.id
                 LIMIT %s
                 FOR UPDATE OF r SKIP LOCKED
@@ -2013,3 +2041,39 @@ def get_library_page(
         for row in rows
     ]
     return parsed, int(count_row[0])
+
+
+def get_user_settings(user_id: int) -> dict[str, bool]:
+    """Return persisted preferences; reminders stay enabled for existing users."""
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT episode_reminders_enabled FROM user_settings WHERE user_id = %s",
+            (user_id,),
+        ).fetchone()
+    return {"episode_reminders_enabled": bool(row[0]) if row else True}
+
+
+def set_episode_reminders_enabled(user_id: int, enabled: bool) -> bool:
+    """Persist the user's reminder choice and cancel unsent reminders when disabled."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_settings (user_id, episode_reminders_enabled)
+            VALUES (%s, %s)
+            ON CONFLICT (user_id) DO UPDATE SET
+                episode_reminders_enabled = EXCLUDED.episode_reminders_enabled,
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, bool(enabled)),
+        )
+        if not enabled:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET status = 'cancelled', claimed_by = NULL, claimed_until = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND status IN ('pending', 'processing')
+                """,
+                (user_id,),
+            )
+    return bool(enabled)
