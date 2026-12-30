@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import os
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+
+import database
+
+
+@unittest.skipUnless(
+    os.getenv("TEST_DATABASE_URL"),
+    "PostgreSQL integration tests run only when TEST_DATABASE_URL is configured.",
+)
+class PostgresAiringReminderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.previous_database_url = os.environ.get("DATABASE_URL")
+        os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+        database.close_pool()
+        database.init_db()
+
+    @classmethod
+    def tearDownClass(cls):
+        database.close_pool()
+        if cls.previous_database_url is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = cls.previous_database_url
+
+    def setUp(self):
+        self.user_id = 9_000_000_000_000 + (time.time_ns() % 1_000_000_000)
+        self.external_id = int(time.time_ns() % 2_000_000_000) + 1
+        self.group_id = database.ensure_general_group(self.user_id)
+        result, _ = database.add_tracked_show(
+            self.user_id,
+            self.group_id,
+            "anilist",
+            "anime",
+            self.external_id,
+            "CI Test Anime",
+            2026,
+            None,
+            12,
+        )
+        self.assertEqual(result, "added")
+
+        with database.get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT id FROM tracked_shows
+                WHERE user_id = %s AND provider = 'anilist' AND external_id = %s
+                """,
+                (self.user_id, self.external_id),
+            ).fetchone()
+        self.show_id = int(row[0])
+
+    def tearDown(self):
+        with database.get_connection() as conn:
+            conn.execute("DELETE FROM watchlist WHERE user_id = %s", (self.user_id,))
+            conn.execute("DELETE FROM tracked_shows WHERE user_id = %s", (self.user_id,))
+            conn.execute("DELETE FROM watchlist_groups WHERE user_id = %s", (self.user_id,))
+
+    def test_migration_sync_cancel_claim_and_mark_sent(self):
+        # Running the migration again must be safe and preserve the saved show.
+        database.init_db()
+        due_shows = database.list_anime_for_schedule_sync(limit=5, stale_after_minutes=30)
+        self.assertIn(
+            (self.user_id, self.show_id, self.external_id),
+            due_shows,
+        )
+        # The selected row has already been marked as attempted, preventing
+        # repeated provider failures from monopolizing every worker batch.
+        due_shows_again = database.list_anime_for_schedule_sync(limit=5, stale_after_minutes=30)
+        self.assertNotIn(
+            (self.user_id, self.show_id, self.external_id),
+            due_shows_again,
+        )
+
+        first_airing = datetime.now(timezone.utc) + timedelta(hours=2)
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            [(3, first_airing)],
+        )
+        self.assertEqual((added, cancelled), (1, 0))
+
+        with database.get_connection() as conn:
+            first_row = conn.execute(
+                """
+                SELECT airing_at, scheduled_at, status
+                FROM episode_reminders
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 3
+                """,
+                (self.user_id, self.show_id),
+            ).fetchone()
+        self.assertIsNotNone(first_row)
+        self.assertAlmostEqual(
+            (first_row[0] - first_row[1]).total_seconds(),
+            1800,
+            delta=1,
+        )
+        self.assertEqual(first_row[2], "pending")
+
+        # A changed AniList airing record cancels the old pending reminder.
+        second_airing = datetime.now(timezone.utc) + timedelta(days=1)
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            [(4, second_airing)],
+        )
+        self.assertEqual((added, cancelled), (1, 1))
+
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET scheduled_at = CURRENT_TIMESTAMP - INTERVAL '1 minute'
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 4
+                """,
+                (self.user_id, self.show_id),
+            )
+
+        claimed = database.claim_due_episode_reminders(
+            "ci-integration-worker",
+            batch_size=10,
+            lease_seconds=120,
+        )
+        self.assertEqual(len(claimed), 1)
+        reminder_id = claimed[0][0]
+        self.assertEqual(claimed[0][1], self.user_id)
+        self.assertEqual(claimed[0][4], 4)
+        self.assertTrue(
+            database.mark_episode_reminder_sent(
+                reminder_id,
+                "ci-integration-worker",
+            )
+        )
+
+        with database.get_connection() as conn:
+            statuses = conn.execute(
+                """
+                SELECT episode_number, status
+                FROM episode_reminders
+                WHERE user_id = %s AND tracked_show_id = %s
+                ORDER BY episode_number
+                """,
+                (self.user_id, self.show_id),
+            ).fetchall()
+        self.assertEqual(
+            [(int(row[0]), str(row[1])) for row in statuses],
+            [(3, "cancelled"), (4, "sent")],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
