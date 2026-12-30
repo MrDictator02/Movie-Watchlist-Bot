@@ -381,3 +381,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Commits:** implementation `e8ad8784129e53989dca1b6b02b2074d601cb9e4`; test `5a5cf9a2cff0268f68b65f966f22e38c0a11029b`.
 - **Verification:** new CI run pending; do not treat this second fix as tested until CI completes.
 - **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
+
+
+### Follow-up: V3 search-session retention fix (2026-12-31)
+
+- **Bug found:** V3 search sessions could grow to nine entries even though the intended cap is eight, causing older buttons to remain active longer than intended.
+- **Fix:** prune the oldest V3 search session immediately after adding a new one, preserving the eight-session limit.
+- **Regression coverage:** added `tests/test_v3_search_sessions.py` to check the cap and oldest-session eviction.
+- **Commits:** implementation `f5f8fa45bc418f7102a64bcdc9bea8a36a5ae664`; test `ad6b3e4a2fc6e8f6940b5616775f312249de178e`.
+- **Verification:** pending CI for the latest branch changes. The earlier series-search navigation fix passed Python CI run `52828834479`; the empty-Discover and session-retention changes still need CI confirmation.
+- **Scope:** feature branch only; production remains untouched. Reminder work remains postponed.
