@@ -73,8 +73,10 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
         await bot.callback_router(update, context)
 
         query.answer.assert_awaited_once()
-        message.edit_text.assert_awaited_once_with(
-            "⌛ This Discover page expired. Open Discover again."
+        message.edit_text.assert_awaited_once()
+        self.assertEqual(
+            message.edit_text.await_args.args[0],
+            "⌛ This Discover page expired. Open Discover again.",
         )
 
     async def test_expired_discover_selection_does_not_fetch_movie_details(self):
@@ -101,8 +103,10 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
             await bot.callback_router(update, context)
 
         query.answer.assert_awaited_once()
-        message.edit_text.assert_awaited_once_with(
-            "⌛ This Discover selection expired. Open Discover again."
+        message.edit_text.assert_awaited_once()
+        self.assertEqual(
+            message.edit_text.await_args.args[0],
+            "⌛ This Discover selection expired. Open Discover again.",
         )
         send_details.assert_not_awaited()
 
