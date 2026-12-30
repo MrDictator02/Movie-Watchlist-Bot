@@ -64,6 +64,28 @@ Deleting a custom group moves its movies, series and anime to General inside one
 
 Render supplies `PORT` and `RENDER_EXTERNAL_HOSTNAME` automatically for a Web Service. Do not add them manually.
 
+## Safe Telegram connectivity test
+
+The feature branch includes `telegram_delivery_test.py`, a one-message connectivity check. It does not import or connect to PostgreSQL, does not read `DATABASE_URL`, and refuses to send unless the destination is a private Telegram chat. It sends exactly one fixed test message.
+
+To run it locally after checking out this branch:
+
+1. Start a private chat with your bot by opening it in Telegram and tapping **Start**.
+2. Set `TELEGRAM_BOT_TOKEN` in your local shell using the bot token stored securely in your password manager or BotFather. Do not paste it into chat or commit it.
+3. Set `TELEGRAM_TEST_CHAT_ID` to your own private Telegram user/chat ID.
+4. Install the project dependencies with `python -m pip install -r requirements.txt`.
+5. Run `python telegram_delivery_test.py`.
+
+PowerShell example (replace the placeholders locally; do not commit these values):
+
+```powershell
+$env:TELEGRAM_BOT_TOKEN = "<your bot token>"
+$env:TELEGRAM_TEST_CHAT_ID = "<your private chat ID>"
+python telegram_delivery_test.py
+```
+
+A successful run sends one message to that private chat and prints a confirmation. The script does not enable reminder scheduling or send messages to other users.
+
 ## GitHub Actions reminder worker
 
 The V3 branch includes `.github/workflows/reminders.yml`, which runs the reminder worker on a five-minute schedule and supports manual runs. Before enabling it on the default branch, add these repository Actions secrets:
