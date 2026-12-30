@@ -160,6 +160,75 @@ def init_db() -> None:
             ON episode_progress (user_id, tracked_show_id, watched)
             """
         )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS movie_watch_history (
+                user_id BIGINT NOT NULL,
+                movie_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                release_year INTEGER,
+                poster_path TEXT,
+                watched_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, movie_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS movie_watch_history_user_watched_idx
+            ON movie_watch_history (user_id, watched_at DESC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS episode_watch_history (
+                user_id BIGINT NOT NULL,
+                provider TEXT NOT NULL,
+                content_type TEXT NOT NULL CHECK (content_type IN ('series', 'anime')),
+                external_id BIGINT NOT NULL CHECK (external_id > 0),
+                title TEXT NOT NULL,
+                release_year INTEGER,
+                poster_path TEXT,
+                season_number INTEGER NOT NULL DEFAULT 0 CHECK (season_number >= 0),
+                episode_number INTEGER NOT NULL CHECK (episode_number > 0),
+                watched_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, provider, content_type, external_id, season_number, episode_number)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS episode_watch_history_user_watched_idx
+            ON episode_watch_history (user_id, watched_at DESC)
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO movie_watch_history
+                (user_id, movie_id, title, release_year, poster_path, watched_at)
+            SELECT user_id, movie_id, title, release_year, poster_path, added_at
+            FROM watchlist
+            WHERE watched = TRUE
+            ON CONFLICT (user_id, movie_id) DO NOTHING
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO episode_watch_history
+                (user_id, provider, content_type, external_id, title, release_year,
+                 poster_path, season_number, episode_number, watched_at)
+            SELECT s.user_id, s.provider, s.content_type, s.external_id, s.title,
+                   s.release_year, s.poster_path, ep.season_number, ep.episode_number,
+                   COALESCE(ep.watched_at, CURRENT_TIMESTAMP)
+            FROM episode_progress AS ep
+            JOIN tracked_shows AS s
+              ON s.user_id = ep.user_id AND s.id = ep.tracked_show_id
+            WHERE ep.watched = TRUE
+            ON CONFLICT (user_id, provider, content_type, external_id, season_number, episode_number)
+            DO NOTHING
+            """
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS episode_reminders (
@@ -467,12 +536,18 @@ def add_movie(
         inserted = conn.execute(
             """
             INSERT INTO watchlist
-                (user_id, movie_id, title, release_year, poster_path, group_id)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (user_id, movie_id, title, release_year, poster_path, group_id, watched)
+            VALUES (
+                %s, %s, %s, %s, %s, %s,
+                EXISTS (
+                    SELECT 1 FROM movie_watch_history
+                    WHERE user_id = %s AND movie_id = %s
+                )
+            )
             ON CONFLICT (user_id, movie_id) DO NOTHING
             RETURNING movie_id
             """,
-            (user_id, movie_id, title, release_year, poster_path, group_id),
+            (user_id, movie_id, title, release_year, poster_path, group_id, user_id, movie_id),
         ).fetchone()
         if inserted:
             return "added", None
@@ -549,18 +624,39 @@ def get_movie_title(
 
 
 def toggle_watched(user_id: int, movie_id: int, group_id: int) -> bool | None:
-    """Toggle watched state; return the new state, or None if not owned/found."""
+    """Toggle watched state and keep separate history in sync."""
     with get_connection() as conn:
         row = conn.execute(
             """
             UPDATE watchlist
             SET watched = NOT watched
             WHERE user_id = %s AND movie_id = %s AND group_id = %s
-            RETURNING watched
+            RETURNING watched, title, release_year, poster_path
             """,
             (user_id, movie_id, group_id),
         ).fetchone()
-    return bool(row[0]) if row else None
+        if not row:
+            return None
+        if bool(row[0]):
+            conn.execute(
+                """
+                INSERT INTO movie_watch_history
+                    (user_id, movie_id, title, release_year, poster_path, watched_at)
+                VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (user_id, movie_id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    release_year = EXCLUDED.release_year,
+                    poster_path = EXCLUDED.poster_path,
+                    watched_at = EXCLUDED.watched_at
+                """,
+                (user_id, movie_id, row[1], row[2], row[3]),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM movie_watch_history WHERE user_id = %s AND movie_id = %s",
+                (user_id, movie_id),
+            )
+    return bool(row[0])
 
 
 def remove_movie(user_id: int, movie_id: int, group_id: int) -> bool:
@@ -650,6 +746,24 @@ def add_tracked_show(
             ),
         ).fetchone()
         if inserted:
+            new_show_id = int(inserted[0])
+            conn.execute(
+                """
+                INSERT INTO episode_progress
+                    (user_id, tracked_show_id, season_number, episode_number,
+                     watched, watched_at)
+                SELECT user_id, %s, season_number, episode_number, TRUE, watched_at
+                FROM episode_watch_history
+                WHERE user_id = %s
+                  AND provider = %s
+                  AND content_type = %s
+                  AND external_id = %s
+                ON CONFLICT (
+                    user_id, tracked_show_id, season_number, episode_number
+                ) DO NOTHING
+                """,
+                (new_show_id, user_id, provider, content_type, int(external_id)),
+            )
             return "added", None
 
         existing = conn.execute(
@@ -1016,6 +1130,57 @@ def remove_tracked_show(user_id: int, tracked_show_id: int) -> bool:
     return row is not None
 
 
+def _sync_episode_watch_history(
+    conn,
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+    episode_number: int,
+    watched: bool,
+) -> None:
+    """Save watched episodes separately so deleting a show keeps its history."""
+    if watched:
+        conn.execute(
+            """
+            INSERT INTO episode_watch_history
+                (user_id, provider, content_type, external_id, title,
+                 release_year, poster_path, season_number, episode_number, watched_at)
+            SELECT s.user_id, s.provider, s.content_type, s.external_id, s.title,
+                   s.release_year, s.poster_path, ep.season_number, ep.episode_number,
+                   COALESCE(ep.watched_at, CURRENT_TIMESTAMP)
+            FROM tracked_shows AS s
+            JOIN episode_progress AS ep
+              ON ep.user_id = s.user_id AND ep.tracked_show_id = s.id
+            WHERE s.user_id = %s AND s.id = %s
+              AND ep.season_number = %s AND ep.episode_number = %s
+              AND ep.watched = TRUE
+            ON CONFLICT (
+                user_id, provider, content_type, external_id, season_number, episode_number
+            ) DO UPDATE SET
+                title = EXCLUDED.title,
+                release_year = EXCLUDED.release_year,
+                poster_path = EXCLUDED.poster_path,
+                watched_at = EXCLUDED.watched_at
+            """,
+            (user_id, tracked_show_id, season_number, episode_number),
+        )
+    else:
+        conn.execute(
+            """
+            DELETE FROM episode_watch_history AS h
+            USING tracked_shows AS s
+            WHERE s.user_id = %s AND s.id = %s
+              AND h.user_id = s.user_id
+              AND h.provider = s.provider
+              AND h.content_type = s.content_type
+              AND h.external_id = s.external_id
+              AND h.season_number = %s
+              AND h.episode_number = %s
+            """,
+            (user_id, tracked_show_id, season_number, episode_number),
+        )
+
+
 def set_episode_watched(
     user_id: int,
     tracked_show_id: int,
@@ -1057,6 +1222,10 @@ def set_episode_watched(
                 tracked_show_id,
             ),
         ).fetchone()
+        if row:
+            _sync_episode_watch_history(
+                conn, user_id, tracked_show_id, season_number, episode_number, bool(row[0])
+            )
         if row and watched:
             conn.execute(
                 """
@@ -1107,6 +1276,10 @@ def toggle_episode_watched(
             """,
             (season_number, episode_number, user_id, tracked_show_id),
         ).fetchone()
+        if row:
+            _sync_episode_watch_history(
+                conn, user_id, tracked_show_id, season_number, episode_number, bool(row[0])
+            )
         if row and bool(row[0]):
             conn.execute(
                 """
@@ -1455,6 +1628,71 @@ def mark_episode_reminder_failed(
             (max_attempts, max_attempts, safe_error, reminder_id, worker_id),
         ).fetchone()
     return row is not None
+
+def get_watched_history_page(
+    user_id: int,
+    limit: int = 10,
+    offset: int = 0,
+) -> tuple[list[tuple[str, str, int, str, int | None, int, datetime]], int]:
+    """Return watched movies and shows, newest watch activity first.
+
+    Each row is (content_type, provider, external_id, title, release_year,
+    watched_count, latest_watched_at). Shows appear once with their watched
+    episode count. History remains after removal from the active library.
+    """
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, int(offset))
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            WITH history_items AS (
+                SELECT 'movie'::TEXT AS content_type, 'tmdb'::TEXT AS provider,
+                       movie_id::BIGINT AS external_id, title, release_year,
+                       1::INTEGER AS watched_count, watched_at AS latest_watched_at
+                FROM movie_watch_history
+                WHERE user_id = %s
+
+                UNION ALL
+
+                SELECT content_type, provider, external_id, MAX(title), MAX(release_year),
+                       COUNT(*)::INTEGER, MAX(watched_at)
+                FROM episode_watch_history
+                WHERE user_id = %s
+                GROUP BY content_type, provider, external_id
+            )
+            SELECT content_type, provider, external_id, title, release_year,
+                   watched_count, latest_watched_at
+            FROM history_items
+            ORDER BY latest_watched_at DESC, content_type, external_id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (user_id, user_id, limit, offset),
+        ).fetchall()
+        count_row = conn.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM movie_watch_history WHERE user_id = %s)
+                +
+                (SELECT COUNT(*) FROM (
+                    SELECT provider, content_type, external_id
+                    FROM episode_watch_history
+                    WHERE user_id = %s
+                    GROUP BY provider, content_type, external_id
+                ) AS watched_shows)
+            """,
+            (user_id, user_id),
+        ).fetchone()
+
+    parsed = [
+        (
+            str(row[0]), str(row[1]), int(row[2]), str(row[3]),
+            int(row[4]) if row[4] is not None else None,
+            int(row[5]), row[6],
+        )
+        for row in rows
+    ]
+    return parsed, int(count_row[0])
+
 
 def get_library_page(
     user_id: int,
