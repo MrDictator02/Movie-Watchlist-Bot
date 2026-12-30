@@ -862,10 +862,10 @@ async def callback_router(
                 enabled = preferences["episode_reminders_enabled"]
                 status = "ON" if enabled else "OFF"
                 await query.edit_message_text(
-                    "⚙️ Settings\\n\\n"
-                    f"Episode reminders: {status}\\n"
-                    "Reminder time: 30 minutes before airing\\n"
-                    "Times shown in: India Standard Time (IST)\\n\\n"
+                    "⚙️ Settings\n\n"
+                    f"Episode reminders: {status}\n"
+                    "Reminder time: 30 minutes before airing\n"
+                    "Times shown in: India Standard Time (IST)\n\n"
                     "You can turn episode reminders on or off here. Existing lists and watch progress are not affected.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton(
@@ -904,8 +904,8 @@ async def callback_router(
             await asyncio.to_thread(set_episode_reminders_enabled, user_id, enabled)
             status = "ON" if enabled else "OFF"
             await query.edit_message_text(
-                f"⚙️ Settings\\n\\nEpisode reminders are now {status}.\\n"
-                "Reminder time: 30 minutes before airing\\n"
+                f"⚙️ Settings\n\nEpisode reminders are now {status}.\n"
+                "Reminder time: 30 minutes before airing\n"
                 "Times shown in: India Standard Time (IST)",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
