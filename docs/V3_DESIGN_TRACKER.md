@@ -58,7 +58,27 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - Discover opens Popular, Top Rated, Upcoming and Now Playing movie collections with five results per page, inline movie details and pagination. Upcoming and Now Playing use India (IN) as the initial region default. Settings remains marked as not ready.
 - CI is required before treating the menu changes as verified.
 
-### Movie Discover\n\n- **Implemented on V3 branch:** TMDb movie collections for Popular, Top Rated, Upcoming and Now Playing.\n- Five results per page, Previous/Next navigation, inline movie selection and the existing Add to Watchlist detail flow. Browse by Genre uses TMDb's live movie genre catalogue and popularity-sorted genre discovery.\n- Upcoming and Now Playing currently default to India (IN); this is a documented initial default and can be made configurable later.\n\n### Movie filters\n\n- **Implemented on V3 branch:** Browse by Genre inside Discover, using TMDb's genre catalogue and genre-filtered movie results.\n- Genre results use five-item pagination and the same movie details/Add to Watchlist flow. Release-year browsing for the current year and previous five years is also implemented. Runtime browsing is also implemented with under 90, 91–120 and over 120 minute ranges. Surprise Me picks a random title from a bounded sample of popular TMDb pages and opens its normal details/Add to Watchlist flow. Movie details now include runtime, genres, IMDb link and an available YouTube trailer when TMDb provides them.\n\n### Movie filters\n\n- **Implemented on V3 branch:** Browse by Genre and Browse by Release Year in Discover. Genre options come from TMDb's live genre catalogue; release-year choices cover the current year and previous five years. Both use popularity-sorted results, five-item pagination and the existing movie details/Add to Watchlist flow. Runtime filters remain future work.\n\n### Movie filters\n\n- **Implemented on V3 branch:** Browse by Genre, Release Year and Runtime in Discover. Genre options come from TMDb's live genre catalogue; release-year choices cover the current year and previous five years; runtime ranges are under 90, 91–120 and over 120 minutes. All use popularity-sorted results, five-item pagination and the existing movie details/Add to Watchlist flow.\n\n### Surprise Me\n\n- **Implemented on V3 branch:** Surprise Me selects a random movie from a sample of up to 20 Popular TMDb pages and opens the existing movie details/Add to Watchlist flow.\n\n### Movie preferences\n\n- **Implemented on V3 branch:** Favourites are stored independently from the active watchlist and watched history. Like/Dislike is a separate, mutually exclusive reaction. Clearing a reaction does not clear a favourite, and neither changes watched state. My Lists includes a paginated Favourites screen; movie detail buttons can toggle favourite, like and dislike.\n\n### Movie details\n\n- **Implemented on V3 branch:** Extended TMDb movie details load runtime, genres, IMDb external ID and video metadata. The detail screen shows runtime, genres, IMDb link and a YouTube trailer link when available; it falls back to search-result details if the extended request fails.\n\n### Watched-history data foundation
+### Movie Discover and filters
+
+- **Implemented on V3 branch:** TMDb Popular, Top Rated, Upcoming and Now Playing collections, five results per page, inline detail selection and pagination.
+- Upcoming and Now Playing use India (IN) as the documented initial region default.
+- Browse by Genre, Release Year and Runtime are implemented. Genre options come from TMDb; year options cover the current year and previous five years; runtime ranges are under 90, 91–120 and over 120 minutes.
+- Surprise Me selects a random movie from a bounded sample of Popular pages.
+- Movie details show runtime, genres, IMDb link and an available YouTube trailer when TMDb provides them.
+
+### Movie preferences
+
+- **Implemented on V3 branch:** Favourites are independent from watchlist and watched state.
+- Like/Dislike is a separate, mutually exclusive reaction. Clearing a reaction does not clear a favourite.
+- My Lists includes a paginated Favourites screen; movie detail buttons can toggle favourite, like and dislike.
+
+### Unified My Lists
+
+- **In progress:** use the existing combined library query to show All Items, Movies, Series & Anime, Series and Anime in one paginated screen.
+- Movie watched state remains independently toggleable; series/anime retain their episode and status actions.
+- Favourites and Watched History remain separate views because their meaning differs from active library membership.
+
+### Watched-history data foundation
 
 - **Implemented on V3 branch:** separate durable history tables now store watched movies and watched show episodes.
 - Existing watched movie/episode rows are copied into those tables by an idempotent startup migration.
