@@ -12,8 +12,13 @@ Last updated: 2026-12-30
 
 ### Track A — AniList permission
 
-1. Prepare a request describing Movie Watchlist Bot as a cross-media Telegram watchlist with anime search, personal progress tracking, and airing reminders.
-2. Ask AniList to confirm in writing whether this specific use is permitted, and whether any conditions apply (for example, user-account linking/sync, attribution, rate limits, or commercial licensing).
+- **Email status:** Sent (user-confirmed in chat on 2026-12-30; not independently verified from the mailbox).
+- **To:** contact@anilist.co
+- **Subject:** Request for authorization to use the AniList API in Movie Watchlist Bot
+- **Reply status:** No written response or conditions recorded yet.
+
+1. The authorization request was reported sent. It describes Movie Watchlist Bot as a cross-media Telegram watchlist with anime search, personal progress tracking, and airing reminders.
+2. Await written confirmation whether this specific use is permitted and whether any conditions apply (for example, user-account linking/sync, attribution, rate limits, or commercial licensing).
 3. Keep this track blocked until a clear written response is received and reviewed.
 
 Contact listed in AniList's current API terms: contact@anilist.co.
@@ -47,8 +52,9 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 
 ### Next actions
 
-- [x] Draft the AniList permission request (prepared in this handoff; not sent).
-- [ ] Send the request to contact@anilist.co and record the exact response and any conditions.
+- [x] Draft the AniList permission request.
+- [x] Send the request to contact@anilist.co (user-confirmed; mailbox verification and exact sent timestamp not available in this review).
+- [ ] Record AniList's written response and any conditions.
 - [ ] Review Kitsu's official API terms and test catalogue/episode/airing coverage.
 - [ ] Review MyAnimeList's official API agreement and developer registration requirements.
 - [ ] Exclude providers whose terms prohibit competing trackers.
