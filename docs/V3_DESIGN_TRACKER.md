@@ -523,3 +523,6 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Code commit: `f292ea3751fefe58bd9b14fdaba29223874f67ac`; test commit: `bad1fc0c3a5f6f20248723405c996fef94d32754`.
 - **Verification:** callback-ownership CI run `52834271599` passed (compilation and offline tests), including the new episode-toggle and legacy status ownership tests. CI for the newer Discover validation test commit is queued/pending.
 - **Scope:** one small validation fix plus tests on the feature branch. No merge, deployment, production change, or reminder work.
+
+
+- **CI verification complete:** run `52834419774` passed on test commit `bad1fc0c3a5f6f20248723405c996fef94d32754`. Python compilation and the full offline unit-test step succeeded, covering both the new callback-ownership tests and the ASCII country-code validation regression.
