@@ -165,7 +165,14 @@ async def _show_library(
     ]
 
     if not rows:
-        lines.append("Nothing here yet. Add a TV series with /series or anime with /anime.")
+        empty_messages = {
+            "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
+            "movie": "No movies yet. Search for a movie and add it to a watchlist.",
+            "shows": "No series or anime yet. Use /series or /anime to add one.",
+            "series": "No TV series yet. Use /series title to add one.",
+            "anime": "No anime yet. Use /anime title to add one.",
+        }
+        lines.append(empty_messages[content_type])
     for item_type, item_id, name, year, status, watched, total_eps, item_group, item_group_id in rows:
         icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🎌")
         year_text = f" ({year})" if year else ""
@@ -209,7 +216,7 @@ async def _show_library(
         keyboard.append(nav)
 
     keyboard.append([
-        InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{'shows' if content_type in {'all', 'movie'} else content_type}"),
+        InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{content_type}"),
         InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
     ])
     await message.edit_text(
@@ -224,10 +231,11 @@ async def _show_library_group_picker(
     user_id: int,
     content_type: str = "shows",
 ) -> None:
-    """Show group choices without mixing movie and show libraries."""
-    label = {"shows": "all shows", "series": "series", "anime": "anime"}.get(
-        content_type, "all shows"
-    )
+    """Show group choices while preserving the current unified-library filter."""
+    label = {
+        "all": "all items", "movie": "movies", "shows": "series and anime",
+        "series": "series", "anime": "anime",
+    }.get(content_type, "all items")
     groups = await asyncio.to_thread(list_groups, user_id)
     keyboard = [[
         InlineKeyboardButton(
@@ -795,8 +803,8 @@ async def v3_callback_router(
 
         if action == "v3groups" and len(data) == 2:
             content_type = data[1]
-            if content_type not in {"shows", "series", "anime"}:
-                content_type = "shows"
+            if content_type not in {"all", "movie", "shows", "series", "anime"}:
+                content_type = "all"
             await _show_library_group_picker(query.message, user_id, content_type)
             return
 
