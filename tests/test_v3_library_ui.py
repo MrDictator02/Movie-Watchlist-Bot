@@ -126,5 +126,52 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         show_status.assert_not_awaited()
 
 
+    async def test_episode_toggle_cannot_change_another_users_show(self):
+        query = type("CallbackQuery", (), {
+            "data": "v3toggle:42:1:3:0",
+            "from_user": type("User", (), {"id": 8})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+            "message": type("Message", (), {"edit_text": AsyncMock()})(),
+        })()
+        context = type("Context", (), {})()
+        update = type("Update", (), {"callback_query": query})()
+
+        with patch.object(
+            v3_handlers, "toggle_episode_watched",
+            return_value=None,
+        ) as toggle_episode:
+            await v3_handlers.v3_callback_router(update, context)
+
+        toggle_episode.assert_called_once_with(8, 42, 1, 3)
+        query.edit_message_text.assert_awaited_once_with(
+            "This series/anime is no longer in your library."
+        )
+
+    async def test_legacy_status_callback_cannot_change_another_users_show(self):
+        query = type("CallbackQuery", (), {
+            "data": "v3st:42:watching",
+            "from_user": type("User", (), {"id": 8})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        context = type("Context", (), {})()
+        update = type("Update", (), {"callback_query": query})()
+
+        with patch.object(
+            v3_handlers.asyncio,
+            "to_thread",
+            new=AsyncMock(return_value=False),
+        ) as run_in_thread:
+            await v3_handlers.v3_callback_router(update, context)
+
+        run_in_thread.assert_awaited_once_with(
+            v3_handlers.set_show_status, 8, 42, "watching"
+        )
+        query.edit_message_text.assert_awaited_once_with(
+            "That series/anime is no longer in your library."
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
