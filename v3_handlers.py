@@ -14,7 +14,7 @@ from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, find_group, get_library_page, get_watched_history_page,
     get_connection, list_groups, list_watched_episodes, set_episode_watched,
-    set_show_status, toggle_episode_watched,
+    set_show_status, toggle_episode_watched, toggle_watched,
 )
 from tmdb import format_series, get_series_details, get_series_season, search_series
 
@@ -115,8 +115,8 @@ async def _show_library(
     offset: int = 0,
 ) -> None:
     """Render the separate Series & Anime library."""
-    if content_type not in {"shows", "series", "anime"}:
-        await message.edit_text("Invalid shows filter. Use /shows.")
+    if content_type not in {"all", "movie", "shows", "series", "anime"}:
+        await message.edit_text("Invalid list filter. Open My Lists and try again.")
         return
 
     rows, total = await asyncio.to_thread(
@@ -127,8 +127,8 @@ async def _show_library(
         LIBRARY_PAGE_SIZE,
         offset,
     )
-    labels = {"shows": "All Shows", "series": "Series", "anime": "Anime"}
-    title = f"📺 Shows — {labels[content_type]}"
+    labels = {"all": "All Items", "movie": "Movies", "shows": "Series & Anime", "series": "Series", "anime": "Anime"}
+    title = f"📚 My Lists — {labels[content_type]}"
 
     if group_id:
         groups = await asyncio.to_thread(list_groups, user_id)
@@ -154,7 +154,11 @@ async def _show_library(
     lines = [title, f"{total} title(s)", ""]
     keyboard: list[list[InlineKeyboardButton]] = [
         [
-            InlineKeyboardButton("All Shows", callback_data=f"lib:shows:{group_id}:0"),
+            InlineKeyboardButton("All", callback_data=f"lib:all:{group_id}:0"),
+            InlineKeyboardButton("Movies", callback_data=f"lib:movie:{group_id}:0"),
+            InlineKeyboardButton("Shows", callback_data=f"lib:shows:{group_id}:0"),
+        ],
+        [
             InlineKeyboardButton("Series", callback_data=f"lib:series:{group_id}:0"),
             InlineKeyboardButton("Anime", callback_data=f"lib:anime:{group_id}:0"),
         ]
@@ -162,8 +166,8 @@ async def _show_library(
 
     if not rows:
         lines.append("Nothing here yet. Add a TV series with /series or anime with /anime.")
-    for item_type, item_id, name, year, status, watched, total_eps, item_group in rows:
-        icon = "📺" if item_type == "series" else "🎌"
+    for item_type, item_id, name, year, status, watched, total_eps, item_group, item_group_id in rows:
+        icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🎌")
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
         if total_eps is not None:
@@ -175,18 +179,16 @@ async def _show_library(
             f"{icon} {name[:100]}{year_text} [ID: {item_id}]\n"
             f"   {status_text} · {progress}{group_text}"
         )
-        keyboard.append(
-            [
-                InlineKeyboardButton(
-                    "📖 Episodes",
-                    callback_data=f"v3ep:{item_id}:{content_type}:{group_id}:{page_offset}",
-                ),
-                InlineKeyboardButton(
-                    "⚙️ Status",
-                    callback_data=f"v3sm:{item_id}:{content_type}:{group_id}:{page_offset}",
-                ),
-            ]
-        )
+        if item_type == "movie":
+            keyboard.append([InlineKeyboardButton(
+                "↩️ Unwatch" if watched else "✅ Watched",
+                callback_data=f"v3mw:{item_id}:{item_group_id}:{page_offset}",
+            )])
+        else:
+            keyboard.append([
+                InlineKeyboardButton("📖 Episodes", callback_data=f"v3ep:{item_id}:{item_type}:{group_id}:{page_offset}"),
+                InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}"),
+            ])
 
     nav: list[InlineKeyboardButton] = []
     if page > 0:
@@ -206,9 +208,10 @@ async def _show_library(
     if nav:
         keyboard.append(nav)
 
-    keyboard.append(
-        [InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{content_type}")]
-    )
+    keyboard.append([
+        InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{'shows' if content_type in {'all', 'movie'} else content_type}"),
+        InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
+    ])
     await message.edit_text(
         "\n".join(lines),
         reply_markup=InlineKeyboardMarkup(keyboard),
@@ -797,18 +800,19 @@ async def v3_callback_router(
             await _show_library_group_picker(query.message, user_id, content_type)
             return
 
+        if action == "v3mw" and len(data) == 4:
+            movie_id, group_id, offset = int(data[1]), int(data[2]), int(data[3])
+            changed = await asyncio.to_thread(toggle_watched, user_id, movie_id, group_id)
+            if changed is None:
+                await query.edit_message_text("That movie is no longer in your list.")
+                return
+            await _show_library(query.message, user_id, "all", 0, offset)
+            return
+
         if action == "lib" and len(data) == 4:
             content_type, group_id, offset = data[1], int(data[2]), int(data[3])
-            if content_type == "all":
-                # Old mixed-library buttons now open the shows-only library.
-                content_type = "shows"
-            elif content_type == "movie":
-                await query.edit_message_text(
-                    "Movies have their own watchlist now. Use /watchlist to open it."
-                )
-                return
-            if content_type not in {"shows", "series", "anime"}:
-                await query.edit_message_text("Invalid shows filter. Use /shows.")
+            if content_type not in {"all", "movie", "shows", "series", "anime"}:
+                await query.edit_message_text("Invalid list filter. Open My Lists and try again.")
                 return
             await _show_library(query.message, user_id, content_type, group_id, offset)
             return
