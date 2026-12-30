@@ -419,3 +419,9 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Regression coverage:** added a test that checks the movie-details keyboard includes the `hm:home` callback.
 - **Commits:** implementation `b09ace98c5979b1cc84a5728335188e9f8dc0f48`; test `bae33428077518d395848f8ee77376e92f803f9a`.
 - **Verification:** previous Watched History navigation CI run `52829583026` passed. CI for this additional movie-details change is pending.
+
+
+### Verification: movie-details navigation (2026-12-31)
+
+- GitHub Actions Python CI run `52829875973` completed successfully. Python compilation and offline unit tests passed, including the movie-details Home-button test.
+- The browsing/navigation review in this batch covered movie details, Discover empty states, V3 search-session expiry limits, watched-history exit navigation, and active callback routing.
