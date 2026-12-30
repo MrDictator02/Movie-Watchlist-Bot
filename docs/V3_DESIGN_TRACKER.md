@@ -56,7 +56,7 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - Search opens simple command instructions for movies, TV series and anime.
 - My Lists now opens one combined library with All Items, Movies, Series & Anime, Series and Anime filters, plus separate Favourites and Watched History views.
 - Discover opens Popular, Top Rated, Upcoming and Now Playing movie collections with five results per page, inline movie details and pagination. Upcoming and Now Playing use India (IN) as the initial region default.
-- **Settings implemented on V3 branch:** users can turn anime episode reminders on or off. Existing users default to ON to preserve current behaviour; turning reminders off cancels pending/leased reminders and prevents new ones being scheduled. Anime reminder lead time remains 30 minutes and display timezone is IST. TV-series reminder scheduling is not yet implemented.
+- **Legacy reminder controls/code remain on the V3 branch, but reminders are postponed:** anime and TV-series reminders are outside the active V3 scope. Do not enable scheduled workflows or treat the old anime reminder setting/worker as an approved feature. The user's postponement does not itself authorize deleting or changing existing code, settings, database structures, or production behaviour.
 - Unified-library episode and status actions now preserve the All Items filter, and movie watched toggles preserve the selected group filter. Series/anime search results, details and group selection now include Back/Home navigation.
 - CI is required before treating the menu changes as verified.
 
@@ -351,3 +351,9 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Keep anime reminder scheduling out of the active V3 scope for now. Provider research above is retained as historical context only; it is not an instruction to continue that work.
 - This decision does not automatically remove or change existing reminder-related code, settings, database structures, or production behaviour. Any later code cleanup or behaviour change must be separately scoped and must preserve production V2.
 - Continue other safe V3 work independently, on `feature/v3-series-anime`; do not merge, deploy, or change production without explicit approval.
+
+### Documentation consistency follow-up (2026-12-31)
+
+- Updated `README.md` to remove the misleading claim that anime reminders are an active V3 feature and replaced the old worker setup instructions with a clear postponed-status notice covering both anime and TV-series reminders.
+- Updated the Home menu/Settings tracker note to distinguish legacy reminder code and controls from active, approved V3 scope.
+- No reminder code, workflows, settings, database structures, production secrets, or production behaviour were changed. No tests were run because this was a documentation-only change.
