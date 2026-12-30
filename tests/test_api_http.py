@@ -74,14 +74,28 @@ class ApiHttpReliabilityTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(sleep.await_args.args[0], 2.0)
 
-    async def test_does_not_retry_permanent_http_error(self):
+    async def test_does_not_retry_or_expose_url_for_permanent_http_error(self):
         session = FakeSession([FakeResponse(status=401)])
-        with self.assertRaises(aiohttp.ClientResponseError):
+        with self.assertRaisesRegex(RuntimeError, "test provider returned HTTP 401") as caught:
             await request_json(
-                session, "GET", "https://provider.invalid/test",
+                session, "GET", "https://provider.invalid/test?api_key=secret-value",
                 provider="test provider", timeout=1,
             )
+        self.assertNotIn("secret-value", str(caught.exception))
+        self.assertNotIn("provider.invalid", str(caught.exception))
         self.assertEqual(len(session.calls), 1)
+
+    async def test_exhausted_retryable_http_error_is_sanitized(self):
+        session = FakeSession([FakeResponse(status=503) for _ in range(3)])
+        with self.assertRaisesRegex(RuntimeError, "test provider returned HTTP 503") as caught:
+            with patch("api_http.asyncio.sleep", new=unittest.mock.AsyncMock()):
+                await request_json(
+                    session, "GET", "https://provider.invalid/test?api_key=secret-value",
+                    provider="test provider", timeout=1,
+                )
+        self.assertNotIn("secret-value", str(caught.exception))
+        self.assertNotIn("provider.invalid", str(caught.exception))
+        self.assertEqual(len(session.calls), 3)
 
     async def test_retries_malformed_json_then_succeeds(self):
         session = FakeSession([
