@@ -1178,3 +1178,134 @@ def mark_episode_reminder_failed(
             (max_attempts, max_attempts, safe_error, reminder_id, worker_id),
         ).fetchone()
     return row is not None
+
+def get_library_page(
+    user_id: int,
+    group_id: int | None = None,
+    content_type: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> tuple[list[tuple[str, int, str, int | None, str, int, int | None, str]], int]:
+    """Return a combined, newest-first page of movies, series and anime.
+
+    content_type accepts None/'all', 'movie', 'series', or 'anime'.
+    Each row is (type, item_id, title, year, status, watched_count,
+    total_episodes, group_name). For movies, watched_count is 0 or 1.
+    """
+    if content_type == "all":
+        content_type = None
+    if content_type not in {None, "movie", "series", "anime"}:
+        raise ValueError("Unsupported library content type.")
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, int(offset))
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            WITH library_items AS (
+                SELECT
+                    'movie'::TEXT AS content_type,
+                    w.movie_id::BIGINT AS item_id,
+                    w.title,
+                    w.release_year,
+                    CASE WHEN w.watched THEN 'watched' ELSE 'unwatched' END::TEXT AS status,
+                    CASE WHEN w.watched THEN 1 ELSE 0 END::INTEGER AS watched_count,
+                    NULL::INTEGER AS total_episodes,
+                    g.name AS group_name,
+                    w.added_at AS sort_at
+                FROM watchlist AS w
+                JOIN watchlist_groups AS g
+                  ON g.user_id = w.user_id AND g.id = w.group_id
+                WHERE w.user_id = %s
+                  AND (%s::BIGINT IS NULL OR w.group_id = %s)
+
+                UNION ALL
+
+                SELECT
+                    s.content_type,
+                    s.id AS item_id,
+                    s.title,
+                    s.release_year,
+                    s.status,
+                    (
+                        SELECT COUNT(*)::INTEGER
+                        FROM episode_progress AS ep
+                        WHERE ep.user_id = s.user_id
+                          AND ep.tracked_show_id = s.id
+                          AND ep.watched = TRUE
+                    ) AS watched_count,
+                    s.total_episodes,
+                    g.name AS group_name,
+                    s.created_at AS sort_at
+                FROM tracked_shows AS s
+                JOIN watchlist_groups AS g
+                  ON g.user_id = s.user_id AND g.id = s.group_id
+                WHERE s.user_id = %s
+                  AND (%s::BIGINT IS NULL OR s.group_id = %s)
+            )
+            SELECT content_type, item_id, title, release_year, status,
+                   watched_count, total_episodes, group_name
+            FROM library_items
+            WHERE (%s::TEXT IS NULL OR content_type = %s)
+            ORDER BY sort_at DESC, content_type, item_id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (
+                user_id, group_id, group_id,
+                user_id, group_id, group_id,
+                content_type, content_type,
+                limit, offset,
+            ),
+        ).fetchall()
+        count_row = conn.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM watchlist AS w
+                 WHERE w.user_id = %s
+                   AND (%s::BIGINT IS NULL OR w.group_id = %s))
+                +
+                (SELECT COUNT(*) FROM tracked_shows AS s
+                 WHERE s.user_id = %s
+                   AND (%s::BIGINT IS NULL OR s.group_id = %s))
+            """,
+            (user_id, group_id, group_id, user_id, group_id, group_id),
+        ).fetchone()
+
+    if content_type is not None:
+        # The combined count above is intentionally replaced with a count for
+        # the requested type, while keeping all filters parameterized.
+        with get_connection() as conn:
+            if content_type == "movie":
+                count_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM watchlist
+                    WHERE user_id = %s
+                      AND (%s::BIGINT IS NULL OR group_id = %s)
+                    """,
+                    (user_id, group_id, group_id),
+                ).fetchone()
+            else:
+                count_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM tracked_shows
+                    WHERE user_id = %s
+                      AND (%s::BIGINT IS NULL OR group_id = %s)
+                      AND content_type = %s
+                    """,
+                    (user_id, group_id, group_id, content_type),
+                ).fetchone()
+
+    parsed = [
+        (
+            str(row[0]),
+            int(row[1]),
+            str(row[2]),
+            int(row[3]) if row[3] is not None else None,
+            str(row[4]),
+            int(row[5]),
+            int(row[6]) if row[6] is not None else None,
+            str(row[7]),
+        )
+        for row in rows
+    ]
+    return parsed, int(count_row[0])
