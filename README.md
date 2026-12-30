@@ -8,6 +8,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 - `/series title` searches TMDb TV series and lets the user save a selected series to a group.
 - `/anime title` searches AniList anime and lets the user save a selected title to a group.
 - `/library` provides All, Movies, Series and Anime filters; `/library group name` scopes the library to one group.
+- `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
 - Movies, series and anime share the existing user-owned groups.
 - Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
 - AniList airing schedules are refreshed by the GitHub Actions reminder worker. Upcoming anime episodes with reliable airing timestamps are stored in PostgreSQL, with reminders scheduled 30 minutes before airing.
@@ -35,6 +36,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 | `/anime title` | Search and save an anime |
 | `/library` | Browse all items or filter Movies, Series and Anime |
 | `/library group name` | Browse one group across content types |
+| `/history` | Browse watched movies and show-episode history |
 | `/episode show_id season episode` | Toggle one episode's watched state |
 | `/episode show_id season episode watched` | Mark an episode watched (use `unwatched` to undo) |
 | `/add movie name` | Search and add using the interactive flow |
