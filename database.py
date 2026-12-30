@@ -534,3 +534,385 @@ def remove_movie(user_id: int, movie_id: int, group_id: int) -> bool:
             (user_id, movie_id, group_id),
         ).fetchone()
     return row is not None
+
+# ---------------------------------------------------------------------------
+# V3: tracked series/anime and episode progress
+# ---------------------------------------------------------------------------
+
+SHOW_STATUSES = frozenset(
+    {"plan_to_watch", "watching", "completed", "on_hold", "dropped"}
+)
+SHOW_PROVIDER_TYPES = {
+    "tmdb": "series",
+    "anilist": "anime",
+}
+
+
+def add_tracked_show(
+    user_id: int,
+    group_id: int,
+    provider: str,
+    content_type: str,
+    external_id: int,
+    title: str,
+    release_year: int | None = None,
+    poster_path: str | None = None,
+    total_episodes: int | None = None,
+) -> tuple[str, str | None]:
+    """Add a series/anime to a user-owned group.
+
+    Returns ("added", None), ("exists", existing_group_name),
+    ("invalid_group", None), or ("invalid_type", None).
+    A provider item is unique per user, even across different groups.
+    """
+    provider = str(provider).strip().lower()
+    content_type = str(content_type).strip().lower()
+    clean_title = str(title).strip()
+    if (
+        SHOW_PROVIDER_TYPES.get(provider) != content_type
+        or int(external_id) <= 0
+        or not clean_title
+        or (total_episodes is not None and int(total_episodes) < 0)
+    ):
+        return "invalid_type", None
+
+    with get_connection() as conn:
+        group = conn.execute(
+            """
+            SELECT name FROM watchlist_groups
+            WHERE user_id = %s AND id = %s
+            """,
+            (user_id, group_id),
+        ).fetchone()
+        if not group:
+            return "invalid_group", None
+
+        inserted = conn.execute(
+            """
+            INSERT INTO tracked_shows
+                (user_id, group_id, provider, content_type, external_id,
+                 title, release_year, poster_path, total_episodes)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (user_id, provider, content_type, external_id)
+            DO NOTHING
+            RETURNING id
+            """,
+            (
+                user_id,
+                group_id,
+                provider,
+                content_type,
+                int(external_id),
+                clean_title,
+                release_year,
+                poster_path,
+                total_episodes,
+            ),
+        ).fetchone()
+        if inserted:
+            return "added", None
+
+        existing = conn.execute(
+            """
+            SELECT g.name
+            FROM tracked_shows AS s
+            JOIN watchlist_groups AS g
+              ON g.user_id = s.user_id AND g.id = s.group_id
+            WHERE s.user_id = %s
+              AND s.provider = %s
+              AND s.content_type = %s
+              AND s.external_id = %s
+            """,
+            (user_id, provider, content_type, int(external_id)),
+        ).fetchone()
+        return "exists", str(existing[0]) if existing else None
+
+
+def get_tracked_show(
+    user_id: int,
+    tracked_show_id: int,
+) -> tuple[int, int, str, str, int, str, int | None, str | None, str, int | None] | None:
+    """Return one show only when it belongs to the requesting user."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, group_id, provider, content_type, external_id, title,
+                   release_year, poster_path, status, total_episodes
+            FROM tracked_shows
+            WHERE user_id = %s AND id = %s
+            """,
+            (user_id, tracked_show_id),
+        ).fetchone()
+    if not row:
+        return None
+    return (
+        int(row[0]),
+        int(row[1]),
+        str(row[2]),
+        str(row[3]),
+        int(row[4]),
+        str(row[5]),
+        int(row[6]) if row[6] is not None else None,
+        str(row[7]) if row[7] is not None else None,
+        str(row[8]),
+        int(row[9]) if row[9] is not None else None,
+    )
+
+
+def list_tracked_shows_page(
+    user_id: int,
+    group_id: int | None = None,
+    content_type: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> tuple[list[tuple[int, str, str, int | None, str, int | None, int]], int]:
+    """Return a page of a user's shows and (watched episodes, total episodes).
+
+    Pass group_id=None for all groups and content_type=None for all show types.
+    """
+    if content_type not in {None, "series", "anime"}:
+        raise ValueError("content_type must be None, 'series', or 'anime'.")
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, int(offset))
+    filters = """
+        user_id = %s
+        AND (%s::BIGINT IS NULL OR group_id = %s)
+        AND (%s::TEXT IS NULL OR content_type = %s)
+    """
+    params = (user_id, group_id, group_id, content_type, content_type)
+
+    with get_connection() as conn:
+        count_row = conn.execute(
+            f"SELECT COUNT(*) FROM tracked_shows WHERE {filters}",
+            params,
+        ).fetchone()
+        rows = conn.execute(
+            f"""
+            SELECT s.id, s.content_type, s.title, s.release_year, s.status,
+                   s.total_episodes,
+                   (
+                       SELECT COUNT(*)::int
+                       FROM episode_progress AS ep
+                       WHERE ep.user_id = s.user_id
+                         AND ep.tracked_show_id = s.id
+                         AND ep.watched = TRUE
+                   ) AS watched_episodes
+            FROM tracked_shows AS s
+            WHERE {filters.replace("user_id =", "s.user_id =").replace("group_id =", "s.group_id =").replace("content_type =", "s.content_type =")}
+            ORDER BY s.updated_at DESC, s.id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (*params, limit, offset),
+        ).fetchall()
+
+    parsed = [
+        (
+            int(row[0]),
+            str(row[1]),
+            str(row[2]),
+            int(row[3]) if row[3] is not None else None,
+            str(row[4]),
+            int(row[5]) if row[5] is not None else None,
+            int(row[6]),
+        )
+        for row in rows
+    ]
+    return parsed, int(count_row[0])
+
+
+def set_show_status(
+    user_id: int,
+    tracked_show_id: int,
+    status: str,
+) -> bool:
+    """Set a user's tracking status; never update another user's show."""
+    status = str(status).strip().lower()
+    if status not in SHOW_STATUSES:
+        raise ValueError("Unsupported show status.")
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE tracked_shows
+            SET status = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND id = %s
+            RETURNING id
+            """,
+            (status, user_id, tracked_show_id),
+        ).fetchone()
+    return row is not None
+
+
+def move_tracked_show(
+    user_id: int,
+    tracked_show_id: int,
+    target_group_id: int,
+) -> bool:
+    """Move a show only into a group owned by the same user."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE tracked_shows AS s
+            SET group_id = g.id, updated_at = CURRENT_TIMESTAMP
+            FROM watchlist_groups AS g
+            WHERE s.user_id = %s
+              AND s.id = %s
+              AND g.user_id = s.user_id
+              AND g.id = %s
+            RETURNING s.id
+            """,
+            (user_id, tracked_show_id, target_group_id),
+        ).fetchone()
+    return row is not None
+
+
+def remove_tracked_show(user_id: int, tracked_show_id: int) -> bool:
+    """Remove a user's show; episode progress and reminders cascade with it."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            DELETE FROM tracked_shows
+            WHERE user_id = %s AND id = %s
+            RETURNING id
+            """,
+            (user_id, tracked_show_id),
+        ).fetchone()
+    return row is not None
+
+
+def set_episode_watched(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+    episode_number: int,
+    watched: bool = True,
+) -> bool | None:
+    """Set one episode's state; return None when the show is not user-owned.
+
+    AniList episodes use season_number=0. TMDb episodes use their real season.
+    """
+    season_number = int(season_number)
+    episode_number = int(episode_number)
+    if season_number < 0 or episode_number < 1:
+        raise ValueError("Season must be >= 0 and episode number must be >= 1.")
+    watched = bool(watched)
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO episode_progress
+                (user_id, tracked_show_id, season_number, episode_number,
+                 watched, watched_at)
+            SELECT s.user_id, s.id, %s, %s, %s,
+                   CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE NULL END
+            FROM tracked_shows AS s
+            WHERE s.user_id = %s AND s.id = %s
+            ON CONFLICT (user_id, tracked_show_id, season_number, episode_number)
+            DO UPDATE SET
+                watched = EXCLUDED.watched,
+                watched_at = EXCLUDED.watched_at
+            RETURNING watched
+            """,
+            (
+                season_number,
+                episode_number,
+                watched,
+                watched,
+                user_id,
+                tracked_show_id,
+            ),
+        ).fetchone()
+    return bool(row[0]) if row else None
+
+
+def toggle_episode_watched(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+    episode_number: int,
+) -> bool | None:
+    """Toggle one episode atomically; return None when the show is not owned."""
+    season_number = int(season_number)
+    episode_number = int(episode_number)
+    if season_number < 0 or episode_number < 1:
+        raise ValueError("Season must be >= 0 and episode number must be >= 1.")
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO episode_progress
+                (user_id, tracked_show_id, season_number, episode_number,
+                 watched, watched_at)
+            SELECT s.user_id, s.id, %s, %s, TRUE, CURRENT_TIMESTAMP
+            FROM tracked_shows AS s
+            WHERE s.user_id = %s AND s.id = %s
+            ON CONFLICT (user_id, tracked_show_id, season_number, episode_number)
+            DO UPDATE SET
+                watched = NOT episode_progress.watched,
+                watched_at = CASE
+                    WHEN NOT episode_progress.watched THEN CURRENT_TIMESTAMP
+                    ELSE NULL
+                END
+            RETURNING watched
+            """,
+            (season_number, episode_number, user_id, tracked_show_id),
+        ).fetchone()
+    return bool(row[0]) if row else None
+
+
+def get_episode_progress(
+    user_id: int,
+    tracked_show_id: int,
+) -> tuple[int, int | None] | None:
+    """Return (watched_episode_count, known_total) for a user's show."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                (
+                    SELECT COUNT(*)::int
+                    FROM episode_progress AS ep
+                    WHERE ep.user_id = s.user_id
+                      AND ep.tracked_show_id = s.id
+                      AND ep.watched = TRUE
+                ),
+                s.total_episodes
+            FROM tracked_shows AS s
+            WHERE s.user_id = %s AND s.id = %s
+            """,
+            (user_id, tracked_show_id),
+        ).fetchone()
+    if not row:
+        return None
+    return int(row[0]), int(row[1]) if row[1] is not None else None
+
+
+def list_watched_episodes(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+) -> list[int] | None:
+    """Return watched episode numbers for one season; None means not owned."""
+    season_number = int(season_number)
+    if season_number < 0:
+        raise ValueError("Season number must be >= 0.")
+    with get_connection() as conn:
+        owner = conn.execute(
+            """
+            SELECT id FROM tracked_shows
+            WHERE user_id = %s AND id = %s
+            """,
+            (user_id, tracked_show_id),
+        ).fetchone()
+        if not owner:
+            return None
+        rows = conn.execute(
+            """
+            SELECT episode_number
+            FROM episode_progress
+            WHERE user_id = %s
+              AND tracked_show_id = %s
+              AND season_number = %s
+              AND watched = TRUE
+            ORDER BY episode_number
+            """,
+            (user_id, tracked_show_id, season_number),
+        ).fetchall()
+    return [int(row[0]) for row in rows]
