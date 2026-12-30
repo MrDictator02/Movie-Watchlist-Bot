@@ -619,3 +619,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Chat 5 — Quality review:** review notes remain in this tracker; this package did not make application-code changes.
 - **Latest verified feature head:** `005d833c74d57ae1cf70981196b03cb2a1c0f720`; GitHub Actions run `52842250406` completed successfully, including Python compilation and the unit/PostgreSQL integration test step.
 - **Still not release-ready:** no live TMDb/AniList or Telegram smoke test, no live Render dashboard verification, no disposable backup/restore rehearsal, and no full secret scan are claimed. AniList provider authorization remains a separate blocker. No merge to `main`, deployment, production database/secret operation, or reminder work was performed. Anime and TV-series reminders remain postponed.
+
+
+### Follow-up verification and source audit (2026-12-31)
+
+- A deeper review found a TMDb series-search fallback count referencing the filtered list before it was assigned. The new regression test caught this in CI; fixed the normalization order and verified the final code commit.
+- **Verified code head:** `884a760680e35769e00fa5c16ba00c44ff9da6ce`; GitHub Actions run [52843309669](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52843309669) passed Python compilation and the full unit/PostgreSQL integration step. The test log reports **98 tests, OK**.
+- **Source snapshot secret-pattern review:** inspected all 33 tracked text/source/config/test/documentation files on this branch using high-confidence patterns for GitHub tokens, AWS access keys, Telegram bot tokens, Slack tokens, Stripe live keys, private-key headers, Google API keys and Discord tokens. No matches found. This is a current-snapshot pattern check only; it does not scan full Git history and does not replace GitHub secret scanning/Gitleaks. GitHub's secret-scanning alert API is not available through the connected repository interface, so platform alert status remains unverified.
+- CI emits non-blocking Node.js 20 deprecation warnings for the pinned GitHub Actions majors; no workflow upgrade was made without separately verifying supported action versions.
+- No live service calls, private Telegram message, Render dashboard access, production database operation, deployment, or merge to `main` were performed. Anime and TV-series reminders remain postponed.
