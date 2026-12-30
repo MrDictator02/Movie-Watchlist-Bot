@@ -1989,60 +1989,57 @@ def get_library_page(
                 limit, offset,
             ),
         ).fetchall()
-        count_row = conn.execute(
-            """
-            SELECT
-                (SELECT COUNT(*) FROM watchlist AS w
-                 WHERE w.user_id = %s
-                   AND (%s::BIGINT IS NULL OR w.group_id = %s)
-                   AND (%s::TEXT = 'all' OR (CASE WHEN w.watched THEN 'watched' ELSE 'unwatched' END) = %s))
-                +
-                (SELECT COUNT(*) FROM tracked_shows AS s
-                 WHERE s.user_id = %s
-                   AND (%s::BIGINT IS NULL OR s.group_id = %s)
-                   AND (%s::TEXT = 'all' OR s.status = %s))
-            """,
-            (
-                user_id, group_id, group_id, status_filter, status_filter,
-                user_id, group_id, group_id, status_filter, status_filter,
-            ),
-        ).fetchone()
 
-    if content_type is not None:
-        # The combined count above is intentionally replaced with a count for
-        # the requested type, while keeping all filters parameterized.
-        with get_connection() as conn:
-            if content_type == "movie":
-                count_row = conn.execute(
-                    """
-                    SELECT COUNT(*) FROM watchlist
-                    WHERE user_id = %s
-                      AND (%s::BIGINT IS NULL OR group_id = %s)
-                      AND (%s::TEXT = 'all' OR (CASE WHEN watched THEN 'watched' ELSE 'unwatched' END) = %s)
-                    """,
-                    (user_id, group_id, group_id, status_filter, status_filter),
-                ).fetchone()
-            elif content_type == "shows":
-                count_row = conn.execute(
-                    """
-                    SELECT COUNT(*) FROM tracked_shows
-                    WHERE user_id = %s
-                      AND (%s::BIGINT IS NULL OR group_id = %s)
-                      AND (%s::TEXT = 'all' OR status = %s)
-                    """,
-                    (user_id, group_id, group_id, status_filter, status_filter),
-                ).fetchone()
-            else:
-                count_row = conn.execute(
-                    """
-                    SELECT COUNT(*) FROM tracked_shows
-                    WHERE user_id = %s
-                      AND (%s::BIGINT IS NULL OR group_id = %s)
-                      AND content_type = %s
-                      AND (%s::TEXT = 'all' OR status = %s)
-                    """,
-                    (user_id, group_id, group_id, content_type, status_filter, status_filter),
-                ).fetchone()
+        if content_type is None:
+            count_row = conn.execute(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM watchlist AS w
+                     WHERE w.user_id = %s
+                       AND (%s::BIGINT IS NULL OR w.group_id = %s)
+                       AND (%s::TEXT = 'all' OR (CASE WHEN w.watched THEN 'watched' ELSE 'unwatched' END) = %s))
+                    +
+                    (SELECT COUNT(*) FROM tracked_shows AS s
+                     WHERE s.user_id = %s
+                       AND (%s::BIGINT IS NULL OR s.group_id = %s)
+                       AND (%s::TEXT = 'all' OR s.status = %s))
+                """,
+                (
+                    user_id, group_id, group_id, status_filter, status_filter,
+                    user_id, group_id, group_id, status_filter, status_filter,
+                ),
+            ).fetchone()
+        elif content_type == "movie":
+            count_row = conn.execute(
+                """
+                SELECT COUNT(*) FROM watchlist
+                WHERE user_id = %s
+                  AND (%s::BIGINT IS NULL OR group_id = %s)
+                  AND (%s::TEXT = 'all' OR (CASE WHEN watched THEN 'watched' ELSE 'unwatched' END) = %s)
+                """,
+                (user_id, group_id, group_id, status_filter, status_filter),
+            ).fetchone()
+        elif content_type == "shows":
+            count_row = conn.execute(
+                """
+                SELECT COUNT(*) FROM tracked_shows
+                WHERE user_id = %s
+                  AND (%s::BIGINT IS NULL OR group_id = %s)
+                  AND (%s::TEXT = 'all' OR status = %s)
+                """,
+                (user_id, group_id, group_id, status_filter, status_filter),
+            ).fetchone()
+        else:
+            count_row = conn.execute(
+                """
+                SELECT COUNT(*) FROM tracked_shows
+                WHERE user_id = %s
+                  AND (%s::BIGINT IS NULL OR group_id = %s)
+                  AND content_type = %s
+                  AND (%s::TEXT = 'all' OR status = %s)
+                """,
+                (user_id, group_id, group_id, content_type, status_filter, status_filter),
+            ).fetchone()
 
     parsed = [
         (
@@ -2059,7 +2056,6 @@ def get_library_page(
         for row in rows
     ]
     return parsed, int(count_row[0])
-
 
 def get_user_settings(user_id: int) -> dict[str, bool]:
     """Return persisted preferences; reminders stay enabled for existing users."""
