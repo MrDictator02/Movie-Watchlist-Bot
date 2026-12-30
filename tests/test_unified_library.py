@@ -73,5 +73,23 @@ class UnifiedLibraryTests(unittest.TestCase):
         get_connection.assert_not_called()
 
 
+    def test_series_filter_counts_with_same_database_connection(self):
+        connection = FakeConnection()
+        with patch.object(
+            database, "get_connection", return_value=connection
+        ) as get_connection:
+            rows, total = database.get_library_page(
+                7, group_id=4, content_type="series", limit=5, offset=0
+            )
+
+        get_connection.assert_called_once()
+        self.assertEqual(total, 2)
+        self.assertEqual(rows[1][0], "anime")
+        count_sql, count_params = connection.calls[-1]
+        self.assertIn("FROM tracked_shows", count_sql)
+        self.assertIn("content_type = %s", count_sql)
+        self.assertEqual(count_params, (7, 4, 4, "series", "all", "all"))
+
+
 if __name__ == "__main__":
     unittest.main()
