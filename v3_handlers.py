@@ -363,7 +363,7 @@ async def _show_episode_page(message: Any, user_id: int, tracked_show_id: int, s
     if nav:
         buttons.append(nav)
     buttons.append([InlineKeyboardButton("⬅️ Back to Library", callback_data="lib:all:0:0")])
-    await message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 
 async def v3_callback_router(
@@ -485,7 +485,7 @@ async def v3_callback_router(
                 details = await get_series_details(external_id, context.application.bot_data.get("tmdb_session"))
                 seasons = [x for x in (details.get("seasons") or []) if int(x.get("season_number", -1)) >= 0]
                 rows = [[InlineKeyboardButton(f"Season {int(x.get('season_number', 0))} · {int(x.get('episode_count') or 0)} eps", callback_data=f"v3page:{tracked_show_id}:{int(x.get('season_number', 0))}:0")] for x in seasons]
-                await query.edit_message_text(f"📺 {details.get('name') or 'Series'}\\nChoose a season:", reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+                await query.edit_message_text(f"📺 {details.get('name') or 'Series'}\nChoose a season:", reply_markup=InlineKeyboardMarkup(rows) if rows else None)
             else:
                 await _show_episode_page(query.message, user_id, tracked_show_id, 0, 0)
             return
