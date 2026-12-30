@@ -61,6 +61,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
             conn.execute("DELETE FROM tracked_shows WHERE user_id = %s", (self.user_id,))
             conn.execute("DELETE FROM movie_watch_history WHERE user_id = %s", (self.user_id,))
             conn.execute("DELETE FROM episode_watch_history WHERE user_id = %s", (self.user_id,))
+            conn.execute("DELETE FROM user_settings WHERE user_id = %s", (self.user_id,))
             conn.execute("DELETE FROM watchlist_groups WHERE user_id = %s", (self.user_id,))
 
     def test_shows_library_filter_excludes_movies(self):
