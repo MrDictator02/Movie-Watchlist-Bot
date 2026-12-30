@@ -11,8 +11,8 @@ A single Telegram bot for Movies, TV Series and Anime. Movies and shows share us
 - `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
 - Movies, series and anime share the existing user-owned groups.
 - Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
-- AniList airing schedules are refreshed by the GitHub Actions reminder worker. Upcoming anime episodes with reliable airing timestamps are stored in PostgreSQL, with reminders scheduled 30 minutes before airing.
-- The reminder worker uses database leases and retry handling, and formats all user-facing airing times in IST. GitHub Actions runs approximately every five minutes; delivery is not guaranteed to the exact minute.
+- **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
+- Older reminder-worker code and related settings/database structures may still exist on this development branch. Their presence is historical/unfinished code, not approval to run them or change production behaviour.
 - Existing movie watchlist flows and records are retained.
 
 ## Existing movie features
@@ -88,16 +88,9 @@ python telegram_delivery_test.py
 
 A successful run sends one message to that private chat and prints a confirmation. The script does not enable reminder scheduling or send messages to other users.
 
-## GitHub Actions reminder worker
+## Episode reminders — postponed
 
-The V3 branch includes `.github/workflows/reminders.yml`, which runs the reminder worker on a five-minute schedule and supports manual runs. Before enabling it on the default branch, add these repository Actions secrets:
-
-- `DATABASE_URL` — the Neon PostgreSQL connection string.
-- `TELEGRAM_BOT_TOKEN` — the BotFather token for this bot.
-
-The worker refreshes AniList schedules for saved anime in small batches, creates or updates reminders 30 minutes before exact airing timestamps, and sends due reminders. Airing timestamps are stored as UTC instants; messages show IST only. TMDb series are not given invented airing times, so this automatic schedule is currently anime-only.
-
-GitHub Actions scheduled runs can be delayed. A five-minute schedule is approximate, not an exact delivery guarantee. The workflow is present on the V3 feature branch; automatic scheduled runs should only be relied on after the workflow is on the repository's default branch. Do not add production secrets or enable production delivery before the integration test plan is approved.
+Anime and TV-series episode reminders are postponed by product decision and are not part of the active V3 release scope. Do not enable scheduled workflows, add production secrets for reminder delivery, or rely on reminder-worker behaviour. Older workflow/code may remain in the branch for historical context; it is not approved for use. Revisit this section only if the user explicitly reopens episode reminders.
 
 ## Render deployment
 
