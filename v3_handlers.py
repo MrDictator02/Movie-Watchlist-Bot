@@ -7,7 +7,7 @@ import secrets
 from typing import Any
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import BadRequest, TelegramError
+from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
@@ -85,7 +85,7 @@ async def _search_content(
             f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:",
             reply_markup=InlineKeyboardMarkup(rows),
         )
-    except (asyncio.TimeoutError, Exception) as exc:
+    except Exception:
         # Avoid leaking provider response bodies or request details to Telegram.
         await status.edit_text(
             f"❌ {content_type.title()} search failed. Please try again later."
