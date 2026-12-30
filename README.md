@@ -40,7 +40,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 | `/search movie name` | Search and choose a movie |
 | `/series title` | Search and save a TV series |
 | `/anime title` | Search and save an anime |
-| `/library` | Backward-compatible alias for `/shows` (Series & Anime library) |
+| `/shows [group name]` | Browse Series & Anime groups or open one directly |\n| `/library [group name]` | Backward-compatible alias for `/shows` |
 | `/library group name` | Open a Series & Anime group (same as `/shows group name`) |
 | `/history` | Browse watched movies and show-episode history |
 | `/episode show_id season episode` | Toggle one episode's watched state |

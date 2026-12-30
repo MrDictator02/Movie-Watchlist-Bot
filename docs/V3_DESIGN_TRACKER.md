@@ -688,3 +688,45 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Notification preferences:** deferred. The only existing notification preference is the postponed episode-reminder toggle; no separate approved notification types or desired behaviour have been specified. Do not invent a new notification system or activate reminders. Reopen only after the user defines which non-reminder notifications are wanted.
 - **Release blockers:** AniList written authorization remains outstanding for the current anime provider. Live end-to-end Telegram tests and production-like database migration rehearsal remain release gates. Render test-service isolation must be re-verified from private configuration before any future test deployment; do not expose credentials in chat.
 - **Production boundary:** no merge, PR creation, deployment, production settings/secret/database change, or Telegram message is authorized by this review.
+
+
+## V3 full-scope review and handover — 2026-12-31
+
+### Verified code state
+
+- **Branch:** `feature/v3-series-anime`
+- **Reviewed code commit:** `f590b55f9a1388f595c8664da3944250aec76222`
+- **CI:** [GitHub Actions run 52856836424](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52856836424) completed successfully. It compiled all Python modules and ran **111 unit and PostgreSQL integration tests**; log result: `Ran 111 tests`, `OK`.
+- No merge, pull request, deployment, production setting/secret/database change, or Telegram message was performed.
+
+### Additional bugs and gaps found and fixed
+
+1. **Postponed reminders were still exposed in Settings.** Removed the old Anime reminder ON/OFF control. A stale callback from an old Telegram message now displays that reminders are postponed and cannot change the stored preference. Legacy reminder tables/worker code remain untouched and are not started by the bot's main application.
+2. **Group-specific My Lists filters could cross group scopes.** A movie group page previously offered Series/Anime filters with the movie group's ID (and vice versa). Group pages now validate the group against its actual scope and show only compatible filters. Added regression tests for movie groups, show groups, and stale group IDs.
+3. **Series group not-found help pointed to the movie-only `/groups` command.** It now directs users to My Lists → Series & Anime.
+4. **README command documentation overstated `/library`.** It is a backward-compatible alias for `/shows`, not the combined Movies + Series + Anime library. The README now describes that accurately and lists `/shows`.
+5. **Movie callback numeric parsing used unbounded direct integer conversion in several actions.** Replaced those conversions with ASCII-decimal and range-checked parsing for movie IDs, group IDs, page offsets, result indexes, year, genre and runtime values. Added regression tests.
+
+### Active feature status
+
+- Movie and Series & Anime group scopes: implemented and migration-tested.
+- Group create, rename, delete-to-section-General, and move operations: implemented and scope-checked.
+- My Lists group filter navigation: fixed and regression-tested.
+- Continue Watching: implemented for shows marked Watching.
+- Duplicate movie detection: implemented with an Open Existing Group shortcut.
+- Movie/series/anime search retry: implemented as user-triggered retries.
+- Compact movie search/detail UI and 4×2 Discover/My Lists navigation: implemented.
+- Notification preferences: **deferred**. The only existing notification toggle was the postponed episode-reminder control. A separate notification scope has not been defined; do not invent or activate notifications.
+
+### Remaining release blockers / exact next actions
+
+1. **AniList authorization — external blocker.** Obtain and review written authorization for this bot's anime tracker use, or choose a provider whose terms clearly allow the intended use. Do not represent the current AniList integration as release-cleared until this is resolved.
+2. **Live Telegram smoke test — user-controlled credential/action.** Configure the dedicated test bot token and private chat ID as GitHub Actions secrets, then manually run the existing Telegram delivery workflow. Never paste tokens into chat. The workflow sends one fixed test message only.
+3. **Render test-service isolation — private operational verification.** The user previously confirmed that the test bot token, webhook secret and PostgreSQL database are separate. Their values were not read or exposed in this review. Before any further test deployment, privately re-check those three values and confirm the test service's deployed commit; do not modify production.
+4. **Database backup/restore rehearsal — external operational blocker.** Rehearse the documented migration and restore procedure against a disposable PostgreSQL database. No production migration, backup, or restore is authorized.
+5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (330 commits ahead, 1 behind at this review), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
+6. **Notification preferences — product decision required.** If reopened, specify which non-reminder notifications should exist and their default state. Anime and TV-series reminders remain postponed.
+
+### Release-readiness decision
+
+**Not ready for production release.** The branch is substantially implemented and its latest CI is green, but provider authorization, live Telegram validation, private Render isolation confirmation, and a disposable backup/restore rehearsal remain open. Production must remain on `main`; no deployment or merge is implied by this tracker.
