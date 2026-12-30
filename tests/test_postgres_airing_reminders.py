@@ -233,6 +233,68 @@ class PostgresAiringReminderTests(unittest.TestCase):
             [(6, "cancelled"), (7, "cancelled")],
         )
 
+        # If a reminder has already been leased but not sent, marking its
+        # episode watched must revoke the lease so the worker cannot mark it sent.
+        eighth_airing = datetime.now(timezone.utc) + timedelta(days=6)
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            [(8, eighth_airing)],
+        )
+        self.assertEqual((added, cancelled), (1, 0))
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET scheduled_at = CURRENT_TIMESTAMP - INTERVAL '1 minute'
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 8
+                """,
+                (self.user_id, self.show_id),
+            )
+        leased = database.claim_due_episode_reminders("ci-processing-worker")
+        self.assertEqual(len(leased), 1)
+        leased_id = leased[0][0]
+        self.assertTrue(
+            database.set_episode_watched(self.user_id, self.show_id, 0, 8, True)
+        )
+        self.assertFalse(
+            database.mark_episode_reminder_sent(leased_id, "ci-processing-worker")
+        )
+
+        # A retry that outlives its airing time is cancelled, not left pending forever.
+        ninth_airing = datetime.now(timezone.utc) + timedelta(days=7)
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            [(9, ninth_airing)],
+        )
+        self.assertEqual((added, cancelled), (1, 0))
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET airing_at = CURRENT_TIMESTAMP - INTERVAL '1 minute'
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 9
+                """,
+                (self.user_id, self.show_id),
+            )
+        self.assertEqual(
+            database.claim_due_episode_reminders("ci-expiry-worker"),
+            [],
+        )
+        with database.get_connection() as conn:
+            expired_status = conn.execute(
+                """
+                SELECT status FROM episode_reminders
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 9
+                """,
+                (self.user_id, self.show_id),
+            ).fetchone()
+        self.assertEqual(expired_status[0], "cancelled")
+
 
 if __name__ == "__main__":
     unittest.main()
