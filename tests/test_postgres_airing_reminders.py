@@ -177,6 +177,54 @@ class PostgresAiringReminderTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(dropped_status[0], "cancelled")
 
+        # Marking an episode as watched (directly or by toggle) cancels its
+        # pending reminder as well.
+        self.assertTrue(
+            database.set_show_status(self.user_id, self.show_id, "watching")
+        )
+        later_airings = [
+            (6, datetime.now(timezone.utc) + timedelta(days=4)),
+            (7, datetime.now(timezone.utc) + timedelta(days=5)),
+        ]
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            later_airings,
+        )
+        self.assertEqual((added, cancelled), (2, 0))
+        self.assertTrue(
+            database.set_episode_watched(
+                self.user_id,
+                self.show_id,
+                0,
+                6,
+                True,
+            )
+        )
+        self.assertTrue(
+            database.toggle_episode_watched(
+                self.user_id,
+                self.show_id,
+                0,
+                7,
+            )
+        )
+        with database.get_connection() as conn:
+            watched_statuses = conn.execute(
+                """
+                SELECT episode_number, status
+                FROM episode_reminders
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND episode_number IN (6, 7)
+                ORDER BY episode_number
+                """,
+                (self.user_id, self.show_id),
+            ).fetchall()
+        self.assertEqual(
+            [(int(row[0]), str(row[1])) for row in watched_statuses],
+            [(6, "cancelled"), (7, "cancelled")],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
