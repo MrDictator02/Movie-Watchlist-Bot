@@ -92,7 +92,7 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - A database helper returns one row per watched movie or show, newest activity first.
 - **Implemented on V3 branch:** Telegram `/history` screen with Previous/Next paging, showing watched movies and watched episode counts for series/anime.
 - Added a Watched History button to the current home menu.
-- PostgreSQL tests cover remove/re-add and old-row migration; the new UI changes are awaiting CI verification.
+- PostgreSQL tests cover remove/re-add and old-row migration; screen-level tests now cover content labels, empty history, and Previous/Next pagination.
 
 ### Next actions
 
