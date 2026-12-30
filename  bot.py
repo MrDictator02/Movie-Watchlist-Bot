@@ -9,8 +9,7 @@ from telegram.ext import (
 )
 
 from tmdb import search_movie, format_movie
-from database import add_movie, get_watchlist
-
+from database import add_movie,get_watchlist, mark_watched
 
 # =========================
 # START COMMAND
