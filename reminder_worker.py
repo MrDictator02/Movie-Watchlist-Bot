@@ -38,9 +38,9 @@ def _message(title: str, content_type: str, season: int, episode: int, airing_at
         int((airing_at - datetime.now(timezone.utc)).total_seconds() + 59) // 60,
     )
     return (
-        f"⏰ Episode reminder\\n\\n"
-        f"{title}\\n"
-        f"{episode_label} is scheduled to air in approximately {minutes_remaining} minute(s).\\n"
+        f"⏰ Episode reminder\n\n"
+        f"{title}\n"
+        f"{episode_label} is scheduled to air in approximately {minutes_remaining} minute(s).\n"
         f"Scheduled airing: {local_time:%d %b %Y, %I:%M %p} IST"
     )
 
