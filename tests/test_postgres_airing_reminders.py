@@ -31,10 +31,11 @@ class PostgresAiringReminderTests(unittest.TestCase):
     def setUp(self):
         self.user_id = 9_000_000_000_000 + (time.time_ns() % 1_000_000_000)
         self.external_id = int(time.time_ns() % 2_000_000_000) + 1
-        self.group_id = database.ensure_general_group(self.user_id)
+        self.group_id = database.ensure_general_group(self.user_id, "movie")
+        self.show_group_id = database.ensure_general_group(self.user_id, "shows")
         result, _ = database.add_tracked_show(
             self.user_id,
-            self.group_id,
+            self.show_group_id,
             "anilist",
             "anime",
             self.external_id,
@@ -135,7 +136,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.assertEqual(set(by_type), {"movie", "anime"})
         self.assertEqual(by_type["movie"][1], movie_id)
         self.assertEqual(by_type["movie"][8], self.group_id)
-        self.assertEqual(by_type["anime"][8], self.group_id)
+        self.assertEqual(by_type["anime"][8], self.show_group_id)
 
         movie_rows, movie_total = database.get_library_page(
             self.user_id, None, "movie", 20, 0
@@ -186,7 +187,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.assertEqual(show[5], 2)
 
         result, _ = database.add_tracked_show(
-            self.user_id, self.group_id, "anilist", "anime",
+            self.user_id, self.show_group_id, "anilist", "anime",
             self.external_id, "CI Test Anime", 2026, None, 12,
         )
         self.assertEqual(result, "added")
