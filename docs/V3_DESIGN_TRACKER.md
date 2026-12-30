@@ -582,3 +582,40 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Safety:** no production database, credentials, secrets, deployment, merge, or reminder behaviour was touched. The test database URL is supplied only by the existing CI environment.
 - **Still deferred:** a real backup/restore rehearsal and production snapshot/restore procedure. These require a separately approved disposable snapshot workflow; no production connection should be used for tests.
 - **Integration:** review and cherry-pick the Chat 1 branch commit(s) into the feature branch only after its CI run passes. Do not merge to `main` or deploy.
+
+
+## Chat 5 — Full regression quality follow-up (2026-12-31)
+
+### Reviewed feature-branch revision and verified CI
+
+- Reviewed the current development branch head `a6aeeecd621b6710699fcd1cb31c72d25fa5aa9d` (the branch advanced from the original Chat 5 starting revision).
+- GitHub Actions run `52838319937` completed successfully on that exact feature-branch head.
+- Python 3.13 dependency installation and `python -m compileall -q .` succeeded.
+- The combined unit/PostgreSQL integration command `python -m unittest discover -s tests -v` ran **83 tests in 0.639 seconds; OK**.
+- The feature-branch CI workflow step is accurately named "Run unit and PostgreSQL integration tests" and sets `TEST_DATABASE_URL` to its disposable PostgreSQL 16 service.
+- The current feature branch contains `tests/test_postgres_migrations.py` from Chat 1. Its five test methods cover fresh install, V2 watchlist upgrade and watched-history backfill, idempotent rerun/custom-group preservation, cross-user composite foreign keys, and transactional rollback after an intentional trigger failure. These tests were included in the 83-test CI run. No duplicate migration test implementation was added by Chat 5.
+- PostgreSQL ERROR log entries for the intentional cross-user FK rejections and deliberately raised rollback-test trigger are expected assertions; the suite ended with `OK`.
+
+### Parallel work-package regression snapshot
+
+- **Chat 1 — Database migration safety:** branch `work/chat1-db-migration-safety`; CI run `52837254526` completed successfully (83 tests). Migration tests are also present on the current feature branch and pass in run `52838319937`.
+- **Chat 2 — External API reliability:** branch `work/chat2-external-api-reliability`; this branch had earlier CI failures, including syntax errors on two early commits and one failing Discover fallback-metadata assertion in run `52838708291` (87 tests, one failure). The assertion was corrected in commit `236edeab9b2b89138d53d3b296c42598fe971eef`; subsequent work continued. At this review snapshot, latest observed Chat 2 runs `52839026073`, `52839054774`, and `52839061810` were still in progress. Do not integrate or mark Chat 2 green until the latest branch-head CI completes successfully and is checked.
+- **Chat 3 — Telegram/callback security:** branch `security/chat3-telegram-callback-hardening`; CI run `52837301537` completed successfully (80 tests). Static review confirms both the legacy and V3 callback routers reject callback data exceeding Telegram's 64-byte UTF-8 limit before dispatch. The security helper and test file are not yet present on the current feature branch at this snapshot; integrate only through the main development workflow after reviewing the branch diff and rerunning combined CI.
+- **Chat 4 — Release configuration/rollback:** branch `work/chat4-release-config-rollback`; pull-request CI run `52838618296` completed successfully (83 tests). `docs/RELEASE_ROLLBACK.md` documents checked-in Render configuration, explicitly unverified live dashboard settings, safe release checks, and the difference between code rollback and database restore. It remains branch-only and is not on the current feature branch at this snapshot.
+- **Chat 5 — Full regression:** review/documentation only. No application code, migration implementation, provider client, callback router, production configuration, or secret was changed.
+
+### Remaining integration and release gates
+
+1. **P1 — Chat 2 CI:** wait for and inspect the latest external-API reliability branch run; investigate any remaining failures before integration.
+2. **P1 — Chat 3 integration:** review and integrate callback validation changes through the main development workflow, then run combined CI on the integrated feature head.
+3. **P1 — Chat 4 integration:** review and integrate the rollback runbook through the main development workflow; live Render/Neon state remains unverified.
+4. **P1 — Secret scanning:** a full repository secret scan has not been verified in this review. Run an approved scanner and report findings without exposing values.
+5. **P1 — Live smoke tests:** Telegram, TMDb, and AniList live behaviour remain unverified. Use securely configured test credentials and an approved private test chat; do not paste credentials into chat.
+6. **P1 — Backup/restore rehearsal:** perform only against a disposable test snapshot. Production snapshot, migration, restore, and deploy require explicit approval.
+7. **P0 — Release authorization:** no merge to `main`, deployment, production database operation, or production secret change is authorized by this review.
+
+### Chat 5 handover
+
+- Review branch: `review/v3-regression-quality-followup-20261231`, based on feature head `a6aeeecd621b6710699fcd1cb31c72d25fa5aa9d`.
+- This follow-up is documentation-only and records verified cross-package status; it does not cherry-pick, merge, or alter the other work branches.
+- The current feature branch's compile and 83-test PostgreSQL-backed CI is green. Overall V3 integration/release readiness remains **not complete** until the outstanding package integrations and release gates above are closed.
