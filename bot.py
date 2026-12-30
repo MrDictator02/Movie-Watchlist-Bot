@@ -779,7 +779,7 @@ async def callback_router(
                 session=context.application.bot_data.get("tmdb_session")
             )
             await message.edit_text(
-                "🎭 Browse Movies by Genre\\nChoose a genre:",
+                "🎭 Browse Movies by Genre\nChoose a genre:",
                 reply_markup=_genre_keyboard(genres),
             )
             return
