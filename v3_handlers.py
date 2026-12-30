@@ -277,6 +277,8 @@ async def _show_library_group_picker(
                 )
             ]
         )
+    if content_type in {"all", "shows", "series", "anime"}:
+        keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
     await message.edit_text(
         f"Choose a group to view your {label}:",
@@ -561,6 +563,40 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
     buttons.append([InlineKeyboardButton("⬅️ Home", callback_data="hist:home")])
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
+async def _show_continue_watching(message: Any, user_id: int, offset: int = 0) -> None:
+    """Show tracked series/anime with status=watching and their episode progress."""
+    page_size = LIBRARY_PAGE_SIZE
+    rows, total = await asyncio.to_thread(
+        get_library_page, user_id, None, "shows", page_size, offset, "watching"
+    )
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = min(max(0, offset // page_size), total_pages - 1)
+    page_offset = page * page_size
+    if page_offset != offset:
+        rows, total = await asyncio.to_thread(
+            get_library_page, user_id, None, "shows", page_size, page_offset, "watching"
+        )
+    lines = ["▶️ Continue Watching", f"{total} title(s)", ""]
+    keyboard: list[list[InlineKeyboardButton]] = []
+    if not rows:
+        lines.append("Nothing is marked as Watching yet. Open a series or anime and set its status to Watching.")
+    for item_type, item_id, title, year, status, watched, total_eps, group_name, _group_id in rows:
+        icon = "📺" if item_type == "series" else "🎌"
+        year_text = f" ({year})" if year else ""
+        progress = f"{watched}/{total_eps} episodes" if total_eps is not None else f"{watched} episodes watched"
+        lines.append(f"{icon} {title[:100]}{year_text}\n   {progress} · {group_name}")
+        keyboard.append([InlineKeyboardButton("📖 Continue", callback_data=f"v3ep:{item_id}:{item_type}:0:0")])
+    nav = []
+    if page > 0:
+        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3continue:{(page - 1) * page_size}"))
+    if page + 1 < total_pages:
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3continue:{(page + 1) * page_size}"))
+    if nav:
+        keyboard.append(nav)
+    keyboard.append([InlineKeyboardButton("⬅️ Back to Groups", callback_data="v3groups:shows")])
+    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
+
+
 async def v3_callback_router(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -577,6 +613,12 @@ async def v3_callback_router(
     await query.answer()
 
     try:
+        if action == "v3continue" and len(data) == 2:
+            await _show_continue_watching(
+                query.message, user_id, _callback_int(data[1], maximum=1_000_000)
+            )
+            return
+
         if action == "hist" and len(data) == 2:
             if data[1] == "home":
                 await query.edit_message_text(
