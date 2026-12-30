@@ -12,7 +12,7 @@ from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
 from database import (
-    add_tracked_show, find_group, get_library_page, get_watched_history_page,
+    add_tracked_show, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, list_groups, list_watched_episodes, set_episode_watched,
     set_show_status, toggle_episode_watched, toggle_watched,
 )
@@ -217,6 +217,9 @@ async def _show_library(
             keyboard.append([
                 InlineKeyboardButton("📖 Episodes", callback_data=f"v3ep:{item_id}:{item_type}:{group_id}:{page_offset}"),
                 InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}"),
+            ])
+            keyboard.append([
+                InlineKeyboardButton("📁 Move to another group", callback_data=f"v3move:{item_id}:{content_type}:{group_id}:{page_offset}")
             ])
 
     nav: list[InlineKeyboardButton] = []
@@ -896,6 +899,37 @@ async def v3_callback_router(
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 content_type = "all"
             await _show_library_group_picker(query.message, user_id, content_type)
+            return
+
+        if action == "v3move" and len(data) == 5:
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            content_type = data[2]
+            source_group = _callback_int(data[3])
+            offset = _callback_int(data[4], maximum=1_000_000)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid show type")
+            groups = await asyncio.to_thread(list_groups, user_id, "shows")
+            choices = [
+                [InlineKeyboardButton(f"📁 {name} ({count})", callback_data=f"v3moveto:{tracked_show_id}:{target}:{content_type}:{source_group}:{offset}")]
+                for target, name, count in groups if target != source_group
+            ]
+            choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"lib:{content_type}:{source_group}:{offset}")])
+            await query.edit_message_text("Move this title to which Series & Anime group?", reply_markup=InlineKeyboardMarkup(choices))
+            return
+
+        if action == "v3moveto" and len(data) == 6:
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            target_group = _callback_int(data[2])
+            content_type = data[3]
+            source_group = _callback_int(data[4])
+            offset = _callback_int(data[5], maximum=1_000_000)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid show type")
+            moved = await asyncio.to_thread(move_tracked_show, user_id, tracked_show_id, target_group)
+            if not moved:
+                await query.edit_message_text("❌ Could not move this title. It may no longer be in your library.")
+                return
+            await _show_library(query.message, user_id, content_type, source_group, offset)
             return
 
         if action == "v3mw" and len(data) == 6:
