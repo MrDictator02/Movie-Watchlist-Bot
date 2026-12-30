@@ -816,6 +816,7 @@ def sync_anime_airing_schedule(
                     status = 'pending',
                     claimed_by = NULL,
                     claimed_until = NULL,
+                    attempt_count = 0,
                     last_error = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
@@ -1214,6 +1215,7 @@ def schedule_episode_reminder(
                 status = 'pending',
                 claimed_by = NULL,
                 claimed_until = NULL,
+                attempt_count = 0,
                 last_error = NULL,
                 updated_at = CURRENT_TIMESTAMP
             WHERE episode_reminders.status IN ('pending', 'failed', 'cancelled')
