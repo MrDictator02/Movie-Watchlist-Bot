@@ -344,3 +344,10 @@ References:
 - Jikan official API overview (unofficial parser/scraper): https://jikan.moe/
 
 This is a preliminary technical screening, not legal advice or provider authorization.
+
+### Product decision: postpone anime reminders (2026-12-31)
+
+- User explicitly decided to postpone **anime reminders** as well as the previously postponed TV-series reminders. Do not continue anime reminder provider research, implement scheduling, audit reminder delivery, or ask the user to choose an anime reminder provider unless the user explicitly reopens this feature.
+- Keep anime reminder scheduling out of the active V3 scope for now. Provider research above is retained as historical context only; it is not an instruction to continue that work.
+- This decision does not automatically remove or change existing reminder-related code, settings, database structures, or production behaviour. Any later code cleanup or behaviour change must be separately scoped and must preserve production V2.
+- Continue other safe V3 work independently, on `feature/v3-series-anime`; do not merge, deploy, or change production without explicit approval.
