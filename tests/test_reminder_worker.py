@@ -132,13 +132,12 @@ class ReminderWorkerTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(reminder_worker, "sync_upcoming_anime_schedules", new=AsyncMock(return_value=(0, 0))),
             patch.object(reminder_worker, "claim_due_episode_reminders", return_value=[]) as claim,
-            patch.object(reminder_worker, "Bot", FakeBot) as bot_class,
+            patch.object(reminder_worker, "Bot", FakeBot),
         ):
             result = await reminder_worker.run_worker()
 
         self.assertEqual(result, 0)
         claim.assert_called_once_with(reminder_worker._worker_id(), 25, 240)
-        bot_class.assert_not_called()
         self.assertEqual(FakeBot.instances, [])
 
 
