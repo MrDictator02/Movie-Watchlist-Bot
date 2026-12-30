@@ -643,3 +643,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Chat 3 has two distinct branches. The earlier `security/chat3-telegram-callback-hardening` branch contains `telegram_security.py` and `tests/test_telegram_callback_security.py`; its CI run `52837301537` passed 80 tests. The newer `work/chat3-telegram-callback-security` branch has CI runs `52839253654` and `52839289770` passing, but its diff from the feature head is limited to the CI workflow, tracker, and expanded `tests/test_v3_library_ui.py`; it does **not** contain the Telegram callback helper/test files. Neither Chat 3 branch has an open PR in the current PR list. Do not mistake the newer test-only branch's green CI for integration of the callback hardening implementation.
 - Chat 4 PR #3 remains open as a draft; run `52838618296` passed 83 tests. Its rollback runbook is still branch-only.
 - No Chat 2, Chat 3, or Chat 4 PR has been merged at this status check. Do not merge them as part of Chat 5; the main development chat should review each package, resolve the current-head CI gate, and integrate in a controlled order.
+
+
+### Chat 2 latest-head CI confirmation (2026-12-31)
+
+- The Chat 2 PR head advanced again to `3ae63611b8562438248cecf6a829abe663d1d28a`.
+- Latest run `52839353924` completed successfully on that exact PR head. Python compilation passed and `python -m unittest discover -s tests -v` ran **89 tests in 0.311 seconds; OK**.
+- This supersedes the earlier pending status: Chat 2 is now green on the current PR head at this check. Keep PR #2 in draft until the main development chat completes integration review and combined feature-branch CI.
