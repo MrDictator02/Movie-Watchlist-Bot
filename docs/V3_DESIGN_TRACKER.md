@@ -571,3 +571,41 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 4. Run full test suite and compile on the latest branch head; record exact counts and run URL.
 5. Recheck release configuration and secret exposure without printing secret values.
 6. Produce the final release handover. No merge/deployment/production action is authorized.
+
+
+## Full regression and quality review (2026-12-31)
+
+### Reviewed revision and CI evidence
+
+- Review base: `8926fc00057bcf6db94e580af2f8f34b790d700b`.
+- Requested branch head at review time: `8926fc00057bcf6db94e580af2f8f34b790d700b`.
+- GitHub Actions Python CI run `52835971002` completed successfully for that exact commit.
+- The sole `compile` job completed successfully, including dependency installation, `python -m compileall -q .`, and `python -m unittest discover -s tests -v`.
+- The CI job log exposed by the repository review confirms successful completion of each step, but did not expose the unittest summary/count. The previously recorded 78/78 result belongs to run `52834638684` on commit `4709984b5e9387e9d0b58c422fbce9d7f6690607`; do not attribute that exact count to run `52835971002` without its test output.
+- The workflow starts PostgreSQL 16 and sets both `DATABASE_URL` and `TEST_DATABASE_URL`. Therefore, `tests/test_postgres_airing_reminders.py` is not skipped by its `skipUnless(TEST_DATABASE_URL)` guard during CI discovery. PostgreSQL integration tests in that file execute as part of the unittest command. The workflow step name "Run offline unit tests" is consequently imprecise.
+- The existing PostgreSQL tests call `database.init_db()` against the CI test database and exercise library/history/reminder persistence paths. They do not constitute a dedicated migration-compatibility suite for a representative pre-V3 schema.
+
+### Quality review findings
+
+- Confirmed the CI workflow runs on the requested feature branch and the reviewed commit passed compilation and unittest discovery.
+- Confirmed the test tree includes focused regression suites for callback/session ownership, Discover validation/navigation, movie preferences, TMDb series/discover clients, unified-library queries, V3 library UI, and watched-history UI.
+- Confirmed the existing PostgreSQL integration fixture uses a test-only database URL and unique per-test user identifiers; it is not a production database check.
+- Confirmed `init_db()` creates the V3 schema, copies existing watched movie/episode progress into history tables with conflict-safe inserts, and assigns legacy movie rows without a group to the owner's General group. The migration is transaction-scoped through the connection context.
+- The current tests do not provide dedicated assertions for a representative V2-to-V3 migration, repeated migration execution with pre-existing rows, or recovery from an interrupted migration. These remain P1 test gaps.
+- No live Telegram message was sent. No live TMDb/AniList provider request or credential validation was performed. No production configuration, secrets, database, merge, or deployment was accessed or changed.
+- Anime and TV-series reminder scheduling remains postponed and was not investigated or changed by this review.
+
+### Remaining release-quality gates
+
+1. **P1 — Migration regression suite:** add isolated PostgreSQL tests for fresh initialization, representative V2 upgrade, idempotent second initialization, preservation of watched movie rows, and ownership/FK isolation. Use only a disposable CI database.
+2. **P1 — Migration failure/restore rehearsal:** test rollback after a deliberately failed migration step against a disposable database; separately document a backup/restore rehearsal for a future approved release. No production migration or restore was attempted.
+3. **P1 — Secret scanning:** run an approved repository secret-scanning check and report findings without printing secret values. This review did not establish that a full scan has been completed.
+4. **P1 — Live integration smoke tests:** TMDb/AniList and Telegram smoke tests remain unverified and require approved test credentials/chat details. Do not paste credentials into chat.
+5. **P2 — CI clarity:** rename the current CI test step to reflect that it runs both offline tests and PostgreSQL integration tests when `TEST_DATABASE_URL` is configured; preserve the test-only database setup.
+6. **P0 — Release authorization:** merge, deployment, production migration, and production secret changes remain prohibited until explicit user approval.
+
+### Review package outcome
+
+- This is a documentation-only quality-review handover; no application or test code was changed.
+- The review branch is `review/v3-regression-quality-20261231`, based on the exact reviewed feature-branch head.
+- No claim is made that all release gates are complete. The existing CI pass is valid evidence for compilation and the current discovered test suite, not proof of live-provider, Telegram, production migration, backup/restore, or secret-scan readiness.
