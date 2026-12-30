@@ -209,23 +209,22 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(movie)
 
-    async def test_movie_details_endpoint_requests_videos_and_external_ids(self):
+    async def test_movie_details_endpoint_requests_only_needed_metadata(self):
         from tmdb import get_movie_details
 
         session = FakeSession({
             "id": 123,
             "runtime": 115,
-            "external_ids": {"imdb_id": "tt1234567"},
-            "videos": {"results": []},
+            "genres": [{"id": 18, "name": "Drama"}],
         })
 
         details = await get_movie_details(123, session=session)
 
         url, params = session.calls[0]
         self.assertTrue(url.endswith("/movie/123"))
-        self.assertEqual(params["append_to_response"], "videos,external_ids")
+        self.assertNotIn("append_to_response", params)
         self.assertEqual(details["runtime"], 115)
-        self.assertEqual(details["external_ids"]["imdb_id"], "tt1234567")
+        self.assertEqual(details["genres"][0]["name"], "Drama")
 
     async def test_movie_formatter_keeps_details_compact_without_external_links(self):
         from tmdb import format_movie
