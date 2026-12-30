@@ -1,6 +1,6 @@
 # Movie Watchlist Bot V3 — Design Tracker
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## Issue #1 — Anime provider permission and compatibility
 
@@ -678,3 +678,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Failed movie, series and anime searches now retain the query and offer a Retry button. Retry remains user-triggered and does not schedule background work.
 - Settings notification preferences remain pending a precise notification scope. Existing reminder code/settings are legacy; anime and TV-series reminder scheduling remains postponed and was not activated or expanded here.
 - No merge, production deployment, production database operation, or Telegram message was performed for these changes.
+
+### Final-scope safety review — 2026-12-31
+
+- **Verified current branch head before review:** `b47300a7423ae4f502137e1cd1d627f7cf7fbd0c` on `feature/v3-series-anime`.
+- **Group separation:** movie groups and Series & Anime groups use distinct `group_type` scopes. The one-time split migration copies legacy group names to the show scope and remaps tracked shows; group CRUD, item moves and delete-to-General operations are scope-checked. The current CI run after the All Items picker change passed 104 tests.
+- **Continue Watching, duplicate handling and search retries:** present on the active branch. CI covers the current combined code; this review did not independently exercise live Telegram interactions or external providers.
+- **Safety issue found:** Settings still exposed an Anime episode reminder ON/OFF control even though anime and TV-series reminders are postponed. A stale Telegram button could also invoke the old callback. The Settings screen is being made informational-only, and the legacy callback is being made non-operative. Legacy database/worker structures are retained without being activated or deleted.
+- **Notification preferences:** deferred. The only existing notification preference is the postponed episode-reminder toggle; no separate approved notification types or desired behaviour have been specified. Do not invent a new notification system or activate reminders. Reopen only after the user defines which non-reminder notifications are wanted.
+- **Release blockers:** AniList written authorization remains outstanding for the current anime provider. Live end-to-end Telegram tests and production-like database migration rehearsal remain release gates. Render test-service isolation must be re-verified from private configuration before any future test deployment; do not expose credentials in chat.
+- **Production boundary:** no merge, PR creation, deployment, production settings/secret/database change, or Telegram message is authorized by this review.

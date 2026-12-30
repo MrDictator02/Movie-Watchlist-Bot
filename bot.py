@@ -37,8 +37,6 @@ from database import (
     get_group,
     get_movie_title,
     get_movie_preference,
-    get_user_settings,
-    set_episode_reminders_enabled,
     get_favourites_page,
     set_movie_favourite,
     set_movie_reaction,
@@ -938,21 +936,13 @@ async def callback_router(
                 )
                 return
             if choice == "settings":
-                preferences = await asyncio.to_thread(get_user_settings, user_id)
-                enabled = preferences["episode_reminders_enabled"]
-                status = "ON" if enabled else "OFF"
                 await query.edit_message_text(
                     "⚙️ Settings\n\n"
-                    f"Anime episode reminders: {status}\n"
-                    "Anime reminder time: 30 minutes before airing\n"
-                    "Times shown in: India Standard Time (IST)\n\n"
-                    "You can turn anime episode reminders on or off here. Existing lists and watch progress are not affected.",
+                    "Notification preferences are not available yet.\n"
+                    "Anime and TV-series reminders are postponed and cannot be enabled here.\n"
+                    "Your watchlists and progress are not affected.",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton(
-                            "🔕 Turn reminders OFF" if enabled else "🔔 Turn reminders ON",
-                            callback_data=f"sett:reminders:{0 if enabled else 1}",
-                        )],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
                     ]),
                 )
                 return
@@ -977,17 +967,12 @@ async def callback_router(
                 return
 
         if action == "sett" and len(data) == 3 and data[1] == "reminders":
-            if data[2] not in {"0", "1"}:
-                await _edit_text_or_caption(message, "That setting is not valid. Open Settings again.")
-                return
-            enabled = data[2] == "1"
-            await asyncio.to_thread(set_episode_reminders_enabled, user_id, enabled)
-            status = "ON" if enabled else "OFF"
-            await query.edit_message_text(
-                f"⚙️ Settings\n\nAnime episode reminders are now {status}.\n"
-                "Anime reminder time: 30 minutes before airing\n"
-                "Times shown in: India Standard Time (IST)",
-                reply_markup=InlineKeyboardMarkup([
+            # Old Telegram messages may still contain this callback. Never let
+            # a stale button re-enable reminder behaviour that is postponed.
+            await _edit_text_or_caption(
+                message,
+                "⏸️ Anime and TV-series reminders are postponed. This old setting is no longer available.",
+                InlineKeyboardMarkup([
                     [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
                     [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                 ]),

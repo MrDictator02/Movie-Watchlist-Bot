@@ -9,7 +9,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 - `/anime title` searches AniList anime and lets the user save a selected title to a group.
 - `/library` provides All, Movies, Series and Anime filters; `/library group name` scopes the library to one group.
 - `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
-- The Home menu links to Movies, Series & Anime, Search, Discover, My Lists and Settings.
+- The Home menu links to Movies, Series & Anime, Search, Discover, My Lists and Settings. Notification preferences are not available yet; anime and TV-series reminders remain postponed.
 - Discover includes Popular, Top Rated, Upcoming and Now Playing collections, plus Genre, Release Year, Runtime and Surprise Me filters. Upcoming and Now Playing default to India (IN).
 - Movie Favourites are separate from watchlist/watched status; Like and Dislike are separate, mutually exclusive reactions.
 - My Lists combines movies, series and anime with All Items, Movies, Series & Anime, Series and Anime filters; Favourites and Watched History have their own screens.
@@ -24,7 +24,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 - `/search movie name` displays inline TMDb results. Select a movie to see its details and poster, then tap **Add to Watchlist** and choose a group.
 - `/add movie name` uses the same interactive flow. It no longer silently adds the first search result.
 - Create movie groups with `/newgroup Tollywood` and Series & Anime groups with `/newgroup shows K-Drama`.
-- `/groups` shows movie groups. The Series & Anime menu has its own group picker. `/watchlist` opens movie groups; `/watchlist Hollywood` opens a movie group directly.
+- `/groups` shows movie groups. The Series & Anime menu has its own separate group picker and group-management commands. `/watchlist` opens movie groups; `/watchlist Hollywood` opens a movie group directly.
 - Each movie in a watchlist has inline **Watched/Unwatch**, **Remove**, and **Move** actions. Removing asks for confirmation. Duplicate additions are detected and offer a shortcut to the existing group.
 - `/deletegroup Hollywood` asks for confirmation and moves that group's movies to Movies → General. Use `/deletegroup shows K-Drama` for Series & Anime; items are moved, not deleted.
 - Rename with `/renamegroup movies Old Name | New Name` or `/renamegroup shows Old Name | New Name`. Move individual movies, series and anime between groups using their inline **Move** buttons.
@@ -46,7 +46,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 | `/episode show_id season episode` | Toggle one episode's watched state |
 | `/episode show_id season episode watched` | Mark an episode watched (use `unwatched` to undo) |
 | `/add movie name` | Search and add using the interactive flow |
-| `/groups` | List watchlist groups |
+| `/groups` | List movie watchlist groups |
 | `/newgroup [movies|shows] group name` | Create a movie or Series & Anime group (up to 40 characters) |
 | `/watchlist` | Choose a group |
 | `/watchlist group name` | Open a group directly |

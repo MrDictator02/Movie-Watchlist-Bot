@@ -102,7 +102,7 @@ def init_db() -> None:
             """
         )
 
-        # V3 tables: series and anime share the existing user-owned groups.
+        # V3 tables: series and anime use their own user-owned group scope.
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS tracked_shows (
