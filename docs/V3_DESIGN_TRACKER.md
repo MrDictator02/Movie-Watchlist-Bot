@@ -179,3 +179,19 @@ References:
 - Starlite TV developer feeds and terms: https://starlitetv.com/developers
 
 This is a technical screening, not legal advice or provider authorization.
+
+
+### Follow-up: TVSchedule.org screening (2026-12-31)
+
+- **Decision: REJECTED for V3's TV-series reminders under the permanent ₹0 budget.** The free key is limited to yesterday's channel listings (200 calls/day, 30 calls/minute). It does not provide today's/upcoming channel schedules or the show-search/show-airings endpoints needed to find the next episode. The upcoming show-airings endpoint returns empty data with an `upgrade_required` note on the free key.
+- **Paid requirement:** the Live plan is listed at US$39/month and unlocks schedules seven days back/forward, show search, and show airings. Do not subscribe or build around this paid tier.
+- **Timestamp quality:** the paid show-airings endpoint documents UTC start/stop timestamps, first-run/repeat flags, and data freshness up to 15 minutes. This is technically relevant but does not overcome the free-tier restriction.
+- **Terms:** the provider's terms allow using returned listings in one's own apps and showing them to one's own users, but prohibit reselling/redistributing the data itself, bulk database reconstruction, and circumventing plan limits. This is contractual permission, not an open-data licence. No licence/terms obstacle was established for ordinary in-app display, but the required upcoming data remains paid.
+- **Coverage caution:** the material reviewed describes linear channel schedules and show airings. It does not establish sufficient coverage of streaming-first releases or the specific series in our users' libraries; coverage would need separate validation if a qualifying free source ever becomes available.
+- **Final result:** TVSchedule.org fails the ₹0 upcoming-data requirement. Do not request a key, integrate it, store its IDs, or enable reminders. Keep TV-series reminders disabled and continue to reject guessed times.
+- **No application code, database, production settings, or reminder scheduling changed.**
+
+References:
+- Pricing and endpoint-by-plan matrix: https://tvschedule.org/pricing
+- Show-airings endpoint and UTC timestamp fields: https://tvschedule.org/documentation/show-airings
+- Terms of use, especially Using the data and Accuracy: https://tvschedule.org/terms
