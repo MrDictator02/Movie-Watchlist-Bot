@@ -120,5 +120,31 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(callbacks, ["hm:home"])
 
 
+    async def test_stale_history_page_clamps_to_last_available_page(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        last_page_rows = [
+            ("movie", "tmdb", 101, "Remaining Movie", 2024, 1, None),
+        ]
+
+        with patch.object(
+            v3_handlers.asyncio,
+            "to_thread",
+            new=AsyncMock(side_effect=[([], 6), (last_page_rows, 6)]),
+        ) as run_in_thread:
+            await v3_handlers._show_history(message, 7, 10)
+
+        self.assertEqual(run_in_thread.await_count, 2)
+        self.assertEqual(run_in_thread.await_args.args, (
+            v3_handlers.get_watched_history_page, 7, 5, 5
+        ))
+        self.assertIn("Remaining Movie", message.edit_text.await_args.args[0])
+        callbacks = [
+            button.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertEqual(callbacks, ["hist:0", "hist:home"])
+
+
 if __name__ == "__main__":
     unittest.main()
