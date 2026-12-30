@@ -309,3 +309,14 @@ References:
 - Anica API documentation (OAuth PKCE, scopes, rate limits, endpoints, provider-ID lookup and schedule): https://anica.jp/docs/api
 
 This is a technical and product-compatibility assessment, not legal advice or provider authorization.
+
+### Follow-up: CI failure diagnosis and library status-filter fix (2026-12-31)
+
+- **Failure found:** the Python CI run for the status-filter change (`a6b4bfc`) failed 2 PostgreSQL integration tests. The combined and movie-only count queries referenced `status` on `watchlist`, but movie rows store a boolean `watched` column; the failing SQL raised `psycopg.errors.UndefinedColumn`.
+- **Fix:** the count queries now derive the same `watched`/`unwatched` status from `watchlist.watched` as the library page query already did. Series/anime status continues to use `tracked_shows.status`.
+- **Regression test:** added `test_library_status_filters_use_movie_watched_flag_and_show_status`, covering watched movies, unwatched movies, and the show `watching` status in the combined library.
+- **Verification:** the follow-up Python CI run for commit `7af7bae46ea5bdef23847300b5ff5fad7d45310b` completed successfully. Python compilation passed and all **49 tests passed** (`Ran 49 tests ... OK`). The preceding database-fix commit also passed its CI run.
+- **Commits:** database fix `5973e5f089f69f391b960a01dbe9b0587aa06691`; regression test `7af7bae46ea5bdef23847300b5ff5fad7d45310b`; successful CI run https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52827441860.
+- **Scope:** branch-only Python/database/test changes. No production database, configuration, deployment, merge, or reminder service was touched.
+
+This verifies the current status-filter query fix; it does not mean the wider V3 branch is release-ready. The anime provider/legal gate recorded above remains blocking.
