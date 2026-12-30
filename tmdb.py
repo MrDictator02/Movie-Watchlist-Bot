@@ -87,12 +87,35 @@ def format_movie(movie: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         rating_text = "N/A"
 
+    lines = [f"🎬 {title} ({year})", f"⭐ TMDb rating: {rating_text}"]
+    runtime = movie.get("runtime")
+    if isinstance(runtime, (int, float)) and runtime > 0:
+        lines.append(f"⏱ Runtime: {int(runtime)} minutes")
+    genres = movie.get("genres") or []
+    genre_names = [str(item.get("name")) for item in genres if isinstance(item, dict) and item.get("name")]
+    if genre_names:
+        lines.append(f"🎭 Genres: {', '.join(genre_names)}")
     overview = str(movie.get("overview") or "No overview available.").strip()
-    return (
-        f"🎬 {title} ({year})\n"
-        f"⭐ Rating: {rating_text}\n\n"
-        f"{overview}"
-    )
+    lines.extend(["", overview])
+
+    external_ids = movie.get("external_ids") or {}
+    imdb_id = external_ids.get("imdb_id") if isinstance(external_ids, dict) else None
+    if imdb_id:
+        lines.extend(["", f"IMDb: https://www.imdb.com/title/{imdb_id}/"])
+
+    videos = movie.get("videos") or {}
+    video_items = videos.get("results", []) if isinstance(videos, dict) else []
+    trailers = [
+        item for item in video_items
+        if isinstance(item, dict)
+        and item.get("site") == "YouTube"
+        and item.get("key")
+        and item.get("type") in {"Trailer", "Teaser"}
+    ]
+    if trailers:
+        trailers.sort(key=lambda item: (item.get("type") != "Trailer", not item.get("official", False)))
+        lines.append(f"▶ Trailer: https://www.youtube.com/watch?v={trailers[0]['key']}")
+    return "\n".join(lines)
 
 async def search_series(
     query: str,
@@ -363,3 +386,37 @@ async def get_random_popular_movie(
     if not results:
         return None
     return secrets.choice(results)
+
+
+async def get_movie_details(
+    movie_id: int,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any]:
+    """Fetch extended movie details, external IDs and available video links."""
+    api_key = os.getenv("TMDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing TMDB_API_KEY environment variable.")
+    movie_id = int(movie_id)
+    if movie_id <= 0:
+        raise ValueError("TMDb movie ID must be positive.")
+    params = {
+        "api_key": api_key,
+        "language": "en-US",
+        "append_to_response": "videos,external_ids",
+    }
+
+    async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
+        async with active_session.get(
+            f"{TMDB_BASE_URL}/movie/{movie_id}", params=params
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        if not isinstance(data, dict):
+            raise RuntimeError("TMDb returned an unexpected movie details response.")
+        return data
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
