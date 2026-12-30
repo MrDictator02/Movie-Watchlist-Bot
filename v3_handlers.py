@@ -503,11 +503,16 @@ async def v3_callback_router(
 
         if action == "v3toggle" and len(data) == 5:
             tracked_show_id, season_number, episode_number, offset = map(int, data[1:])
-            watched = await asyncio.to_thread(list_watched_episodes, user_id, tracked_show_id, season_number)
-            if watched is None:
+            changed = await asyncio.to_thread(
+                toggle_episode_watched,
+                user_id,
+                tracked_show_id,
+                season_number,
+                episode_number,
+            )
+            if changed is None:
                 await query.edit_message_text("This series/anime is no longer in your library.")
                 return
-            await asyncio.to_thread(set_episode_watched, user_id, tracked_show_id, season_number, episode_number, episode_number not in set(watched))
             await _show_episode_page(query.message, user_id, tracked_show_id, season_number, offset)
             return
 
