@@ -50,6 +50,14 @@ For each candidate, verify before selection:
 
 Keep a provider-neutral anime interface. Do not couple V3's user progress/history to a provider's list database. Store only the minimum provider identifiers and permitted metadata; keep per-user watch progress in the bot's own database. Make provider switching possible without losing user progress.
 
+### Home menu and navigation
+
+- **Implemented on V3 branch:** replaced the old four-button start screen with the planned six-button layout: Movies, Series & Anime, Search, Discover, My Lists, Settings (two buttons per row).
+- Search opens simple command instructions for movies, TV series and anime.
+- My Lists opens the current movie lists, Series & Anime lists, and Watched History screens.
+- Discover and Settings clearly say they are not ready yet; no unfinished feature is presented as working.
+- CI is required before treating the menu changes as verified.
+
 ### Watched-history data foundation
 
 - **Implemented on V3 branch:** separate durable history tables now store watched movies and watched show episodes.
