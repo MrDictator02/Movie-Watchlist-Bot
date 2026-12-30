@@ -593,3 +593,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Existing tests cover cross-user search-result access, unowned episode screens, episode toggles, status menus and legacy status callbacks. This is an offline automated review, not a live Telegram penetration test.
 - No credentials were read, no Telegram messages were sent, and no production code or reminder behaviour was changed. Anime and TV-series reminders remain postponed.
 - **Verification:** GitHub Actions run [52839289770](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52839289770) passed on commit ff2f6f66cadd162a82c6f497d47119fb4ca3be72. Python compilation succeeded and all 84 offline unit tests passed.
+
+
+### Integration update — callback regression and rollback runbook (2026-12-31)
+
+- Integrated Chat 3 callback-ownership regression coverage from PR #4 into `feature/v3-series-anime` (squash commit `b316ac887cb7d39ae6b7c479e06207b7e6656236`).
+- Added Chat 4's `docs/RELEASE_ROLLBACK.md` runbook directly to the feature branch because PR #3 became non-mergeable after the feature branch advanced. The runbook remains documentation only; live Render settings, private Telegram smoke test, and disposable backup/restore rehearsal are still unverified.
+- No merge to `main`, deployment, production database operation, production secret change, or reminder work was performed. Anime and TV-series reminders remain postponed.
