@@ -207,6 +207,55 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(movie)
 
+    async def test_movie_details_endpoint_requests_videos_and_external_ids(self):
+        from tmdb import get_movie_details
+
+        session = FakeSession({
+            "id": 123,
+            "runtime": 115,
+            "external_ids": {"imdb_id": "tt1234567"},
+            "videos": {"results": []},
+        })
+
+        details = await get_movie_details(123, session=session)
+
+        url, params = session.calls[0]
+        self.assertTrue(url.endswith("/movie/123"))
+        self.assertEqual(params["append_to_response"], "videos,external_ids")
+        self.assertEqual(details["runtime"], 115)
+        self.assertEqual(details["external_ids"]["imdb_id"], "tt1234567")
+
+    async def test_movie_formatter_includes_runtime_genres_imdb_and_trailer(self):
+        from tmdb import format_movie
+
+        text = format_movie({
+            "title": "Example",
+            "release_date": "2024-01-02",
+            "vote_average": 8.25,
+            "runtime": 118,
+            "genres": [{"name": "Drama"}, {"name": "Thriller"}],
+            "overview": "An example overview.",
+            "external_ids": {"imdb_id": "tt1234567"},
+            "videos": {"results": [
+                {"site": "YouTube", "key": "trailer-key", "type": "Trailer", "official": True}
+            ]},
+        })
+
+        self.assertIn("Runtime: 118 minutes", text)
+        self.assertIn("Genres: Drama, Thriller", text)
+        self.assertIn("https://www.imdb.com/title/tt1234567/", text)
+        self.assertIn("https://www.youtube.com/watch?v=trailer-key", text)
+
+    async def test_movie_formatter_handles_missing_extended_metadata(self):
+        from tmdb import format_movie
+
+        text = format_movie({"title": "Basic Movie", "release_date": "2020-01-01"})
+
+        self.assertIn("Basic Movie (2020)", text)
+        self.assertIn("No overview available.", text)
+        self.assertNotIn("IMDb:", text)
+        self.assertNotIn("Trailer:", text)
+
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
 
