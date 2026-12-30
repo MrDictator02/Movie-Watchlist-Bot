@@ -600,3 +600,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Integrated Chat 3 callback-ownership regression coverage from PR #4 into `feature/v3-series-anime` (squash commit `b316ac887cb7d39ae6b7c479e06207b7e6656236`).
 - Added Chat 4's `docs/RELEASE_ROLLBACK.md` runbook directly to the feature branch because PR #3 became non-mergeable after the feature branch advanced. The runbook remains documentation only; live Render settings, private Telegram smoke test, and disposable backup/restore rehearsal are still unverified.
 - No merge to `main`, deployment, production database operation, production secret change, or reminder work was performed. Anime and TV-series reminders remain postponed.
+
+
+### Callback payload hardening integration (2026-12-31)
+
+- Integrated the reviewed Chat 3 callback-size validation into the current V3 feature branch without merging its stale/conflicted source branch.
+- Added `telegram_security.py` to reject empty, non-string, or greater-than-64-byte UTF-8 callback data before parsing in both the legacy and V3 callback routers.
+- Added `tests/test_telegram_callback_security.py` covering the 64/65-byte boundary, multibyte UTF-8, empty/non-string values, and early rejection by both routers.
+- The source branch's isolated CI passed, but combined feature-branch CI is required to verify this integration. No live Telegram message or production operation was performed.
