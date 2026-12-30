@@ -96,6 +96,37 @@ class ReminderWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mark_failed.call_args.args[3], 5)
         self.assertTrue(FakeBot.instances[0].shutdown_called)
 
+    async def test_worker_delivers_existing_reminders_if_schedule_sync_fails(self):
+        reminder = (
+            73,
+            123456,
+            10,
+            0,
+            2,
+            "Another Anime",
+            "anime",
+            datetime(2026, 12, 30, 14, 30, tzinfo=timezone.utc),
+        )
+
+        with (
+            patch.object(
+                reminder_worker,
+                "sync_upcoming_anime_schedules",
+                new=AsyncMock(side_effect=RuntimeError("simulated AniList outage")),
+            ),
+            patch.object(reminder_worker, "claim_due_episode_reminders", return_value=[reminder]) as claim,
+            patch.object(reminder_worker, "mark_episode_reminder_sent", return_value=True),
+            patch.object(reminder_worker, "mark_episode_reminder_failed"),
+            patch.object(reminder_worker, "Bot", FakeBot),
+        ):
+            result = await reminder_worker.run_worker()
+
+        self.assertEqual(result, 0)
+        claim.assert_called_once_with(reminder_worker._worker_id(), 25, 240)
+        self.assertEqual(len(FakeBot.instances), 1)
+        self.assertEqual(len(FakeBot.instances[0].messages), 1)
+        self.assertTrue(FakeBot.instances[0].shutdown_called)
+
 
 if __name__ == "__main__":
     unittest.main()
