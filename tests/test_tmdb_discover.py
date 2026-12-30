@@ -119,6 +119,28 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
             await discover_movies("popular", genre_id=28, session=session)
         self.assertEqual(session.calls, [])
 
+    async def test_year_discovery_uses_primary_release_year_filter(self):
+        session = FakeSession({"results": [{"id": 10, "title": "Year Film"}]})
+
+        result = await discover_movies("year", year=2024, page=2, session=session)
+
+        url, params = session.calls[0]
+        self.assertTrue(url.endswith("/discover/movie"))
+        self.assertEqual(params["primary_release_year"], 2024)
+        self.assertEqual(params["sort_by"], "popularity.desc")
+        self.assertEqual(params["page"], 2)
+        self.assertEqual(result["results"][0]["title"], "Year Film")
+
+    async def test_year_discovery_requires_a_valid_year(self):
+        session = FakeSession({"results": []})
+        with self.assertRaises(ValueError):
+            await discover_movies("year", session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("year", year=1800, session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("popular", year=2024, session=session)
+        self.assertEqual(session.calls, [])
+
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
 
