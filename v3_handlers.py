@@ -512,9 +512,19 @@ async def history_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 
 async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
+    page_size = 5
+    requested_offset = max(0, offset)
     rows, total = await asyncio.to_thread(
-        get_watched_history_page, user_id, 5, max(0, offset)
+        get_watched_history_page, user_id, page_size, requested_offset
     )
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = min(requested_offset // page_size, total_pages - 1)
+    page_offset = page * page_size
+    if page_offset != requested_offset:
+        rows, total = await asyncio.to_thread(
+            get_watched_history_page, user_id, page_size, page_offset
+        )
+
     lines = ["📜 Watched History", f"{total} title(s)", ""]
     if not rows:
         lines.append("You haven't watched anything yet.")
@@ -522,15 +532,14 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
         label = "🎬 Movie" if content_type == "movie" else ("🎌 Anime" if content_type == "anime" else "📺 Series")
         year_text = f" ({year})" if year else ""
         progress = "Watched" if content_type == "movie" else f"{watched_count} episode(s) watched"
-        lines.append(f"{label}: {title[:120]}{year_text}\n   {progress}")
+        lines.append(f"{label}: {title[:120]}\\n   {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
-    if offset > 0:
-        buttons.append([InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{max(0, offset - 5)}")])
-    if offset + 5 < total:
-        buttons.append([InlineKeyboardButton("Next ➡️", callback_data=f"hist:{offset + 5}")])
+    if page > 0:
+        buttons.append([InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{(page - 1) * page_size}")])
+    if page + 1 < total_pages:
+        buttons.append([InlineKeyboardButton("Next ➡️", callback_data=f"hist:{(page + 1) * page_size}")])
     buttons.append([InlineKeyboardButton("⬅️ Home", callback_data="hist:home")])
-    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
-
+    await message.edit_text("\\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 async def v3_callback_router(
     update: Update,
