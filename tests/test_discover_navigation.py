@@ -59,5 +59,53 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("hm:home", callbacks)
 
 
+    async def test_expired_discover_page_button_shows_recovery_message(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        query = type("CallbackQuery", (), {
+            "data": "dp:expired:n",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": message,
+        })()
+        context = type("Context", (), {"user_data": {"discover_sessions": {}}})()
+        update = type("Update", (), {"callback_query": query})()
+
+        await bot.callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        message.edit_text.assert_awaited_once_with(
+            "⌛ This Discover page expired. Open Discover again."
+        )
+
+    async def test_expired_discover_selection_does_not_fetch_movie_details(self):
+        message = type("Message", (), {
+            "edit_text": AsyncMock(),
+            "reply_text": AsyncMock(),
+            "reply_photo": AsyncMock(),
+        })()
+        query = type("CallbackQuery", (), {
+            "data": "dr:expired:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": message,
+        })()
+        context = type("Context", (), {
+            "user_data": {"discover_sessions": {}},
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
+        update = type("Update", (), {"callback_query": query})()
+
+        with patch.object(bot, "_send_movie_details", new=AsyncMock()) as send_details:
+            await bot.callback_router(update, context)
+
+        query.answer.assert_awaited_once()
+        message.edit_text.assert_awaited_once_with(
+            "⌛ This Discover selection expired. Open Discover again."
+        )
+        send_details.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
