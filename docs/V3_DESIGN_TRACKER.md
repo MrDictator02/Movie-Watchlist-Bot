@@ -215,3 +215,19 @@ References:
 - Prime Video Avails API: https://videocentral.amazon.com/support/prime-video-avails-api
 - Disney+ release articles: https://www.disneyplus.com/en-sg/explore/articles/new-to-disney-plus
 - TVSchedule.org streaming endpoint: https://tvschedule.org/documentation/streaming
+
+
+### Follow-up: Kitsu anime provider screening (2026-12-31)
+
+- **Technical catalogue fit:** Kitsu's official JSON:API documents public-facing GET endpoints that do not require authentication, anime search/filtering, pagination, anime metadata (titles, synopsis, poster images, ratings, start/end dates, status, episode count), and a dedicated episode resource. This is enough to justify a deeper technical test for catalogue search and details.
+- **Episode/schedule limitation:** the documented episode resource exposes `airDate` as a calendar date (example format `1998-05-20`), with episode/season numbering and titles. The anime resource also has a `nextRelease` field, but the documentation does not establish a dependable timestamp, timezone, or confirmed airing-time semantics for it. No airing-time field was found in the official API reference. Kitsu therefore does **not** currently qualify as an exact-time reminder source; never convert its date-only values into guessed times.
+- **Terms/licensing gate: UNRESOLVED.** The official API documentation links to Kitsu's Terms of Service, but the terms page was JavaScript-only in the research environment and its substantive text could not be reviewed. The API documentation page's Apache 2.0 label is not evidence that Kitsu's catalogue data is licensed under Apache 2.0. Do not treat public unauthenticated access as permission for a third-party competing tracker, bulk caching, redistribution, or commercial use. Obtain and review the actual terms or written permission before adoption.
+- **Live API verification limitation:** official documentation was reviewed, but direct live API endpoint calls could not be independently verified in this research pass. A controlled, read-only test of representative anime search/detail/episode endpoints remains necessary after the legal gate is resolved.
+- **Decision:** keep Kitsu as a **technical candidate only**, not an approved provider. It may be worth testing for catalogue search/details and progress-independent metadata if its terms explicitly permit this bot's use. It does not solve exact airing-time reminders. Do not integrate it, persist Kitsu IDs, or change the current anime provider/database until terms and live endpoint tests pass.
+- **No application code, database, production configuration, or reminder scheduling was changed.**
+
+References:
+- Kitsu official JSON:API documentation (authentication, search, anime and episode resources): https://hummingbird-me.github.io/api-docs/
+- Kitsu official Terms of Service (content could not be reviewed in this pass): https://kitsu.io/terms
+
+This is a preliminary technical screening, not legal advice or provider authorization.
