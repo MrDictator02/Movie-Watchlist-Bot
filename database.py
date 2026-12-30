@@ -79,18 +79,22 @@ def init_db() -> None:
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
                 name TEXT NOT NULL,
+                group_type TEXT NOT NULL DEFAULT 'movie' CHECK (group_type IN ('movie', 'shows')),
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 CONSTRAINT watchlist_groups_name_length
                     CHECK (length(name) BETWEEN 1 AND 40)
             )
             """
         )
-        conn.execute(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS watchlist_groups_user_lower_name_idx
-            ON watchlist_groups (user_id, LOWER(name))
-            """
-        )
+        conn.execute("""
+            ALTER TABLE watchlist_groups ADD COLUMN IF NOT EXISTS group_type TEXT NOT NULL DEFAULT 'movie'
+            CHECK (group_type IN ('movie', 'shows'))
+        """)
+        conn.execute("DROP INDEX IF EXISTS watchlist_groups_user_lower_name_idx")
+        conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS watchlist_groups_user_type_lower_name_idx
+            ON watchlist_groups (user_id, group_type, LOWER(name))
+        """)
         conn.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS watchlist_groups_user_id_id_idx
@@ -137,6 +141,33 @@ def init_db() -> None:
             ON tracked_shows (user_id, group_id, created_at DESC)
             """
         )
+
+        # Give every legacy show its own matching Series & Anime group. Movie
+        # rows retain their original group IDs; existing show progress is kept.
+        conn.execute("""
+            INSERT INTO watchlist_groups (user_id, name, group_type)
+            SELECT DISTINCT old.user_id, old.name, 'shows'
+            FROM watchlist_groups AS old
+            JOIN tracked_shows AS s ON s.user_id = old.user_id AND s.group_id = old.id
+            WHERE old.group_type = 'movie'
+            ON CONFLICT DO NOTHING
+        """)
+        conn.execute("""
+            UPDATE tracked_shows AS s SET group_id = new_group.id
+            FROM watchlist_groups AS old_group
+            JOIN watchlist_groups AS new_group
+              ON new_group.user_id = old_group.user_id
+             AND LOWER(new_group.name) = LOWER(old_group.name)
+             AND new_group.group_type = 'shows'
+            WHERE s.user_id = old_group.user_id
+              AND s.group_id = old_group.id
+              AND old_group.group_type = 'movie'
+        """)
+        conn.execute("""
+            INSERT INTO watchlist_groups (user_id, name, group_type)
+            SELECT DISTINCT user_id, 'General', 'shows' FROM tracked_shows
+            ON CONFLICT DO NOTHING
+        """)
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS episode_progress (
@@ -397,147 +428,157 @@ def init_db() -> None:
         )
 
 
-def ensure_general_group(user_id: int) -> int:
+def _validate_group_type(group_type: str) -> str:
+    value = str(group_type or "movie").strip().lower()
+    if value not in {"movie", "shows"}:
+        raise ValueError("group_type must be 'movie' or 'shows'.")
+    return value
+
+
+def ensure_general_group(user_id: int, group_type: str = "movie") -> int:
+    group_type = _validate_group_type(group_type)
     with get_connection() as conn:
-        row = conn.execute(
-            """
-            INSERT INTO watchlist_groups (user_id, name)
-            VALUES (%s, 'General')
-            ON CONFLICT DO NOTHING
-            RETURNING id
-            """,
-            (user_id,),
-        ).fetchone()
+        row = conn.execute("""
+            INSERT INTO watchlist_groups (user_id, name, group_type)
+            VALUES (%s, 'General', %s) ON CONFLICT DO NOTHING RETURNING id
+        """, (user_id, group_type)).fetchone()
         if row:
             return int(row[0])
-
-        row = conn.execute(
-            """
-            SELECT id
-            FROM watchlist_groups
-            WHERE user_id = %s AND LOWER(name) = 'general'
-            """,
-            (user_id,),
-        ).fetchone()
-        if not row:
-            raise RuntimeError("Could not create or find the General watchlist group.")
-        return int(row[0])
+        row = conn.execute("""
+            SELECT id FROM watchlist_groups
+            WHERE user_id = %s AND group_type = %s AND LOWER(name) = 'general'
+        """, (user_id, group_type)).fetchone()
+    if not row:
+        raise RuntimeError("Could not create or find the General watchlist group.")
+    return int(row[0])
 
 
-def list_groups(user_id: int) -> list[tuple[int, str, int]]:
-    ensure_general_group(user_id)
+def list_groups(user_id: int, group_type: str = "movie") -> list[tuple[int, str, int]]:
+    group_type = _validate_group_type(group_type)
+    ensure_general_group(user_id, group_type)
     with get_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT g.id, g.name,
-                   (COUNT(DISTINCT w.id) + COUNT(DISTINCT s.id))::int AS item_count
-            FROM watchlist_groups AS g
-            LEFT JOIN watchlist AS w
-              ON w.user_id = g.user_id AND w.group_id = g.id
-            LEFT JOIN tracked_shows AS s
-              ON s.user_id = g.user_id AND s.group_id = g.id
-            WHERE g.user_id = %s
-            GROUP BY g.id, g.name
-            ORDER BY CASE WHEN LOWER(g.name) = 'general' THEN 0 ELSE 1 END,
-                     LOWER(g.name)
-            """,
-            (user_id,),
-        ).fetchall()
-    return [(int(row[0]), str(row[1]), int(row[2])) for row in rows]
+        if group_type == "movie":
+            rows = conn.execute("""
+                SELECT g.id, g.name, COUNT(DISTINCT w.id)::int
+                FROM watchlist_groups g LEFT JOIN watchlist w
+                  ON w.user_id = g.user_id AND w.group_id = g.id
+                WHERE g.user_id = %s AND g.group_type = %s
+                GROUP BY g.id, g.name
+                ORDER BY CASE WHEN LOWER(g.name) = 'general' THEN 0 ELSE 1 END, LOWER(g.name)
+            """, (user_id, group_type)).fetchall()
+        else:
+            rows = conn.execute("""
+                SELECT g.id, g.name, COUNT(DISTINCT s.id)::int
+                FROM watchlist_groups g LEFT JOIN tracked_shows s
+                  ON s.user_id = g.user_id AND s.group_id = g.id
+                WHERE g.user_id = %s AND g.group_type = %s
+                GROUP BY g.id, g.name
+                ORDER BY CASE WHEN LOWER(g.name) = 'general' THEN 0 ELSE 1 END, LOWER(g.name)
+            """, (user_id, group_type)).fetchall()
+    return [(int(r[0]), str(r[1]), int(r[2])) for r in rows]
 
 
-def get_group(user_id: int, group_id: int) -> tuple[int, str] | None:
+def get_group(user_id: int, group_id: int, group_type: str = "movie") -> tuple[int, str] | None:
+    group_type = _validate_group_type(group_type)
     with get_connection() as conn:
-        row = conn.execute(
-            """
-            SELECT id, name
-            FROM watchlist_groups
-            WHERE user_id = %s AND id = %s
-            """,
-            (user_id, group_id),
-        ).fetchone()
-    return (int(row[0]), str(row[1])) if row else None
-
-
-def find_group(user_id: int, name: str) -> tuple[int, str] | None:
-    with get_connection() as conn:
-        row = conn.execute(
-            """
-            SELECT id, name
-            FROM watchlist_groups
-            WHERE user_id = %s AND LOWER(name) = LOWER(%s)
-            """,
-            (user_id, name.strip()),
-        ).fetchone()
-    return (int(row[0]), str(row[1])) if row else None
-
-
-def create_group(user_id: int, name: str) -> tuple[int, str] | None:
-    """Create a group; return None if a case-insensitive duplicate exists."""
-    ensure_general_group(user_id)
-    with get_connection() as conn:
-        row = conn.execute(
-            """
-            INSERT INTO watchlist_groups (user_id, name)
-            VALUES (%s, %s)
-            ON CONFLICT DO NOTHING
-            RETURNING id, name
-            """,
-            (user_id, name.strip()),
-        ).fetchone()
-    return (int(row[0]), str(row[1])) if row else None
-
-
-def delete_group(user_id: int, group_id: int) -> tuple[bool, int, str | None]:
-    """Delete a non-General group and move all its library items to General atomically."""
-    with get_connection() as conn:
-        group = conn.execute(
-            """
+        row = conn.execute("""
             SELECT id, name FROM watchlist_groups
-            WHERE user_id = %s AND id = %s
-            """,
-            (user_id, group_id),
-        ).fetchone()
+            WHERE user_id = %s AND id = %s AND group_type = %s
+        """, (user_id, group_id, group_type)).fetchone()
+    return (int(row[0]), str(row[1])) if row else None
+
+
+def find_group(user_id: int, name: str, group_type: str = "movie") -> tuple[int, str] | None:
+    group_type = _validate_group_type(group_type)
+    with get_connection() as conn:
+        row = conn.execute("""
+            SELECT id, name FROM watchlist_groups
+            WHERE user_id = %s AND group_type = %s AND LOWER(name) = LOWER(%s)
+        """, (user_id, group_type, name.strip())).fetchone()
+    return (int(row[0]), str(row[1])) if row else None
+
+
+def create_group(user_id: int, name: str, group_type: str = "movie") -> tuple[int, str] | None:
+    group_type = _validate_group_type(group_type)
+    ensure_general_group(user_id, group_type)
+    with get_connection() as conn:
+        row = conn.execute("""
+            INSERT INTO watchlist_groups (user_id, name, group_type)
+            VALUES (%s, %s, %s) ON CONFLICT DO NOTHING RETURNING id, name
+        """, (user_id, name.strip(), group_type)).fetchone()
+    return (int(row[0]), str(row[1])) if row else None
+
+
+def rename_group(user_id: int, group_id: int, name: str, group_type: str = "movie") -> str:
+    group_type = _validate_group_type(group_type)
+    clean_name = str(name).strip()
+    with get_connection() as conn:
+        group = conn.execute("""
+            SELECT name FROM watchlist_groups
+            WHERE user_id = %s AND id = %s AND group_type = %s
+        """, (user_id, group_id, group_type)).fetchone()
+        if not group:
+            return "missing"
+        if str(group[0]).casefold() == "general":
+            return "protected"
+        duplicate = conn.execute("""
+            SELECT 1 FROM watchlist_groups
+            WHERE user_id = %s AND group_type = %s AND LOWER(name) = LOWER(%s) AND id <> %s
+        """, (user_id, group_type, clean_name, group_id)).fetchone()
+        if duplicate:
+            return "duplicate"
+        conn.execute("""
+            UPDATE watchlist_groups SET name = %s
+            WHERE user_id = %s AND id = %s AND group_type = %s
+        """, (clean_name, user_id, group_id, group_type))
+    return "renamed"
+
+
+def delete_group(user_id: int, group_id: int, group_type: str = "movie") -> tuple[bool, int, str | None]:
+    group_type = _validate_group_type(group_type)
+    with get_connection() as conn:
+        group = conn.execute("""
+            SELECT id, name FROM watchlist_groups
+            WHERE user_id = %s AND id = %s AND group_type = %s
+        """, (user_id, group_id, group_type)).fetchone()
         if not group:
             return False, 0, None
-
-        group_name = str(group[1])
-        if group_name.casefold() == "general":
-            return False, 0, group_name
-
-        general = conn.execute(
-            """
+        name = str(group[1])
+        if name.casefold() == "general":
+            return False, 0, name
+        general = conn.execute("""
             SELECT id FROM watchlist_groups
-            WHERE user_id = %s AND LOWER(name) = 'general'
-            """,
-            (user_id,),
-        ).fetchone()
+            WHERE user_id = %s AND group_type = %s AND LOWER(name) = 'general'
+        """, (user_id, group_type)).fetchone()
         if not general:
             raise RuntimeError("The General group is missing.")
+        if group_type == "movie":
+            moved = conn.execute("""
+                UPDATE watchlist SET group_id = %s
+                WHERE user_id = %s AND group_id = %s RETURNING movie_id
+            """, (int(general[0]), user_id, group_id)).fetchall()
+        else:
+            moved = conn.execute("""
+                UPDATE tracked_shows SET group_id = %s, updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND group_id = %s RETURNING id
+            """, (int(general[0]), user_id, group_id)).fetchall()
+        conn.execute("""
+            DELETE FROM watchlist_groups
+            WHERE user_id = %s AND id = %s AND group_type = %s
+        """, (user_id, group_id, group_type))
+    return True, len(moved), name
 
-        moved_rows = conn.execute(
-            """
-            UPDATE watchlist
-            SET group_id = %s
-            WHERE user_id = %s AND group_id = %s
-            RETURNING movie_id
-            """,
-            (int(general[0]), user_id, group_id),
-        ).fetchall()
-        moved_shows = conn.execute(
-            """
-            UPDATE tracked_shows
-            SET group_id = %s, updated_at = CURRENT_TIMESTAMP
-            WHERE user_id = %s AND group_id = %s
-            RETURNING id
-            """,
-            (int(general[0]), user_id, group_id),
-        ).fetchall()
-        conn.execute(
-            "DELETE FROM watchlist_groups WHERE user_id = %s AND id = %s",
-            (user_id, group_id),
-        )
-    return True, len(moved_rows) + len(moved_shows), group_name
+
+def move_movie(user_id: int, movie_id: int, target_group_id: int) -> bool:
+    with get_connection() as conn:
+        row = conn.execute("""
+            UPDATE watchlist AS w SET group_id = g.id
+            FROM watchlist_groups AS g
+            WHERE w.user_id = %s AND w.movie_id = %s
+              AND g.user_id = w.user_id AND g.id = %s AND g.group_type = 'movie'
+            RETURNING w.movie_id
+        """, (user_id, movie_id, target_group_id)).fetchone()
+    return row is not None
 
 
 def add_movie(
@@ -557,7 +598,7 @@ def add_movie(
         group = conn.execute(
             """
             SELECT name FROM watchlist_groups
-            WHERE user_id = %s AND id = %s
+            WHERE user_id = %s AND id = %s AND group_type = 'movie'
             """,
             (user_id, group_id),
         ).fetchone()
@@ -607,7 +648,7 @@ def get_watchlist_page(
         group = conn.execute(
             """
             SELECT name FROM watchlist_groups
-            WHERE user_id = %s AND id = %s
+            WHERE user_id = %s AND id = %s AND group_type = 'movie'
             """,
             (user_id, group_id),
         ).fetchone()
@@ -898,7 +939,7 @@ def add_tracked_show(
         group = conn.execute(
             """
             SELECT name FROM watchlist_groups
-            WHERE user_id = %s AND id = %s
+            WHERE user_id = %s AND id = %s AND group_type = 'shows'
             """,
             (user_id, group_id),
         ).fetchone()
@@ -1306,6 +1347,7 @@ def move_tracked_show(
               AND s.id = %s
               AND g.user_id = s.user_id
               AND g.id = %s
+              AND g.group_type = 'shows'
             RETURNING s.id
             """,
             (user_id, tracked_show_id, target_group_id),
