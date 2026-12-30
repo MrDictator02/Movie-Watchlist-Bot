@@ -45,5 +45,40 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         ))
 
 
+    async def test_another_user_cannot_open_or_select_private_search_results(self):
+        for callback_data in ("v3results:private1", "v3pick:private1:0"):
+            with self.subTest(callback_data=callback_data):
+                query = type("CallbackQuery", (), {
+                    "data": callback_data,
+                    "from_user": type("User", (), {"id": 8})(),
+                    "answer": AsyncMock(),
+                    "edit_message_text": AsyncMock(),
+                })()
+                context = type("Context", (), {
+                    "user_data": {
+                        "v3_search_sessions": {
+                            "private1": {
+                                "user_id": 7,
+                                "content_type": "series",
+                                "query": "Private Series",
+                                "results": [{"id": 101, "name": "Private Title"}],
+                            }
+                        }
+                    }
+                })()
+                update = type("Update", (), {"callback_query": query})()
+
+                with patch.object(
+                    v3_handlers, "get_series_details", new=AsyncMock()
+                ) as get_details:
+                    await v3_handlers.v3_callback_router(update, context)
+
+                query.answer.assert_awaited_once()
+                rendered = query.edit_message_text.await_args.args[0]
+                self.assertIn("expired", rendered.lower())
+                self.assertNotIn("Private Title", rendered)
+                get_details.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
