@@ -1901,6 +1901,7 @@ def get_library_page(
     content_type: str | None = None,
     limit: int = 10,
     offset: int = 0,
+    status_filter: str = "all",
 ) -> tuple[list[tuple[str, int, str, int | None, str, int, int | None, str, int]], int]:
     """Return a combined, newest-first page of movies, series and anime.
 
@@ -1912,6 +1913,13 @@ def get_library_page(
         content_type = None
     if content_type not in {None, "movie", "series", "anime", "shows"}:
         raise ValueError("Unsupported library content type.")
+    allowed_statuses = {
+        "all", "watched", "unwatched", "plan_to_watch", "watching",
+        "completed", "on_hold", "dropped",
+    }
+    status_filter = str(status_filter or "all").strip().lower()
+    if status_filter not in allowed_statuses:
+        raise ValueError("Unsupported library status filter.")
     limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
 
@@ -1969,6 +1977,7 @@ def get_library_page(
                 OR content_type = %s
                 OR (%s::TEXT = 'shows' AND content_type IN ('series', 'anime'))
             )
+              AND (%s::TEXT = 'all' OR status = %s)
             ORDER BY sort_at DESC, content_type, item_id DESC
             LIMIT %s OFFSET %s
             """,
@@ -1976,6 +1985,7 @@ def get_library_page(
                 user_id, group_id, group_id,
                 user_id, group_id, group_id,
                 content_type, content_type, content_type,
+                status_filter, status_filter,
                 limit, offset,
             ),
         ).fetchall()
@@ -1984,13 +1994,18 @@ def get_library_page(
             SELECT
                 (SELECT COUNT(*) FROM watchlist AS w
                  WHERE w.user_id = %s
-                   AND (%s::BIGINT IS NULL OR w.group_id = %s))
+                   AND (%s::BIGINT IS NULL OR w.group_id = %s)
+                   AND (%s::TEXT = 'all' OR status = %s))
                 +
                 (SELECT COUNT(*) FROM tracked_shows AS s
                  WHERE s.user_id = %s
-                   AND (%s::BIGINT IS NULL OR s.group_id = %s))
+                   AND (%s::BIGINT IS NULL OR s.group_id = %s)
+                   AND (%s::TEXT = 'all' OR s.status = %s))
             """,
-            (user_id, group_id, group_id, user_id, group_id, group_id),
+            (
+                user_id, group_id, group_id, status_filter, status_filter,
+                user_id, group_id, group_id, status_filter, status_filter,
+            ),
         ).fetchone()
 
     if content_type is not None:
@@ -2003,8 +2018,9 @@ def get_library_page(
                     SELECT COUNT(*) FROM watchlist
                     WHERE user_id = %s
                       AND (%s::BIGINT IS NULL OR group_id = %s)
+                      AND (%s::TEXT = 'all' OR status = %s)
                     """,
-                    (user_id, group_id, group_id),
+                    (user_id, group_id, group_id, status_filter, status_filter),
                 ).fetchone()
             elif content_type == "shows":
                 count_row = conn.execute(
@@ -2012,8 +2028,9 @@ def get_library_page(
                     SELECT COUNT(*) FROM tracked_shows
                     WHERE user_id = %s
                       AND (%s::BIGINT IS NULL OR group_id = %s)
+                      AND (%s::TEXT = 'all' OR status = %s)
                     """,
-                    (user_id, group_id, group_id),
+                    (user_id, group_id, group_id, status_filter, status_filter),
                 ).fetchone()
             else:
                 count_row = conn.execute(
@@ -2022,8 +2039,9 @@ def get_library_page(
                     WHERE user_id = %s
                       AND (%s::BIGINT IS NULL OR group_id = %s)
                       AND content_type = %s
+                      AND (%s::TEXT = 'all' OR status = %s)
                     """,
-                    (user_id, group_id, group_id, content_type),
+                    (user_id, group_id, group_id, content_type, status_filter, status_filter),
                 ).fetchone()
 
     parsed = [
