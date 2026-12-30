@@ -97,6 +97,101 @@ def init_db() -> None:
             """
         )
 
+        # V3 tables: series and anime share the existing user-owned groups.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tracked_shows (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                group_id BIGINT NOT NULL,
+                provider TEXT NOT NULL CHECK (provider IN ('tmdb', 'anilist')),
+                content_type TEXT NOT NULL CHECK (content_type IN ('series', 'anime')),
+                external_id BIGINT NOT NULL CHECK (external_id > 0),
+                title TEXT NOT NULL,
+                release_year INTEGER,
+                poster_path TEXT,
+                status TEXT NOT NULL DEFAULT 'plan_to_watch'
+                    CHECK (status IN ('plan_to_watch', 'watching', 'completed', 'on_hold', 'dropped')),
+                total_episodes INTEGER CHECK (total_episodes IS NULL OR total_episodes >= 0),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT tracked_shows_provider_type_check CHECK (
+                    (provider = 'tmdb' AND content_type = 'series')
+                    OR (provider = 'anilist' AND content_type = 'anime')
+                ),
+                CONSTRAINT tracked_shows_user_provider_external_key
+                    UNIQUE (user_id, provider, content_type, external_id),
+                CONSTRAINT tracked_shows_user_id_id_key UNIQUE (user_id, id),
+                CONSTRAINT tracked_shows_user_group_fkey
+                    FOREIGN KEY (user_id, group_id)
+                    REFERENCES watchlist_groups (user_id, id)
+                    ON DELETE RESTRICT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS tracked_shows_user_group_created_idx
+            ON tracked_shows (user_id, group_id, created_at DESC)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS episode_progress (
+                user_id BIGINT NOT NULL,
+                tracked_show_id BIGINT NOT NULL,
+                season_number INTEGER NOT NULL DEFAULT 0 CHECK (season_number >= 0),
+                episode_number INTEGER NOT NULL CHECK (episode_number > 0),
+                watched BOOLEAN NOT NULL DEFAULT TRUE,
+                watched_at TIMESTAMPTZ,
+                PRIMARY KEY (user_id, tracked_show_id, season_number, episode_number),
+                CONSTRAINT episode_progress_show_owner_fkey
+                    FOREIGN KEY (user_id, tracked_show_id)
+                    REFERENCES tracked_shows (user_id, id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS episode_progress_show_watched_idx
+            ON episode_progress (user_id, tracked_show_id, watched)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS episode_reminders (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL,
+                tracked_show_id BIGINT NOT NULL,
+                season_number INTEGER NOT NULL DEFAULT 0 CHECK (season_number >= 0),
+                episode_number INTEGER NOT NULL CHECK (episode_number > 0),
+                airing_at TIMESTAMPTZ NOT NULL,
+                scheduled_at TIMESTAMPTZ NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sent', 'failed', 'cancelled')),
+                sent_at TIMESTAMPTZ,
+                attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+                last_error TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT episode_reminders_unique_airing
+                    UNIQUE (user_id, tracked_show_id, season_number, episode_number, airing_at),
+                CONSTRAINT episode_reminders_show_owner_fkey
+                    FOREIGN KEY (user_id, tracked_show_id)
+                    REFERENCES tracked_shows (user_id, id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS episode_reminders_due_idx
+            ON episode_reminders (scheduled_at)
+            WHERE status = 'pending'
+            """
+        )
+
         # Safe for the original schema: the new column is initially nullable.
         conn.execute(
             "ALTER TABLE watchlist ADD COLUMN IF NOT EXISTS group_id BIGINT"
@@ -194,10 +289,13 @@ def list_groups(user_id: int) -> list[tuple[int, str, int]]:
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT g.id, g.name, COUNT(w.movie_id)::int AS movie_count
+            SELECT g.id, g.name,
+                   (COUNT(DISTINCT w.id) + COUNT(DISTINCT s.id))::int AS item_count
             FROM watchlist_groups AS g
             LEFT JOIN watchlist AS w
               ON w.user_id = g.user_id AND w.group_id = g.id
+            LEFT JOIN tracked_shows AS s
+              ON s.user_id = g.user_id AND s.group_id = g.id
             WHERE g.user_id = %s
             GROUP BY g.id, g.name
             ORDER BY CASE WHEN LOWER(g.name) = 'general' THEN 0 ELSE 1 END,
@@ -286,11 +384,20 @@ def delete_group(user_id: int, group_id: int) -> tuple[bool, int, str | None]:
             """,
             (int(general[0]), user_id, group_id),
         ).fetchall()
+        moved_shows = conn.execute(
+            """
+            UPDATE tracked_shows
+            SET group_id = %s, updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND group_id = %s
+            RETURNING id
+            """,
+            (int(general[0]), user_id, group_id),
+        ).fetchall()
         conn.execute(
             "DELETE FROM watchlist_groups WHERE user_id = %s AND id = %s",
             (user_id, group_id),
         )
-    return True, len(moved_rows), group_name
+    return True, len(moved_rows) + len(moved_shows), group_name
 
 
 def add_movie(
