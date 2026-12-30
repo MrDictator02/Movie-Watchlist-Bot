@@ -160,3 +160,22 @@ References:
 - TMDb TV external IDs endpoint reference: https://developers.themoviedb.org/3/tv/get-tv-external-ids
 - TVmaze show lookup documentation: https://www.tvmaze.com/api
 - TVmaze lookup example and 404/301 behavior: https://www.tvmaze.com/threads/4/api-changelog
+
+
+### Follow-up: alternative free TV airing-data providers (2026-12-31)
+
+- **TheTVDB:** its signup page presents a "Free - requires attribution" project option, but its API documentation describes access through negotiated licensing or user-supported subscriptions, and its support guidance says project keys require one of those access models. The public material reviewed does not clearly establish unconditional, no-payment access for this bot. Do not assume it is free or apply/integrate without confirming the exact project terms in writing.
+- **EpisoDate:** its API documentation says air dates are returned in GMT and licenses API use under CC BY-SA. This has the same ShareAlike compatibility issue as TVmaze; the reviewed documentation also does not establish a dependable exact episode start timestamp suitable for reminders. Not selected.
+- **TV Guide API:** offers a no-card free key with 500 calls/day, but its current pricing page limits the free key to yesterday's schedules. Upcoming/live schedules, next-airing data, and linking a scheduled programme to its show/episode require the paid Live plan. Its terms also say some show/episode data is sourced from TVmaze under CC BY-SA. Not suitable for free upcoming episode reminders.
+- **Starlite TV feeds:** free UTC schedule feeds with commercial use allowed under attribution were found, but they cover only Starlite's own 13 channels, not a general catalogue of tracked TV series. Not suitable as the bot's general episode-airing provider.
+- **Decision:** no alternative reviewed in this pass meets all three requirements together: ₹0 access to upcoming data, clear compatible data-use permission, and trustworthy episode-level start timestamps/timezones with adequate coverage. Do not integrate a provider or enable TV-series reminders. Continue using TMDb for episode dates only; never invent a time. Revisit only if a provider's terms and free-tier scope clearly qualify or an approved source is found.
+- **No application code, database, production settings, or reminder scheduling was changed by this research.
+
+References:
+- TheTVDB API access and licensing: https://www.thetvdb.com/api-information/signup ; https://github.com/thetvdb/v4-api ; https://support.thetvdb.com/kb/faq.php?id=62
+- EpisoDate API and CC BY-SA terms: https://www.episodate.com/api
+- TV Guide API free-tier scope and pricing: https://tvguideapi.com/pricing
+- TV Guide API data-use terms and upstream data licensing: https://tvguideapi.com/terms
+- Starlite TV developer feeds and terms: https://starlitetv.com/developers
+
+This is a technical screening, not legal advice or provider authorization.
