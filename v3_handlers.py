@@ -547,7 +547,12 @@ async def v3_callback_router(
     try:
         if action == "hist" and len(data) == 2:
             if data[1] == "home":
-                await query.edit_message_text("Use /start to open the main menu.")
+                await query.edit_message_text(
+                    "📜 Watched History",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+                    ]),
+                )
                 return
             await _show_history(query.message, user_id, int(data[1]))
             return
