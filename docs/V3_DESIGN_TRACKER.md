@@ -100,7 +100,7 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - [x] Send the request to contact@anilist.co (user-confirmed; mailbox verification and exact sent timestamp not available in this review).
 - [ ] Record AniList's written response and any conditions.
 - [ ] Review Kitsu's official API terms and test catalogue/episode/airing coverage.
-- [ ] Review MyAnimeList's official API agreement and developer registration requirements.
+- [x] Screen MyAnimeList's official API documentation entry points and developer registration requirements (full agreement text still unavailable; legal gate remains open).
 - [ ] Exclude providers whose terms prohibit competing trackers.
 - [ ] Select a provider only after both legal-use and technical checks pass.
 
@@ -231,3 +231,25 @@ References:
 - Kitsu official Terms of Service (content could not be reviewed in this pass): https://kitsu.io/terms
 
 This is a preliminary technical screening, not legal advice or provider authorization.
+
+
+### Follow-up: MyAnimeList official API screening (2026-12-31)
+
+- **Overall decision: CANDIDATE ONLY — NOT APPROVED FOR INTEGRATION.** The official API documentation and registration pages are published at the URLs below, but those pages could not be retrieved in this research environment. The actual API License and Developer Agreement text is presented during application registration and was not independently obtained or reviewed. Do not accept the agreement, register an app, make live requests, or integrate MAL until the exact agreement is reviewed and confirms this bot's third-party tracker use is permitted.
+- **Developer registration:** MAL provides an API application-registration flow under the account's API settings. Available setup guidance indicates that an application must be registered to obtain its own Client ID (and, where applicable, Client Secret); the registration form asks for project/app details and acceptance of the API License and Developer Agreement. Some setup guidance reports that applications may be reviewed and access may be terminated for non-compliance, but that detail was not confirmed from a directly accessible official page in this pass.
+- **Public catalogue access:** MAL API v2 is documented as supporting anime search, anime details, ranking and seasonal/catalogue endpoints. Public catalogue requests use the registered application's Client ID; OAuth is required for user-specific/private list access and write operations. The official reference URLs are known, but endpoint details were cross-checked using developer-library documentation rather than a successfully opened official reference page.
+- **OAuth / user data:** MAL's authorization flow is OAuth 2.0. If V3 only reads public catalogue data, per-user MAL OAuth may not be needed. If V3 wants to read or edit a user's MAL list, each user would need to authorize the bot; tokens must be stored separately per user and never shared across users. Avoid adding account linking unless it is genuinely required.
+- **Technical fit:** MAL's API can provide anime metadata and catalogue search. The available field descriptions include episode count, status, start/end dates and broadcast information, but no dependable episode-level release timestamp/timezone has been established. Treat MAL as a possible catalogue source only; do not use date-only or recurring broadcast metadata as a confirmed per-episode airing timestamp.
+- **₹0 condition:** No evidence of a required paid subscription was found for basic developer API registration, but this does not establish unrestricted free use. The API agreement may impose use, display, attribution, caching, redistribution, commercial-use or competing-service restrictions. Those conditions remain unknown until the actual agreement is reviewed.
+- **No scraping fallback:** Do not substitute Jikan or direct website scraping for the official API. Jikan is an unofficial scraper/parser, not an authorization path from MAL, and its own terms and upstream compatibility would need separate review.
+- **Next gate:** obtain the exact current API License and Developer Agreement text (from the registration flow or a written response from MAL), then check explicitly whether a Telegram bot that maintains its own independent per-user anime progress database is permitted; clarify commercial/non-commercial status, attribution, cache/retention, redistribution, and any app review requirement. If the agreement is ambiguous, ask MAL for written confirmation before proceeding.
+- **No application code, database, provider IDs, production configuration, or reminder scheduling changed.**
+
+References:
+- MAL official API v2 reference: https://myanimelist.net/apiconfig/references/api/v2
+- MAL official OAuth authorization reference: https://myanimelist.net/apiconfig/references/authorization
+- MAL official API application registration: https://myanimelist.net/apiconfig/create
+- Developer-library cross-check for public Client ID access and OAuth per-user flow (secondary, not a substitute for MAL's terms): https://pkg.go.dev/github.com/dmji/go-myanimelist
+- Developer setup notes describing registration and agreement acceptance (secondary): https://github.com/nurkholiqansori/Get-API-MyAnimeList
+
+This is a preliminary screening, not legal advice or provider authorization.
