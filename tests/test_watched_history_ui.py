@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import v3_handlers
+
+
+class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_page_shows_content_types_and_next_button(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        rows = [
+            ("movie", "tmdb", 101, "Example Movie", 2024, 1, None),
+            ("anime", "anilist", 202, "Example Anime", 2023, 8, None),
+            ("series", "tmdb", 303, "Example Series", 2022, 3, None),
+        ]
+
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=(rows, 7))
+        ):
+            await v3_handlers._show_history(message, 7, 0)
+
+        message.edit_text.assert_awaited_once()
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("Watched History", text)
+        self.assertIn("🎬 Movie: Example Movie (2024)", text)
+        self.assertIn("🎌 Anime: Example Anime (2023)", text)
+        self.assertIn("📺 Series: Example Series (2022)", text)
+        self.assertIn("8 episode(s) watched", text)
+        buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in buttons for button in row]
+        self.assertIn("hist:5", callbacks)
+        self.assertIn("hist:home", callbacks)
+        self.assertNotIn("hist:0", callbacks)
+
+    async def test_later_page_shows_previous_without_next_when_at_end(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=([], 7))
+        ):
+            await v3_handlers._show_history(message, 7, 5)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("You haven't watched anything yet.", text)
+        buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in buttons for button in row]
+        self.assertIn("hist:0", callbacks)
+        self.assertIn("hist:home", callbacks)
+        self.assertNotIn("hist:10", callbacks)
+
+    async def test_empty_history_has_no_pagination_buttons(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=([], 0))
+        ):
+            await v3_handlers._show_history(message, 7, 0)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("0 title(s)", text)
+        self.assertIn("You haven't watched anything yet.", text)
+        buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in buttons for button in row]
+        self.assertEqual(callbacks, ["hist:home"])
+
+
+if __name__ == "__main__":
+    unittest.main()
