@@ -42,7 +42,7 @@ from database import (
     remove_movie,
     toggle_watched,
 )
-from tmdb import discover_movies, format_movie, get_movie_genres, get_random_popular_movie, search_movie
+from tmdb import discover_movies, format_movie, get_movie_details, get_movie_genres, get_random_popular_movie, search_movie
 from v3_handlers import anime_command, episode_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 
@@ -295,7 +295,15 @@ async def _send_movie_details(
     message: Any,
     movie: dict[str, Any],
     token: str,
+    session: aiohttp.ClientSession | None = None,
 ) -> None:
+    movie_id = int(movie.get("id") or 0)
+    if movie_id > 0:
+        try:
+            details = await get_movie_details(movie_id, session=session)
+            movie = {**movie, **details}
+        except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError, ValueError):
+            logger.warning("Could not load extended TMDb details for movie %s", movie_id, exc_info=True)
     text = format_movie(movie)
     keyboard = InlineKeyboardMarkup(
         [[InlineKeyboardButton("➕ Add to Watchlist", callback_data=f"ad:{token}")]]
@@ -546,6 +554,7 @@ async def _search_command(
                 update.effective_message,
                 movies[0],
                 token,
+                session=context.application.bot_data.get("tmdb_session"),
             )
             return
 
@@ -816,7 +825,7 @@ async def callback_router(
             search_state = _get_search_session(context, search_token)
             assert search_state is not None
             search_state["selected_movie"] = movie
-            await _send_movie_details(message, movie, search_token)
+            await _send_movie_details(message, movie, search_token, session=context.application.bot_data.get("tmdb_session"))
             return
 
         if action == "druntimes" and len(data) == 1:
@@ -1035,7 +1044,7 @@ async def callback_router(
                 await query.edit_message_reply_markup(reply_markup=None)
             except BadRequest:
                 pass
-            await _send_movie_details(message, movie, token)
+            await _send_movie_details(message, movie, token, session=context.application.bot_data.get("tmdb_session"))
             return
 
         if action == "sp" and len(data) == 3:
