@@ -129,3 +129,19 @@ Research references:
 - TVmaze episode airtime policy, source priority, timezone handling and `airstamp`: https://www.tvmaze.com/faq/15/episodes
 - Trakt show `airs` metadata: https://docs.trakt.tv/reference/getshowssummary
 - Trakt calendar dates are UTC: https://developer.trakt.tv/docs/about-calendars
+
+### TVmaze matching and zero-cost compatibility review
+
+- **Matching result:** TVmaze's public show lookup supports IMDb, TheTVDB and legacy TVRage IDs; it does not document a direct TMDb-ID lookup. The current V3 TV tracking records TMDb IDs only. TMDb's TV external IDs endpoint can provide IMDb and TheTVDB IDs where available, which could bridge some shows to TVmaze without title-only guessing.
+- **Safe matching flow if adopted:** first obtain TMDb external IDs; use an exact IMDb/TheTVDB lookup where present; if no shared external ID exists, offer TVmaze search candidates for explicit user confirmation. Never auto-link solely on a fuzzy title match. Store the chosen TVmaze ID as a separate provider mapping rather than replacing the existing TMDb ID.
+- **Coverage limitation:** some TMDb shows will have no usable shared external ID or no TVmaze match. Those shows must remain tracked normally but receive no TVmaze-based exact-time reminder unless the mapping is safely confirmed.
+- **Zero-cost status:** TVmaze's public API is free, requires no API key for public endpoints, and documents a limit of 20 requests per 10 seconds per IP. It is best-effort with shared servers; this is not an uptime guarantee.
+- **License review:** TVmaze's current plan comparison explicitly lists the free public API as CC BY-SA, requiring attribution and ShareAlike. TVmaze staff forum answers also state commercial use is permitted when complying with CC BY-SA. This project must assess how to attribute the data and make any adapted/derived TVmaze data available under compatible ShareAlike terms. Keep the bot's independently written source code and user progress separate from provider data. This is a design assessment, not legal advice; no integration is approved by this note.
+- **Decision:** TVmaze remains a technically possible, zero-price candidate but is **not yet selected**. Do not call its API from production, add provider IDs to user records, or schedule TV-series reminders until the project confirms license compatibility and tests representative show mappings.
+- **Current implementation check:** tracked_shows stores the TMDb external ID for TV series, and tmdb.py currently fetches TV details without external IDs. An exact mapping would require a separate TMDb external-IDs request or a supported append response, plus a new provider mapping field/table if adopted. No code or database changes were made for this investigation.
+
+Research references:
+- TVmaze public API endpoints and supported external-ID lookups: https://www.tvmaze.com/api
+- TVmaze free plan, rate limits and licensing: https://www.tvmaze.com/api/plans
+- TVmaze episode airtime policy and timestamp semantics: https://www.tvmaze.com/faq/15/episodes
+- TVmaze staff clarification on CC BY-SA use: https://www.tvmaze.com/threads/7008/clarification-on-cc-by-sa-40-licensing-and-adapted-datasets
