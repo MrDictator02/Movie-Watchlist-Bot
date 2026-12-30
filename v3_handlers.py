@@ -114,90 +114,81 @@ async def _show_library(
     group_id: int,
     offset: int = 0,
 ) -> None:
-    kind = None if content_type == "all" else content_type
+    """Render the separate Series & Anime library."""
+    if content_type not in {"shows", "series", "anime"}:
+        await message.edit_text("Invalid shows filter. Use /shows.")
+        return
+
     rows, total = await asyncio.to_thread(
         get_library_page,
         user_id,
         group_id or None,
-        kind,
+        content_type,
         LIBRARY_PAGE_SIZE,
         offset,
     )
-    labels = {
-        "all": "All",
-        "movie": "Movies",
-        "series": "Series",
-        "anime": "Anime",
-    }
-    title = f"📚 Library — {labels[content_type]}"
+    labels = {"shows": "All Shows", "series": "Series", "anime": "Anime"}
+    title = f"📺 Shows — {labels[content_type]}"
+
     if group_id:
         groups = await asyncio.to_thread(list_groups, user_id)
         group_name = next((name for gid, name, _ in groups if gid == group_id), None)
         if group_name is None:
-            await message.edit_text("That group is no longer available. Use /library again.")
+            await message.edit_text("That group is no longer available. Use /shows again.")
             return
-        title += f" ({group_name})"
+        title += f" · {group_name}"
 
     total_pages = max(1, (total + LIBRARY_PAGE_SIZE - 1) // LIBRARY_PAGE_SIZE)
-    page = min(offset // LIBRARY_PAGE_SIZE, total_pages - 1)
-    if page != offset // LIBRARY_PAGE_SIZE:
+    page = min(max(0, offset // LIBRARY_PAGE_SIZE), total_pages - 1)
+    page_offset = page * LIBRARY_PAGE_SIZE
+    if page_offset != offset:
         rows, total = await asyncio.to_thread(
             get_library_page,
             user_id,
             group_id or None,
-            kind,
+            content_type,
             LIBRARY_PAGE_SIZE,
-            page * LIBRARY_PAGE_SIZE,
+            page_offset,
         )
 
-    lines = [title, f"{total} item(s)", ""]
-    if not rows:
-        lines.append("🍿 Nothing here yet. Use /search, /series or /anime to add something.")
-    for item_type, item_id, name, year, status, watched, total_eps, group_name in rows:
-        year_text = f" ({year})" if year else ""
-        if item_type == "movie":
-            detail = "✅ Watched" if status == "watched" else "🍿 Unwatched"
-            icon = "🎬"
-        else:
-            detail = status.replace("_", " ").title()
-            if total_eps is not None:
-                detail += f" · {watched}/{total_eps} episodes"
-            else:
-                detail += f" · {watched} watched"
-            icon = "📺" if item_type == "series" else "🎌"
-        group_text = f" · {group_name}" if not group_id else ""
-        lines.append(f"{icon} {name[:100]}{year_text} [ID: {item_id}]\n   {detail}{group_text}")
-
-    filter_row = [
-        InlineKeyboardButton(
-            label,
-            callback_data=f"lib:{filter_type}:{group_id}:0",
-        )
-        for filter_type, label in (
-            ("all", "All"),
-            ("movie", "Movies"),
-            ("series", "Series"),
-            ("anime", "Anime"),
-        )
-    ]
-    keyboard = [filter_row]
-    for item_type, item_id, name, year, status, watched, total_eps, group_name in rows:
-        if item_type == "movie":
-            continue
-        status_buttons = [
-            InlineKeyboardButton("Plan", callback_data=f"v3st:{item_id}:plan_to_watch"),
-            InlineKeyboardButton("Watching", callback_data=f"v3st:{item_id}:watching"),
-            InlineKeyboardButton("Done", callback_data=f"v3st:{item_id}:completed"),
+    lines = [title, f"{total} title(s)", ""]
+    keyboard: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton("All Shows", callback_data=f"lib:shows:{group_id}:0"),
+            InlineKeyboardButton("Series", callback_data=f"lib:series:{group_id}:0"),
+            InlineKeyboardButton("Anime", callback_data=f"lib:anime:{group_id}:0"),
         ]
-        status_buttons.append(
-            InlineKeyboardButton("Hold", callback_data=f"v3st:{item_id}:on_hold")
+    ]
+
+    if not rows:
+        lines.append("Nothing here yet. Add a TV series with /series or anime with /anime.")
+    for item_type, item_id, name, year, status, watched, total_eps, item_group in rows:
+        icon = "📺" if item_type == "series" else "🎌"
+        year_text = f" ({year})" if year else ""
+        status_text = status.replace("_", " ").title()
+        if total_eps is not None:
+            progress = f"{watched}/{total_eps} eps"
+        else:
+            progress = f"{watched} eps watched"
+        group_text = f" · {item_group}" if not group_id else ""
+        lines.append(
+            f"{icon} {name[:100]}{year_text} [ID: {item_id}]\n"
+            f"   {status_text} · {progress}{group_text}"
         )
-        status_buttons.append(
-            InlineKeyboardButton("Drop", callback_data=f"v3st:{item_id}:dropped")
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    "📖 Episodes",
+                    callback_data=f"v3ep:{item_id}:{content_type}:{group_id}:{page_offset}",
+                ),
+                InlineKeyboardButton(
+                    "⚙️ Status",
+                    callback_data=f"v3sm:{item_id}:{content_type}:{group_id}:{page_offset}",
+                ),
+            ]
         )
-        keyboard.append(status_buttons)
-        keyboard.append([InlineKeyboardButton("📖 Episodes", callback_data=f"v3ep:{item_id}:0")])
-    nav = []
+
+    nav: list[InlineKeyboardButton] = []
     if page > 0:
         nav.append(
             InlineKeyboardButton(
@@ -214,6 +205,10 @@ async def _show_library(
         )
     if nav:
         keyboard.append(nav)
+
+    keyboard.append(
+        [InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{content_type}")]
+    )
     await message.edit_text(
         "\n".join(lines),
         reply_markup=InlineKeyboardMarkup(keyboard),
@@ -221,49 +216,106 @@ async def _show_library(
     )
 
 
-async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    group_id = 0
-    if context.args:
-        group_name = " ".join(context.args).strip()
-        group = await asyncio.to_thread(find_group, update.effective_user.id, group_name)
+async def _show_library_group_picker(
+    message: Any,
+    user_id: int,
+    content_type: str = "shows",
+) -> None:
+    """Show group choices without mixing movie and show libraries."""
+    label = {"shows": "all shows", "series": "series", "anime": "anime"}.get(
+        content_type, "all shows"
+    )
+    groups = await asyncio.to_thread(list_groups, user_id)
+    keyboard = [[
+        InlineKeyboardButton(
+            "📚 All groups",
+            callback_data=f"lib:{content_type}:0:0",
+        )
+    ]]
+    for group_id, name, _count in groups:
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"📁 {name}",
+                    callback_data=f"lib:{content_type}:{group_id}:0",
+                )
+            ]
+        )
+    await message.edit_text(
+        f"Choose a group to view your {label}:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def _show_status_menu(
+    message: Any,
+    tracked_show_id: int,
+    content_type: str,
+    group_id: int,
+    offset: int,
+) -> None:
+    """Show status choices only after the user opens a title's status menu."""
+    rows = [
+        [
+            InlineKeyboardButton(
+                "📌 Plan to Watch",
+                callback_data=f"v3st:{tracked_show_id}:p:{content_type}:{group_id}:{offset}",
+            ),
+            InlineKeyboardButton(
+                "▶️ Watching",
+                callback_data=f"v3st:{tracked_show_id}:w:{content_type}:{group_id}:{offset}",
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "✅ Completed",
+                callback_data=f"v3st:{tracked_show_id}:c:{content_type}:{group_id}:{offset}",
+            ),
+            InlineKeyboardButton(
+                "⏸ On Hold",
+                callback_data=f"v3st:{tracked_show_id}:h:{content_type}:{group_id}:{offset}",
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                "🚫 Dropped",
+                callback_data=f"v3st:{tracked_show_id}:d:{content_type}:{group_id}:{offset}",
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                "⬅️ Back",
+                callback_data=f"lib:{content_type}:{group_id}:{offset}",
+            )
+        ],
+    ]
+    await message.edit_text(
+        "Choose a tracking status:",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
+async def shows_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user_id = update.effective_user.id
+    group_name = " ".join(context.args or []).strip()
+    if group_name:
+        group = await asyncio.to_thread(find_group, user_id, group_name)
         if not group:
             await update.effective_message.reply_text(
                 f"Group '{group_name}' was not found. Use /groups."
             )
             return
-        group_id = group[0]
-        loading = await update.effective_message.reply_text("📚 Loading this group...")
-        await _show_library(
-            loading,
-            update.effective_user.id,
-            "all",
-            group_id,
-            0,
-        )
+        loading = await update.effective_message.reply_text("📺 Loading shows...")
+        await _show_library(loading, user_id, "shows", group[0], 0)
         return
-    groups = await asyncio.to_thread(list_groups, update.effective_user.id)
-    keyboard = [
-        [
-            InlineKeyboardButton(
-                f"📁 {name} ({count})",
-                callback_data=f"lib:all:{gid}:0",
-            )
-        ]
-        for gid, name, count in groups
-    ]
-    keyboard.insert(
-        0,
-        [
-            InlineKeyboardButton(
-                "All groups",
-                callback_data="lib:all:0:0",
-            )
-        ],
-    )
-    await update.effective_message.reply_text(
-        "📚 Choose a group, or view all groups:",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+
+    loading = await update.effective_message.reply_text("📺 Loading shows...")
+    await _show_library_group_picker(loading, user_id, "shows")
+
+
+async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Backward-compatible alias for /shows."""
+    await shows_command(update, context)
 
 
 async def episode_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
