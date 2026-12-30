@@ -85,6 +85,8 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
             await discover_movies("popular", page=0, session=session)
         with self.assertRaises(ValueError):
             await discover_movies("upcoming", region="IND", session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("upcoming", region="ÉU", session=session)
         self.assertEqual(session.calls, [])
 
     async def test_movie_genre_catalogue_uses_tmdb_genre_endpoint(self):
