@@ -49,6 +49,13 @@ class FakeSession:
 
 
 class ApiHttpReliabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_retry_attempts_cannot_exceed_global_bound(self):
+        with self.assertRaisesRegex(ValueError, "between 1 and 3"):
+            await request_json(
+                None, "GET", "https://provider.invalid/test",
+                provider="test provider", timeout=1, max_attempts=4,
+            )
+
     async def test_retries_transient_server_error_then_succeeds(self):
         session = FakeSession([
             FakeResponse(status=503),
