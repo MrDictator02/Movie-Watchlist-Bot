@@ -56,7 +56,7 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - Search opens simple command instructions for movies, TV series and anime.
 - My Lists now opens one combined library with All Items, Movies, Series & Anime, Series and Anime filters, plus separate Favourites and Watched History views.
 - Discover opens Popular, Top Rated, Upcoming and Now Playing movie collections with five results per page, inline movie details and pagination. Upcoming and Now Playing use India (IN) as the initial region default.
-- **Settings implemented on V3 branch:** users can turn episode reminders on or off. Existing users default to ON to preserve current behaviour; turning reminders off cancels pending/leased reminders and prevents new ones being scheduled. Reminder lead time remains 30 minutes and display timezone is IST.
+- **Settings implemented on V3 branch:** users can turn anime episode reminders on or off. Existing users default to ON to preserve current behaviour; turning reminders off cancels pending/leased reminders and prevents new ones being scheduled. Anime reminder lead time remains 30 minutes and display timezone is IST. TV-series reminder scheduling is not yet implemented.
 - Unified-library episode and status actions now preserve the All Items filter, and movie watched toggles preserve the selected group filter. Series/anime search results, details and group selection now include Back/Home navigation.
 - CI is required before treating the menu changes as verified.
 
