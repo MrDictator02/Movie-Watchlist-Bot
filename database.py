@@ -1034,6 +1034,22 @@ def set_episode_watched(
                 tracked_show_id,
             ),
         ).fetchone()
+        if row and watched:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET status = 'cancelled',
+                    claimed_by = NULL,
+                    claimed_until = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s
+                  AND tracked_show_id = %s
+                  AND season_number = %s
+                  AND episode_number = %s
+                  AND status = 'pending'
+                """,
+                (user_id, tracked_show_id, season_number, episode_number),
+            )
     return bool(row[0]) if row else None
 
 
@@ -1068,6 +1084,22 @@ def toggle_episode_watched(
             """,
             (season_number, episode_number, user_id, tracked_show_id),
         ).fetchone()
+        if row and bool(row[0]):
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET status = 'cancelled',
+                    claimed_by = NULL,
+                    claimed_until = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s
+                  AND tracked_show_id = %s
+                  AND season_number = %s
+                  AND episode_number = %s
+                  AND status = 'pending'
+                """,
+                (user_id, tracked_show_id, season_number, episode_number),
+            )
     return bool(row[0]) if row else None
 
 
