@@ -47,7 +47,8 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 
 ### Next actions
 
-- [ ] Draft and send the AniList permission request; record the exact response and any conditions.
+- [x] Draft the AniList permission request (prepared in this handoff; not sent).
+- [ ] Send the request to contact@anilist.co and record the exact response and any conditions.
 - [ ] Review Kitsu's official API terms and test catalogue/episode/airing coverage.
 - [ ] Review MyAnimeList's official API agreement and developer registration requirements.
 - [ ] Exclude providers whose terms prohibit competing trackers.
