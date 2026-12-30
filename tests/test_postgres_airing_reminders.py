@@ -224,6 +224,32 @@ class PostgresAiringReminderTests(unittest.TestCase):
         anime = next(row for row in history if row[0] == "anime" and row[2] == self.external_id)
         self.assertEqual(anime[5], 1)
 
+    def test_reminder_preferences_toggle_and_prevent_scheduling(self):
+        self.assertTrue(database.get_user_settings(self.user_id)["episode_reminders_enabled"])
+        airing_at = datetime.now(timezone.utc) + timedelta(hours=2)
+        self.assertEqual(
+            database.sync_anime_airing_schedule(self.user_id, self.show_id, [(77, airing_at)]),
+            (1, 0),
+        )
+        self.assertFalse(database.set_episode_reminders_enabled(self.user_id, False))
+        self.assertFalse(database.get_user_settings(self.user_id)["episode_reminders_enabled"])
+        with database.get_connection() as conn:
+            status = conn.execute(
+                "SELECT status FROM episode_reminders WHERE user_id = %s AND tracked_show_id = %s AND episode_number = 77",
+                (self.user_id, self.show_id),
+            ).fetchone()
+        self.assertEqual(status[0], "cancelled")
+        self.assertEqual(
+            database.sync_anime_airing_schedule(self.user_id, self.show_id, [(78, airing_at)]),
+            (0, 0),
+        )
+        self.assertTrue(database.set_episode_reminders_enabled(self.user_id, True))
+        self.assertTrue(database.get_user_settings(self.user_id)["episode_reminders_enabled"])
+        self.assertEqual(
+            database.sync_anime_airing_schedule(self.user_id, self.show_id, [(78, airing_at)]),
+            (1, 0),
+        )
+
     def test_migration_sync_cancel_claim_and_mark_sent(self):
         # Running the migration again must be safe and preserve the saved show.
         database.init_db()
