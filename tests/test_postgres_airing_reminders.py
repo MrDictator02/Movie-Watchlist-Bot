@@ -87,6 +87,34 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.assertEqual(movie_total, 1)
         self.assertEqual([row[0] for row in movie_rows], ["movie"])
 
+    def test_unified_library_combines_movies_and_anime_with_group_ids(self):
+        movie_id = int(time.time_ns() % 2_000_000_000) + 1
+        result, _ = database.add_movie(
+            self.user_id,
+            movie_id,
+            "Unified Library Movie",
+            2026,
+            None,
+            self.group_id,
+        )
+        self.assertEqual(result, "added")
+
+        rows, total = database.get_library_page(
+            self.user_id, None, "all", 20, 0
+        )
+        by_type = {row[0]: row for row in rows}
+        self.assertEqual(total, 2)
+        self.assertEqual(set(by_type), {"movie", "anime"})
+        self.assertEqual(by_type["movie"][1], movie_id)
+        self.assertEqual(by_type["movie"][8], self.group_id)
+        self.assertEqual(by_type["anime"][8], self.group_id)
+
+        movie_rows, movie_total = database.get_library_page(
+            self.user_id, None, "movie", 20, 0
+        )
+        self.assertEqual(movie_total, 1)
+        self.assertEqual([row[0] for row in movie_rows], ["movie"])
+
     def test_movie_history_survives_removal_and_restores_on_readd(self):
         movie_id = int(time.time_ns() % 2_000_000_000) + 1
         result, _ = database.add_movie(
