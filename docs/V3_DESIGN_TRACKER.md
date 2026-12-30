@@ -652,3 +652,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Compared `main` with `feature/v3-series-anime`: GitHub reports the branches as **diverged**, with the feature branch 300 commits ahead and 1 commit behind at this checkpoint. The current `main` head is `501377841efecb720bebf2ff535080f111ad8c0e`; the feature branch contains the V3 work and remains separate.
 - The one main-only commit adds `.github/workflows/telegram-delivery-test.yml`. The feature branch also adds a workflow at that path, but its implementation differs: feature checks out the repository and runs the tested `telegram_delivery_test.py`; main embeds a separate inline urllib implementation. This same-path divergence needs deliberate reconciliation before any future PR or branch synchronization.
 - No merge, rebase, cherry-pick from main, force push, PR creation, deployment, or production action was performed. The feature branch remains isolated until the user explicitly authorizes a merge/release step.
+
+
+### Follow-up: movie navigation and menu layout (2026-12-31)
+
+- Reworked the Discover Movies menu into four rows of two buttons (Popular, Top Rated, Upcoming, Now Playing, Genre, Release Year, Runtime, Surprise Me), with Home kept as a separate navigation row.
+- Reworked My Lists into a four-by-two grid. Movies now opens the movie-specific group picker; Series & Anime opens the V3 series/anime group picker, keeping the two content paths separate. Series, Anime, Favourites and Watched History remain directly accessible.
+- Added an explicit Back button to the movie group picker and a Back to groups button on each movie watchlist page.
+- Code commit: `dd14d9df358bcf91ab670d05b56e4735b4c63864`.
+- **Verification:** GitHub Actions run [52849813033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52849813033) completed its compile and unit/PostgreSQL integration test steps successfully. The log reports **103 tests, OK**.
+- **Scope:** feature branch only. No merge, deployment, production change, database operation, Telegram message, or reminder scheduling work was performed. The Render test-service isolation gate remains unresolved.
