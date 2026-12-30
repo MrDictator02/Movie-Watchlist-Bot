@@ -514,3 +514,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Verification:** CI for this commit is pending; do not mark these two new tests as passed until the workflow succeeds.
 - Also confirmed TMDb series client tests passed in CI run `52832158479` (Python compilation and offline unit tests succeeded).
 - **Scope:** test-only, feature branch. No production changes, merge, deployment, or reminder scheduling work.
+
+
+### Follow-up: Discover country-code validation (2026-12-31)
+
+- Review found that Discover accepted any two Unicode alphabetic characters as a country code, although TMDb expects an ASCII ISO-style two-letter code.
+- Tightened validation to require exactly two ASCII letters and added a regression test proving a non-ASCII value is rejected before any network request.
+- Code commit: `f292ea3751fefe58bd9b14fdaba29223874f67ac`; test commit: `bad1fc0c3a5f6f20248723405c996fef94d32754`.
+- **Verification:** callback-ownership CI run `52834271599` passed (compilation and offline tests), including the new episode-toggle and legacy status ownership tests. CI for the newer Discover validation test commit is queued/pending.
+- **Scope:** one small validation fix plus tests on the feature branch. No merge, deployment, production change, or reminder work.
