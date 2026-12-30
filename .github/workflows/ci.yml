@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - feature/v3-series-anime
 
 jobs:
   compile:
