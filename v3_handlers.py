@@ -67,6 +67,8 @@ async def _search_content(
         "query": query,
         "results": [],
     }
+    while len(sessions) > 8:
+        sessions.pop(next(iter(sessions)))
     status = await update.effective_message.reply_text(
         "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList") + "..."
     )
