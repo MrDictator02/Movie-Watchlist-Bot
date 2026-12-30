@@ -386,13 +386,19 @@ async def start_command(
 ) -> None:
     await update.effective_message.reply_text(
         "🎬 Welcome to Movie Watchlist Bot!\n\n"
-        "/search movie name — Search and choose a movie\n"
-        "/add movie name — Same interactive add flow\n"
-        "/watchlist — Choose a watchlist group\n"
+        "MOVIES\n"
+        "/search movie name — Search and add a movie\n"
+        "/watchlist — Browse movie watchlists\n\n"
+        "SERIES & ANIME\n"
+        "/series title — Search for a TV series\n"
+        "/anime title — Search for anime\n"
+        "/library — Browse movies, series and anime\n"
+        "Open a series or anime in the library to track episodes.\n\n"
+        "GROUPS\n"
         "/groups — View your groups\n"
         "/newgroup name — Create a group\n"
-        "/deletegroup name — Delete a group (movies move to General)\n\n"
-        "To mark a movie watched or remove it, open /watchlist and use its buttons."
+        "/deletegroup name — Delete a group (items move to General)\n\n"
+        "Use the buttons in /library to update show status and episode progress."
     )
 
 
