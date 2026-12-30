@@ -485,3 +485,5 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Test commit: `9d3abc6b2718a0e38554be39c2c206ae9447bdcf`.
 - **Verification:** CI pending for this test commit.
 - **Scope:** test-only, feature branch; production remains untouched.
+
+- **CI correction:** run `52832963142` exposed two test assertions that expected no optional keyword arguments, while the existing message helper correctly passes Telegram's `reply_markup=None` and `disable_web_page_preview=True`. Updated the tests to assert the rendered recovery message independently of those helper options. Corrective test commit: `9cf325a8828fb446e0b88c2a3880b3290876489c`; rerun CI before marking verified.
