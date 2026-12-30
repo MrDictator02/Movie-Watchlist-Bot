@@ -167,8 +167,9 @@ async def search_series(
         results = data.get("results", [])
         if not isinstance(results, list):
             results = []
+        valid_results = [item for item in results if isinstance(item, dict)]
         return {
-            "results": [item for item in results if isinstance(item, dict)],
+            "results": valid_results,
             "page": _safe_int(data.get("page"), page, 500) or page,
             "total_pages": _safe_int(data.get("total_pages"), 1, 500) or 1,
             "total_results": _safe_int(data.get("total_results"), len(valid_results)),
