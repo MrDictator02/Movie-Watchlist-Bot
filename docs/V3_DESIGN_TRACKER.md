@@ -458,3 +458,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 - Added TMDb TV-series client tests for search endpoint/pagination, series details, season episodes, invalid IDs/pages, and defensive rating/date formatting. This covers series search and episode browsing only; reminder scheduling remains out of scope.
 - Additional test commit: `303d64ec9f36a074e423dfc83ebd846d50a45735`. Latest-commit CI verification is pending.
+
+
+### Follow-up: V3 episode and status callback ownership checks (2026-12-31)
+
+- Added UI regression tests confirming that an episode screen does not fetch provider data for a show not owned by the requesting Telegram user.
+- Added callback tests confirming another user cannot open a saved show's episode browser or status menu.
+- Test commit: `f01a89c9a82d893a3b02c14463a8c337067167b6`.
+- **Verification:** latest commit CI pending; do not mark these tests passed until GitHub Actions completes.
+- **Scope:** test-only change on `feature/v3-series-anime`; no production changes, merge, deployment, or reminder scheduling work.
