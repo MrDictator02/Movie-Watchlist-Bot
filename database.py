@@ -1073,8 +1073,11 @@ def claim_due_episode_reminders(
         rows = conn.execute(
             """
             WITH due AS (
-                SELECT r.id
+                SELECT r.id, s.title, s.content_type
                 FROM episode_reminders AS r
+                JOIN tracked_shows AS s
+                  ON s.id = r.tracked_show_id
+                 AND s.user_id = r.user_id
                 WHERE (
                     (r.status = 'pending' AND r.scheduled_at <= CURRENT_TIMESTAMP)
                     OR
@@ -1082,7 +1085,7 @@ def claim_due_episode_reminders(
                 )
                   AND r.airing_at > CURRENT_TIMESTAMP
                 ORDER BY r.scheduled_at, r.id
-                FOR UPDATE SKIP LOCKED
+                FOR UPDATE OF r SKIP LOCKED
                 LIMIT %s
             )
             UPDATE episode_reminders AS r
@@ -1092,13 +1095,10 @@ def claim_due_episode_reminders(
                 attempt_count = r.attempt_count + 1,
                 updated_at = CURRENT_TIMESTAMP
             FROM due
-            JOIN tracked_shows AS s
-              ON s.id = r.tracked_show_id
             WHERE r.id = due.id
-              AND s.user_id = r.user_id
             RETURNING r.id, r.user_id, r.tracked_show_id,
                       r.season_number, r.episode_number,
-                      s.title, s.content_type, r.airing_at
+                      due.title, due.content_type, r.airing_at
             """,
             (batch_size, worker_id, lease_seconds),
         ).fetchall()
