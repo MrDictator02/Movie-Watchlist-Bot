@@ -42,6 +42,7 @@ from database import (
     toggle_watched,
 )
 from tmdb import format_movie, search_movie
+from v3_handlers import anime_command, library_command, series_command, v3_callback_router
 from utils import validate_group_name
 
 load_dotenv()
@@ -904,6 +905,10 @@ def main() -> None:
     application.add_handler(CommandHandler("start", start_command))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("search", search_command))
+    application.add_handler(CommandHandler("series", series_command))
+    application.add_handler(CommandHandler("anime", anime_command))
+    application.add_handler(CommandHandler("library", library_command))
+    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|lib):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
     application.add_handler(CommandHandler("watchlist", watchlist_command))
