@@ -45,5 +45,19 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(callbacks, ["hm:discover"])
 
 
+    def test_movie_details_keyboard_has_home_navigation(self):
+        markup = bot._movie_details_keyboard(
+            "token",
+            {"id": 101},
+            (False, None),
+        )
+        callbacks = [
+            button.callback_data
+            for row in markup.inline_keyboard
+            for button in row
+        ]
+        self.assertIn("hm:home", callbacks)
+
+
 if __name__ == "__main__":
     unittest.main()
