@@ -51,6 +51,7 @@ from database import (
 from tmdb import discover_movies, format_movie, get_movie_details, get_movie_genres, get_random_popular_movie, search_movie
 from v3_handlers import anime_command, episode_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
+from telegram_security import is_valid_callback_data
 
 load_dotenv()
 
@@ -797,7 +798,10 @@ async def callback_router(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     query = update.callback_query
-    if query is None or not query.data:
+    if query is None:
+        return
+    if not is_valid_callback_data(query.data):
+        await query.answer("Invalid button. Please reopen the menu.", show_alert=True)
         return
 
     data = query.data.split(":")

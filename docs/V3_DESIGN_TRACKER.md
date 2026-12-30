@@ -571,3 +571,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 4. Run full test suite and compile on the latest branch head; record exact counts and run URL.
 5. Recheck release configuration and secret exposure without printing secret values.
 6. Produce the final release handover. No merge/deployment/production action is authorized.
+
+
+### Follow-up: Telegram callback payload hardening (2026-12-31)
+
+- **Audit result:** existing movie and V3 callback paths scope search state to Telegram's per-user context and perform user-scoped database operations for watchlists, groups, tracked shows, episode progress, preferences, and settings. Existing V3 regression tests cover cross-user search/session and show ownership attempts.
+- **Defence-in-depth change:** both callback routers now reject empty, non-string, or over-64-byte UTF-8 callback payloads before parsing or performing actions. Rejected payloads receive a generic alert; callback contents are not echoed or logged.
+- **Regression coverage:** added boundary tests for 64/65-byte ASCII payloads, multibyte UTF-8 payloads, empty/non-string inputs, and both routers' early rejection behavior.
+- **Scope:** isolated branch `security/chat3-telegram-callback-hardening`; no production, merge, deployment, reminder, or secret changes.
+- **Verification:** local execution was not available in this GitHub-only editing session. CI must run on the branch before integration; do not claim tests passed until then.
