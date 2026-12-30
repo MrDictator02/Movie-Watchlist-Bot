@@ -209,6 +209,14 @@ class PostgresAiringReminderTests(unittest.TestCase):
                 7,
             )
         )
+        # A later schedule refresh must not reopen reminders for watched eps.
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            later_airings,
+        )
+        self.assertEqual((added, cancelled), (0, 0))
+
         with database.get_connection() as conn:
             watched_statuses = conn.execute(
                 """
