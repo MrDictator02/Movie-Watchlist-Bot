@@ -425,3 +425,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 - GitHub Actions Python CI run `52829875973` completed successfully. Python compilation and offline unit tests passed, including the movie-details Home-button test.
 - The browsing/navigation review in this batch covered movie details, Discover empty states, V3 search-session expiry limits, watched-history exit navigation, and active callback routing.
+
+
+### Follow-up: stale Watched History page recovery (2026-12-31)
+
+- **Bug found:** if watched-history entries were removed while a user was viewing an older page, an old Telegram pagination button could point beyond the new last page and show an empty result page.
+- **Fix:** clamp requested history offsets to the last available page and build Previous/Next buttons from the corrected page.
+- **Regression coverage:** added a test that simulates a stale page request and verifies the last available page and correct navigation are rendered.
+- **Commits:** implementation `3b0f89f566d339ce5a894f109a47be5b63b5d01a`; test `f2c84d6cdb1ae5aa0600b0ade8765652e106d58e`.
+- **Verification:** GitHub Actions CI pending; do not mark this fix verified until the run completes.
+- **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
