@@ -142,13 +142,26 @@ def init_db() -> None:
             """
         )
 
-        # Give every legacy show its own matching Series & Anime group. Movie
-        # rows retain their original group IDs; existing show progress is kept.
+        # Copy the pre-split group catalogue exactly once. Existing show rows
+        # are then remapped to their matching show-only group IDs. The migration
+        # marker prevents future movie groups from leaking into the show section.
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("""
+            WITH first_split AS (
+                INSERT INTO schema_migrations (version)
+                VALUES ('20261231_split_movie_show_groups')
+                ON CONFLICT DO NOTHING
+                RETURNING version
+            )
             INSERT INTO watchlist_groups (user_id, name, group_type)
-            SELECT DISTINCT old.user_id, old.name, 'shows'
+            SELECT old.user_id, old.name, 'shows'
             FROM watchlist_groups AS old
-            JOIN tracked_shows AS s ON s.user_id = old.user_id AND s.group_id = old.id
+            CROSS JOIN first_split
             WHERE old.group_type = 'movie'
             ON CONFLICT DO NOTHING
         """)
@@ -162,11 +175,6 @@ def init_db() -> None:
             WHERE s.user_id = old_group.user_id
               AND s.group_id = old_group.id
               AND old_group.group_type = 'movie'
-        """)
-        conn.execute("""
-            INSERT INTO watchlist_groups (user_id, name, group_type)
-            SELECT DISTINCT user_id, 'General', 'shows' FROM tracked_shows
-            ON CONFLICT DO NOTHING
         """)
         conn.execute(
             """
