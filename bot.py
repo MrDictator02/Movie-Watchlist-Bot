@@ -41,7 +41,7 @@ from database import (
     remove_movie,
     toggle_watched,
 )
-from tmdb import discover_movies, format_movie, search_movie
+from tmdb import discover_movies, format_movie, get_movie_genres, search_movie
 from v3_handlers import anime_command, episode_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 
@@ -152,12 +152,32 @@ def _discover_text(state: dict[str, Any]) -> str:
         "top_rated": "Top Rated Movies",
         "upcoming": "Upcoming Movies",
         "now_playing": "Now Playing in India",
+        "genre": f"{state.get('genre_name', 'Genre')} Movies",
     }
     return (
         f"🧭 {labels.get(state['category'], 'Discover Movies')}\n"
         f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
         "Choose a movie to view its details."
     )
+
+def _genre_keyboard(genres: list[dict[str, Any]]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    row: list[InlineKeyboardButton] = []
+    for genre in genres:
+        genre_id = int(genre.get("id") or 0)
+        name = str(genre.get("name") or "").strip()
+        if genre_id <= 0 or not name:
+            continue
+        row.append(InlineKeyboardButton(name[:40], callback_data=f"dgen:{genre_id}"))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    return InlineKeyboardMarkup(rows)
+
+
 
 
 def _movie_label(movie: dict[str, Any]) -> str:
@@ -721,6 +741,7 @@ async def callback_router(
                         [InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated")],
                         [InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming")],
                         [InlineKeyboardButton("🎟 Now Playing (India)", callback_data="dcat:now_playing")],
+                        [InlineKeyboardButton("🎭 Browse by Genre", callback_data="dgenres")],
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
@@ -752,6 +773,49 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "dgenres" and len(data) == 1:
+            genres = await get_movie_genres(
+                session=context.application.bot_data.get("tmdb_session")
+            )
+            await message.edit_text(
+                "🎭 Browse Movies by Genre\\nChoose a genre:",
+                reply_markup=_genre_keyboard(genres),
+            )
+            return
+
+        if action == "dgen" and len(data) == 2:
+            genre_id = int(data[1])
+            genres = await get_movie_genres(
+                session=context.application.bot_data.get("tmdb_session")
+            )
+            genre = next((item for item in genres if int(item.get("id") or 0) == genre_id), None)
+            if genre is None:
+                await _edit_text_or_caption(message, "That genre is no longer available. Open Discover again.")
+                return
+            payload = await discover_movies(
+                "genre", page=1, region="IN", genre_id=genre_id,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
+            if not payload["results"]:
+                await message.edit_text(
+                    f"No {genre['name']} movies found.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Genres", callback_data="dgenres")],
+                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                    ]),
+                )
+                return
+            token = _new_discover_session(context, "genre", payload)
+            state = _get_discover_sessions(context).get(token)
+            assert state is not None
+            state.update({"genre_id": genre_id, "genre_name": str(genre["name"])})
+            await message.edit_text(
+                _discover_text(state),
+                reply_markup=_discover_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
+            return
 
         if action == "dcat" and len(data) == 2:
             category = data[1]
@@ -787,6 +851,7 @@ async def callback_router(
                 return
             payload = await discover_movies(
                 state["category"], page=next_page, region="IN",
+                genre_id=state.get("genre_id"),
                 session=context.application.bot_data.get("tmdb_session"),
             )
             state.update({
