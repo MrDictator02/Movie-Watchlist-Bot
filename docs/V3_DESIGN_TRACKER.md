@@ -272,3 +272,22 @@ References:
 - Read-only endpoint attempts could not be verified by the research environment; no live-test result is claimed.
 
 This is a preliminary technical screening, not legal advice or provider authorization.
+
+### Follow-up: Anica API candidate screening (2026-12-31)
+
+- **Status: PROMISING CANDIDATE FOR A LIMITED READ-ONLY INTEGRATION — NOT APPROVED YET.** Anica's current API terms (last updated 2026-11-25) generally permit third-party apps, websites, bots and integrations using its data, with visible attribution. They explicitly prohibit using its API data to build or maintain a competing anime calendar/release-schedule service, but permit limited schedule displays and episode notifications that supplement another service and do not substantially reproduce Anica's core scheduling functionality. V3 is primarily an independent multi-content watchlist/tracker, not an anime calendar; however, because it includes anime progress and reminders, obtain written confirmation that this exact bot use is permitted before integration.
+- **Potential technical fit:** the API documents anime search/details, episodes, provider-ID lookup (currently MAL IDs), and schedule endpoints. Its response examples include ISO timestamps such as `first_episode_aired_at`, `latest_episode.aired_at`, and `next_episode.aired_at`; schedule examples include an explicit timezone. This is materially better than date-only sources for episode-time reminders, but the documented episode list only promises air dates for already-aired episodes and the next episode; later episodes can have null timestamps. Do not assume complete forward schedules.
+- **Authentication and user friction:** every API endpoint requires a credential. The docs offer personal tokens for the account owner's own scripts/tools and OAuth 2.0 authorization for applications acting for a person. Terms say personal tokens must not be shared and that services for other people must use an application they can authorize. This may require each bot user to have an Anica account and approve the bot; confirm whether public catalogue/schedule access can be served to all bot users without individual Anica accounts. Do not share a personal token or use a single private token for all users.
+- **Rate and stability limits:** documented limits are 2 requests/second, 60/minute and 1,000/hour per token/application. API v1 is described as early and subject to changes; terms provide no uptime or compatibility guarantee. Any future integration would need conservative caching, backoff on 429, and graceful fallback.
+- **Attribution and data rights:** publicly available services using API data must visibly credit Anica and link to anica.jp. API access does not grant ownership or additional rights to anime artwork, trademarks or third-party data; those rights remain with their owners. Poster/artwork reuse therefore needs its own rights review and must not be assumed licensed by the API terms.
+- **Budget:** no paid API tier or fee is stated in the reviewed documentation, but this is not a promise of unlimited/free service. The stated request caps apply.
+- **Decision / next gate:** do not integrate yet. Ask Anica in writing whether a Telegram bot whose primary purpose is a personal watchlist across movies, series and anime, with its own independent user progress database and optional episode notifications, is a permitted supplementary integration under clauses 51–78; whether each end user must authorize an Anica account for public catalogue/schedule lookups; and what attribution and artwork rules apply. If written confirmation is positive, run read-only live tests for representative anime search, provider-ID matching, episode timestamps, schedule coverage and rate-limit handling before selecting it.
+- **No application code, database, provider IDs, production configuration, or reminder scheduling changed.**
+
+References:
+- Anica official API v1 documentation (authentication, scopes, rate limits, search/details, provider lookup, episode and schedule endpoints): https://anica.jp/docs/api
+- Anica API & MCP Terms (permitted integrations, attribution, competing calendar restrictions, application requirements, third-party rights and service availability): https://anica.jp/api-terms
+- Anica Terms of Service (service status and third-party content rights): https://anica.jp/terms
+- Anica API overview and schedule example: https://anica.jp/index.php/mcp-api
+
+This is a preliminary provider screening, not legal advice or provider authorization.
