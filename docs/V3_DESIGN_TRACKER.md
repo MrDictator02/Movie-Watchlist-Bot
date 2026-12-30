@@ -628,3 +628,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Source snapshot secret-pattern review:** inspected all 33 tracked text/source/config/test/documentation files on this branch using high-confidence patterns for GitHub tokens, AWS access keys, Telegram bot tokens, Slack tokens, Stripe live keys, private-key headers, Google API keys and Discord tokens. No matches found. This is a current-snapshot pattern check only; it does not scan full Git history and does not replace GitHub secret scanning/Gitleaks. GitHub's secret-scanning alert API is not available through the connected repository interface, so platform alert status remains unverified.
 - CI emits non-blocking Node.js 20 deprecation warnings for the pinned GitHub Actions majors; no workflow upgrade was made without separately verifying supported action versions.
 - No live service calls, private Telegram message, Render dashboard access, production database operation, deployment, or merge to `main` were performed. Anime and TV-series reminders remain postponed.
+
+
+### Manual Telegram smoke-test workflow prepared (2026-12-31)
+
+- Ported the manually triggered Telegram delivery-check workflow from the newer `main` commit onto `feature/v3-series-anime` as `.github/workflows/telegram-delivery-test.yml`.
+- It runs only on `workflow_dispatch`, has read-only repository permissions, and calls the already tested `telegram_delivery_test.py` using the `TELEGRAM_BOT_TOKEN` and `TELEGRAM_TEST_CHAT_ID` Actions secrets. The script validates that the destination is a private chat and sends exactly one fixed test message.
+- The workflow was **not triggered**. Configure both secrets in GitHub Actions settings before manually running it; no token should be pasted into chat or committed.
+- This is branch-only. No Telegram message, deployment, production change, or merge to `main` was made.
