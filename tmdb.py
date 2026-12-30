@@ -223,7 +223,33 @@ def format_series(series: dict[str, Any]) -> str:
     return f"📺 {title} ({year})\n⭐ Rating: {rating_text}\n\n{overview}"
 
 
-DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing"}
+DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing", "genre"}
+
+
+async def get_movie_genres(
+    session: aiohttp.ClientSession | None = None,
+) -> list[dict[str, Any]]:
+    """Return TMDb's current movie genre catalogue."""
+    api_key = os.getenv("TMDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing TMDB_API_KEY environment variable.")
+    params = {"api_key": api_key, "language": "en-US"}
+
+    async def request(active_session: aiohttp.ClientSession) -> list[dict[str, Any]]:
+        async with active_session.get(
+            f"{TMDB_BASE_URL}/genre/movie/list", params=params
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        if not isinstance(data, dict) or not isinstance(data.get("genres"), list):
+            raise RuntimeError("TMDb returned an unexpected genre response.")
+        return [item for item in data["genres"] if isinstance(item, dict)]
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
 
 
 async def discover_movies(
@@ -231,6 +257,7 @@ async def discover_movies(
     page: int = 1,
     region: str = "IN",
     session: aiohttp.ClientSession | None = None,
+    genre_id: int | None = None,
 ) -> dict[str, Any]:
     """Fetch a paginated TMDb movie-discovery collection."""
     api_key = os.getenv("TMDB_API_KEY")
@@ -239,6 +266,12 @@ async def discover_movies(
     category = str(category).strip().lower()
     if category not in DISCOVER_CATEGORIES:
         raise ValueError("Unsupported movie discovery category.")
+    if category == "genre":
+        if genre_id is None or int(genre_id) <= 0:
+            raise ValueError("A positive genre ID is required for genre discovery.")
+        genre_id = int(genre_id)
+    elif genre_id is not None:
+        raise ValueError("Genre ID can only be used with genre discovery.")
     page = int(page)
     if not 1 <= page <= 500:
         raise ValueError("TMDb page must be between 1 and 500.")
@@ -253,10 +286,14 @@ async def discover_movies(
     }
     if category in {"upcoming", "now_playing"}:
         params["region"] = region
+    if category == "genre":
+        params.update({"with_genres": int(genre_id), "sort_by": "popularity.desc"})
+
+    endpoint = f"{TMDB_BASE_URL}/discover/movie" if category == "genre" else f"{TMDB_BASE_URL}/movie/{category}"
 
     async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
         async with active_session.get(
-            f"{TMDB_BASE_URL}/movie/{category}", params=params
+            endpoint, params=params
         ) as response:
             response.raise_for_status()
             data = await response.json()
