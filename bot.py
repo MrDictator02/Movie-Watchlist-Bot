@@ -390,27 +390,21 @@ async def start_command(
 ) -> None:
     await update.effective_message.reply_text(
         "🎬 Welcome to Movie Watchlist Bot!\n\n"
-        "MOVIES\n"
-        "/search movie name — Search and add a movie\n"
-        "/watchlist — Browse movie watchlists\n\n"
-        "SERIES & ANIME\n"
-        "/series title — Search for a TV series\n"
-        "/anime title — Search for anime\n"
-        "/shows — Browse series and anime, track episodes\n"
-        "/library — Shortcut to /shows\n"
-        "/episode show_id 0 episode watched — Manually track an anime episode\n\n"
-        "GROUPS\n"
-        "/groups — View your groups\n"
-        "/newgroup name — Create a group\n"
-        "/deletegroup name — Delete a group (items move to General)\n\n"
-        "Movies and shows have separate screens. Use the Status button on a show to change its tracking status.",
+        "Choose what you want to do:",
         reply_markup=InlineKeyboardMarkup(
             [
                 [
                     InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
                     InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
                 ],
-                [InlineKeyboardButton("📜 Watched History", callback_data="hist:0"), InlineKeyboardButton("📁 Manage Groups", callback_data="gl")],
+                [
+                    InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+                    InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
+                ],
+                [
+                    InlineKeyboardButton("📚 My Lists", callback_data="hm:mylists"),
+                    InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
+                ],
             ]
         ),
     )
@@ -635,6 +629,73 @@ async def callback_router(
 
     try:
         await query.answer()
+
+        if action == "hm" and len(data) == 2:
+            choice = data[1]
+            if choice == "movies":
+                await _show_group_menu(
+                    message, user_id, edit=True,
+                    intro="🎬 Choose a movie watchlist group:",
+                )
+                return
+            if choice == "mylists":
+                await query.edit_message_text(
+                    "📚 My Lists\\nChoose which list to open:",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🎬 Movie Lists", callback_data="hm:movies")],
+                        [InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows")],
+                        [InlineKeyboardButton("📜 Watched History", callback_data="hist:0")],
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                    ]),
+                )
+                return
+            if choice == "search":
+                await query.edit_message_text(
+                    "🔎 Search\\n\\n"
+                    "Movies: /search title\\n"
+                    "TV series: /series title\\n"
+                    "Anime: /anime title\\n\\n"
+                    "Example: /search Interstellar",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                    ]),
+                )
+                return
+            if choice == "discover":
+                await query.edit_message_text(
+                    "🧭 Discover is not ready yet. We're building it next.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                    ]),
+                )
+                return
+            if choice == "settings":
+                await query.edit_message_text(
+                    "⚙️ Settings are not ready yet. Your current lists and reminders are unchanged.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                    ]),
+                )
+                return
+            if choice == "home":
+                await query.edit_message_text(
+                    "🎬 Movie Watchlist Bot\\nChoose what you want to do:",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
+                            InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
+                        ],
+                        [
+                            InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+                            InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
+                        ],
+                        [
+                            InlineKeyboardButton("📚 My Lists", callback_data="hm:mylists"),
+                            InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
+                        ],
+                    ]),
+                )
+                return
 
         if action == "hm" and len(data) == 2 and data[1] == "movies":
             await _show_group_menu(
