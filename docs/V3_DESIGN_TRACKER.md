@@ -1,0 +1,64 @@
+# Movie Watchlist Bot V3 — Design Tracker
+
+Last updated: 2026-12-30
+
+## Issue #1 — Anime provider permission and compatibility
+
+- **Status:** BLOCKED
+- **Decision:** PARALLEL — request written authorization from AniList while evaluating alternative providers.
+- **Product decision:** Keep anime tracking in V3. Do not remove the feature.
+- **Release gate:** Do not ship an AniList-powered anime tracker unless AniList provides written authorization for this competing tracker use. A commercial-use fee threshold does not remove the separate competing-service restriction.
+- **Deployment:** No deployment, merge to `main`, production configuration change, or database change is authorized by this tracker update.
+
+### Track A — AniList permission
+
+1. Prepare a request describing Movie Watchlist Bot as a cross-media Telegram watchlist with anime search, personal progress tracking, and airing reminders.
+2. Ask AniList to confirm in writing whether this specific use is permitted, and whether any conditions apply (for example, user-account linking/sync, attribution, rate limits, or commercial licensing).
+3. Keep this track blocked until a clear written response is received and reviewed.
+
+Contact listed in AniList's current API terms: contact@anilist.co.
+
+### Track B — Alternative provider evaluation
+
+Initial desk research (not yet legal clearance):
+
+| Provider | Initial finding | Tracker suitability |
+|---|---|---|
+| AniList | Current terms prohibit use in competing anime/manga list or tracker services. | Blocked pending written permission. |
+| Kitsu | Public JSON:API is referenced by current developer tooling; catalogue and episode/schedule coverage need testing. Official tracker-use terms have not yet been verified. | Candidate only; terms review required. |
+| MyAnimeList official API | Official API is a possible route; client registration, OAuth requirements, API license and data-use restrictions need direct review. | Candidate only; terms and implementation review required. |
+| Jikan | Unofficial API parses/scrapes public MyAnimeList pages; read-only and not a source for editing users' MAL lists. | Do not select until MAL/Jikan terms and scraping compatibility are explicitly cleared. |
+| Taizen | Its terms expressly prohibit powering a rival anime/manga tracker. | Rejected. |
+
+### Evaluation checklist
+
+For each candidate, verify before selection:
+- Explicit permission for a third-party watchlist/tracker that stores each bot user's progress in its own database.
+- Commercial/non-commercial conditions, attribution, and redistribution/caching restrictions.
+- API key/OAuth requirements and user-account linking expectations.
+- Search/detail metadata quality, stable IDs, cross-provider mappings, posters and age ratings.
+- Episode numbering, specials, release status, exact airing timestamps and schedule reliability.
+- Rate limits, uptime expectations, pagination, error behavior and provider support.
+- Whether data can be retained as user-entered progress without copying/hoarding provider catalogue data.
+
+### Architecture decision (provisional)
+
+Keep a provider-neutral anime interface. Do not couple V3's user progress/history to a provider's list database. Store only the minimum provider identifiers and permitted metadata; keep per-user watch progress in the bot's own database. Make provider switching possible without losing user progress.
+
+### Next actions
+
+- [ ] Draft and send the AniList permission request; record the exact response and any conditions.
+- [ ] Review Kitsu's official API terms and test catalogue/episode/airing coverage.
+- [ ] Review MyAnimeList's official API agreement and developer registration requirements.
+- [ ] Exclude providers whose terms prohibit competing trackers.
+- [ ] Select a provider only after both legal-use and technical checks pass.
+
+### Research references
+
+- AniList API terms: https://docs.anilist.co/guide/terms-of-use
+- AniList API introduction: https://docs.anilist.co/guide/introduction
+- AniList API contact: contact@anilist.co
+- Jikan API overview and implementation model: https://jikan.moe/
+- Taizen API terms (rival tracker prohibition): https://taizen.moe/terms
+
+This document records a design decision only. It is not legal advice or permission to use any provider.
