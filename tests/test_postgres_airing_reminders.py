@@ -88,6 +88,33 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.assertEqual(movie_total, 1)
         self.assertEqual([row[0] for row in movie_rows], ["movie"])
 
+    def test_library_status_filters_use_movie_watched_flag_and_show_status(self):
+        movie_id = int(time.time_ns() % 2_000_000_000) + 1
+        result, _ = database.add_movie(
+            self.user_id, movie_id, "Status Filter Movie", 2026, None, self.group_id
+        )
+        self.assertEqual(result, "added")
+        self.assertTrue(database.toggle_watched(self.user_id, movie_id, self.group_id))
+
+        watched_rows, watched_total = database.get_library_page(
+            self.user_id, None, "all", 20, 0, "watched"
+        )
+        self.assertEqual(watched_total, 1)
+        self.assertEqual([(row[0], row[1]) for row in watched_rows], [("movie", movie_id)])
+
+        unwatched_rows, unwatched_total = database.get_library_page(
+            self.user_id, None, "all", 20, 0, "unwatched"
+        )
+        self.assertEqual(unwatched_total, 0)
+        self.assertEqual(unwatched_rows, [])
+
+        self.assertTrue(database.set_show_status(self.user_id, self.show_id, "watching"))
+        watching_rows, watching_total = database.get_library_page(
+            self.user_id, None, "all", 20, 0, "watching"
+        )
+        self.assertEqual(watching_total, 1)
+        self.assertEqual([(row[0], row[1]) for row in watching_rows], [("anime", self.show_id)])
+
     def test_unified_library_combines_movies_and_anime_with_group_ids(self):
         movie_id = int(time.time_ns() % 2_000_000_000) + 1
         result, _ = database.add_movie(
