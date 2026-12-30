@@ -221,3 +221,59 @@ def format_series(series: dict[str, Any]) -> str:
         rating_text = "N/A"
     overview = str(series.get("overview") or "No overview available.").strip()
     return f"📺 {title} ({year})\n⭐ Rating: {rating_text}\n\n{overview}"
+
+
+DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing"}
+
+
+async def discover_movies(
+    category: str,
+    page: int = 1,
+    region: str = "IN",
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any]:
+    """Fetch a paginated TMDb movie-discovery collection."""
+    api_key = os.getenv("TMDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing TMDB_API_KEY environment variable.")
+    category = str(category).strip().lower()
+    if category not in DISCOVER_CATEGORIES:
+        raise ValueError("Unsupported movie discovery category.")
+    page = int(page)
+    if not 1 <= page <= 500:
+        raise ValueError("TMDb page must be between 1 and 500.")
+    region = str(region).strip().upper()
+    if len(region) != 2 or not region.isalpha():
+        raise ValueError("Region must be a two-letter country code.")
+
+    params: dict[str, Any] = {
+        "api_key": api_key,
+        "language": "en-US",
+        "page": page,
+    }
+    if category in {"upcoming", "now_playing"}:
+        params["region"] = region
+
+    async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
+        async with active_session.get(
+            f"{TMDB_BASE_URL}/movie/{category}", params=params
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        if not isinstance(data, dict):
+            raise RuntimeError("TMDb returned an unexpected discovery response.")
+        results = data.get("results", [])
+        if not isinstance(results, list):
+            results = []
+        return {
+            "results": results,
+            "page": int(data.get("page") or page),
+            "total_pages": min(int(data.get("total_pages") or 1), 500),
+            "total_results": int(data.get("total_results") or len(results)),
+        }
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
