@@ -638,13 +638,27 @@ async def _search_command(
         )
     except (aiohttp.ClientError, asyncio.TimeoutError):
         logger.exception("TMDb request timed out or failed")
+        token = _new_search_session(
+            context, query_text, {"results": [], "page": 1, "total_pages": 1, "total_results": 0}
+        )
         await status_message.edit_text(
-            "❌ TMDb is taking too long or is temporarily unavailable. Please try again."
+            "❌ TMDb is temporarily unavailable. Your search is saved; try again.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔄 Retry search", callback_data=f"sretry:{token}")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ]),
         )
     except Exception:
         logger.exception("Movie search failed")
+        token = _new_search_session(
+            context, query_text, {"results": [], "page": 1, "total_pages": 1, "total_results": 0}
+        )
         await status_message.edit_text(
-            "❌ Movie search failed. Check TMDB_API_KEY and try again later."
+            "❌ Movie search failed. Check your TMDb connection or API key, then retry.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔄 Retry search", callback_data=f"sretry:{token}")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ]),
         )
 
 
@@ -1355,6 +1369,34 @@ async def callback_router(
                 message,
                 f"📁 Choose where to save {str(movie.get('title') or 'this movie')}:",
                 _add_to_group_keyboard(token, groups),
+            )
+            return
+
+        if action == "sretry" and len(data) == 2:
+            token = data[1]
+            state = _get_search_session(context, token)
+            if not state:
+                await message.edit_text("⌛ This search expired. Please search again.")
+                return
+            payload = await search_movie(
+                state["query"], page=1,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
+            movies = payload.get("results") or []
+            if not movies:
+                await message.edit_text("❌ No movies found. Try a different title.")
+                return
+            state.update({
+                "results": movies,
+                "tmdb_page": int(payload.get("page") or 1),
+                "total_pages": int(payload.get("total_pages") or 1),
+                "total_results": int(payload.get("total_results") or len(movies)),
+                "offset": 0,
+            })
+            await message.edit_text(
+                _search_results_text(state),
+                reply_markup=_search_results_keyboard(token, state),
+                disable_web_page_preview=True,
             )
             return
 
