@@ -411,3 +411,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - GitHub Actions Python CI run `52829583026` completed successfully. Python compilation and offline unit tests passed, including the Watched History Home-button regression test.
 - Static callback review: the active movie, Discover, unified-library, episode, history, and home-menu callback prefixes were checked against their registered routers; no additional unmatched active callback prefix was found in this pass.
 - All changes remain on `feature/v3-series-anime`. No merge, deployment, production changes, or reminder work.
+
+
+### Follow-up: movie-details navigation (2026-12-31)
+
+- **Improvement:** added a Home button to movie details so users can return to the main menu after opening a movie from Search, Discover, Favourites, or Surprise Me.
+- **Regression coverage:** added a test that checks the movie-details keyboard includes the `hm:home` callback.
+- **Commits:** implementation `b09ace98c5979b1cc84a5728335188e9f8dc0f48`; test `bae33428077518d395848f8ee77376e92f803f9a`.
+- **Verification:** previous Watched History navigation CI run `52829583026` passed. CI for this additional movie-details change is pending.
