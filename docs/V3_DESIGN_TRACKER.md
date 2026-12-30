@@ -195,3 +195,23 @@ References:
 - Pricing and endpoint-by-plan matrix: https://tvschedule.org/pricing
 - Show-airings endpoint and UTC timestamp fields: https://tvschedule.org/documentation/show-airings
 - Terms of use, especially Using the data and Accuracy: https://tvschedule.org/terms
+
+
+### Follow-up: streaming-platform release source screening (2026-12-31)
+
+- **Watchmode:** technically relevant catalog API with TMDb/IMDb ID search, episode-level availability, and a releases calendar. Its free Developer plan provides 2,500 credits/month, up to three countries, and non-commercial use with attribution; free-plan caching is limited to 30 days. However, the documented **release dates and change tracking endpoint is paid-plan only**. Therefore it does not meet the requirement for free upcoming streaming-release reminders. It may be reconsidered separately for non-commercial streaming-availability/discovery only, after confirming the bot's use qualifies and respecting attribution, caching, and third-party image restrictions. Do not integrate it for reminders.
+- **MovieCalendar.com:** publishes platform-specific iCal feeds (including Netflix, Disney+, Apple TV+, Prime Video and general TV feeds) and release pages. Its own pages state that the underlying movie/TV data is provided by TMDb and release dates are subject to change. The public material reviewed does not establish a licence or permission for this bot to ingest/reuse its calendar feed; the feed contains release dates, not verified episode start times. Treat as a research reference only, not an approved API/data source. Do not scrape or ingest it absent explicit permission and a compatible TMDb data-use path.
+- **Official platform sources:** Disney+ publishes selected editorial release-date articles; Prime Video's documented Avails API is a partner/content-rights workflow, not an open public consumer schedule API. No general public upcoming-episode feed/API for Netflix, Prime Video, and Disney+ was established in this pass. Public announcements may support manual verification for selected titles, but do not provide adequate automated catalogue coverage.
+- **TVSchedule.org streaming endpoint:** confirms episode/service-level streaming releases, but the free key is limited to yesterday; upcoming dates require a paid tier. Not suitable under ₹0.
+- **Decision:** no streaming source in this pass qualifies for automated V3 reminders under all required conditions: free upcoming access, clear reuse permission, dependable episode-level date/time and timezone, and adequate regional coverage. Continue keeping TV-series reminders disabled. Do not infer exact times from date-only release calendars.
+- **No application code, database, production configuration, or reminder scheduling changed.**
+
+References:
+- Watchmode pricing: https://api.watchmode.com/pricing
+- Watchmode API reference (release dates marked paid; TMDb ID mapping and episode endpoints): https://api.watchmode.com/docs
+- Watchmode API terms (approved use, attribution, 30-day free caching, third-party images): https://api.watchmode.com/tc
+- MovieCalendar calendar feeds: https://www.moviecalendar.com/subscribe
+- MovieCalendar data source statement: https://www.moviecalendar.com/newsletter
+- Prime Video Avails API: https://videocentral.amazon.com/support/prime-video-avails-api
+- Disney+ release articles: https://www.disneyplus.com/en-sg/explore/articles/new-to-disney-plus
+- TVSchedule.org streaming endpoint: https://tvschedule.org/documentation/streaming
