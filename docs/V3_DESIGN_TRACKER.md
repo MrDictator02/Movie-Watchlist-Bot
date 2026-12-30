@@ -465,5 +465,5 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added UI regression tests confirming that an episode screen does not fetch provider data for a show not owned by the requesting Telegram user.
 - Added callback tests confirming another user cannot open a saved show's episode browser or status menu.
 - Test commit: `f01a89c9a82d893a3b02c14463a8c337067167b6`.
-- **Verification:** latest commit CI pending; do not mark these tests passed until GitHub Actions completes.
+- **Verification:** GitHub Actions run `52832750958` passed for test commit `f01a89c9a82d893a3b02c14463a8c337067167b6` (Python compilation and offline unit tests succeeded).
 - **Scope:** test-only change on `feature/v3-series-anime`; no production changes, merge, deployment, or reminder scheduling work.
