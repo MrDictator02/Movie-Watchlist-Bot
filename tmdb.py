@@ -220,4 +220,4 @@ def format_series(series: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         rating_text = "N/A"
     overview = str(series.get("overview") or "No overview available.").strip()
-    return f"📺 {title} ({year})\\n⭐ Rating: {rating_text}\\n\\n{overview}"
+    return f"📺 {title} ({year})\n⭐ Rating: {rating_text}\n\n{overview}"
