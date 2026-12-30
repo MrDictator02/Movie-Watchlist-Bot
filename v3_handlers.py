@@ -11,7 +11,7 @@ from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
-from database import add_tracked_show, find_group, get_library_page, list_groups
+from database import add_tracked_show, find_group, get_library_page, list_groups, set_show_status
 from tmdb import format_series, get_series_details, search_series
 
 
@@ -177,6 +177,15 @@ async def _show_library(
         )
     ]
     keyboard = [filter_row]
+    for item_type, item_id, name, year, status, watched, total_eps, group_name in rows:
+        if item_type == "movie":
+            continue
+        status_buttons = [
+            InlineKeyboardButton("Plan", callback_data=f"v3st:{item_id}:plan_to_watch"),
+            InlineKeyboardButton("Watching", callback_data=f"v3st:{item_id}:watching"),
+            InlineKeyboardButton("Done", callback_data=f"v3st:{item_id}:completed"),
+        ]
+        keyboard.append(status_buttons)
     nav = []
     if page > 0:
         nav.append(
@@ -343,6 +352,20 @@ async def v3_callback_router(
                 )
             else:
                 await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
+            return
+
+        if action == "v3st" and len(data) == 3:
+            tracked_show_id = int(data[1])
+            status = data[2]
+            changed = await asyncio.to_thread(
+                set_show_status, user_id, tracked_show_id, status
+            )
+            if changed:
+                await query.edit_message_text(
+                    f"✅ Tracking status updated to {status.replace('_', ' ').title()}. Open /library to refresh."
+                )
+            else:
+                await query.edit_message_text("That series/anime is no longer in your library.")
             return
 
         if action == "lib" and len(data) == 4:
