@@ -108,26 +108,10 @@ def format_movie(movie: dict[str, Any]) -> str:
     if genre_names:
         lines.append(f"🎭 Genres: {', '.join(genre_names)}")
     overview = str(movie.get("overview") or "No overview available.").strip()
+    # Keep the Telegram detail card compact; long plot summaries obscure actions.
+    if len(overview) > 240:
+        overview = overview[:237].rsplit(" ", 1)[0].rstrip(".,;: ") + "..."
     lines.extend(["", overview])
-
-    external_ids = movie.get("external_ids") or {}
-    imdb_id = external_ids.get("imdb_id") if isinstance(external_ids, dict) else None
-    if imdb_id:
-        lines.extend(["", f"IMDb: https://www.imdb.com/title/{imdb_id}/"])
-
-    videos = movie.get("videos") or {}
-    video_items = videos.get("results", []) if isinstance(videos, dict) else []
-    trailers = [
-        item for item in video_items
-        if isinstance(item, dict)
-        and item.get("site") == "YouTube"
-        and item.get("key")
-        and item.get("type") in {"Trailer", "Teaser"}
-    ]
-    if trailers:
-        trailers.sort(key=lambda item: (item.get("type") != "Trailer", not item.get("official", False)))
-        lines.append(f"▶ Trailer: https://www.youtube.com/watch?v={trailers[0]['key']}")
-    return "\n".join(lines)
 
 async def search_series(
     query: str,
