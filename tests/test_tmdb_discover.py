@@ -227,7 +227,7 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(details["runtime"], 115)
         self.assertEqual(details["external_ids"]["imdb_id"], "tt1234567")
 
-    async def test_movie_formatter_includes_runtime_genres_imdb_and_trailer(self):
+    async def test_movie_formatter_keeps_details_compact_without_external_links(self):
         from tmdb import format_movie
 
         text = format_movie({
@@ -245,8 +245,8 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("Runtime: 118 minutes", text)
         self.assertIn("Genres: Drama, Thriller", text)
-        self.assertIn("https://www.imdb.com/title/tt1234567/", text)
-        self.assertIn("https://www.youtube.com/watch?v=trailer-key", text)
+        self.assertNotIn("imdb.com", text)
+        self.assertNotIn("youtube.com", text)
 
     async def test_movie_formatter_handles_missing_extended_metadata(self):
         from tmdb import format_movie
