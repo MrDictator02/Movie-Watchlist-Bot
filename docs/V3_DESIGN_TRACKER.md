@@ -550,7 +550,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 ### Security / release caveats
 - V2 production and the default branch have not been modified by this work. No merge or deployment was performed.
 - Callback ownership regression tests cover cross-user show access and stale movie preference actions. These are automated unit tests, not a complete independent security audit.
-- `database.py` contains an idempotent startup schema migration and composite owner/group constraints; however, the repository test tree currently has no dedicated database migration integration test file. A live backup/restore rehearsal and migration test against a disposable PostgreSQL database remain outstanding.
+- `database.py` contains an idempotent startup schema migration and composite owner/group constraints. A dedicated disposable-schema PostgreSQL migration suite has now been added on the Chat 1 work branch; its CI execution is pending. A live backup/restore rehearsal remains outstanding and must use a disposable database/snapshot, never production without explicit approval.
 - External TMDb/AniList calls are covered by offline mocks/unit tests; live API behaviour, credentials, rate limits, and provider availability have not been verified in this CI run.
 - The scheduled episode-reminder workflow `.github/workflows/reminders.yml` was removed from this feature branch in commit `b6d012e...` because both anime and TV-series reminders are postponed. Historical reminder-worker code/tests and reminder-related database fields remain; do not invoke or reintroduce them without an explicit product decision. The workflow file was absent on `main` when checked.
 - No secret values were printed or committed during this work; a full repository secret-scanning audit has not been performed.
@@ -566,8 +566,19 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 ### Next exact engineering action
 1. Recheck CI for deletion commit `b6d012e...`.
-2. Add a disposable-PostgreSQL integration test suite for `init_db()` migration and user/group foreign-key isolation; execute against a temporary CI database only.
+2. Chat 1 added `tests/test_postgres_migrations.py` with isolated-schema coverage for fresh install, V2 upgrade/data preservation, idempotent rerun, cross-user composite foreign keys, and transaction rollback. Recheck the dedicated work-branch CI result before integration.
 3. Review all migrations and database write paths, then add/verify rollback documentation without running against production.
 4. Run full test suite and compile on the latest branch head; record exact counts and run URL.
 5. Recheck release configuration and secret exposure without printing secret values.
 6. Produce the final release handover. No merge/deployment/production action is authorized.
+
+
+### Chat 1 — Database migration and safety (2026-12-31)
+
+- **Branch:** `work/chat1-db-migration-safety`, created from starting commit `8926fc00057bcf6db94e580af2f8f34b790d700b`.
+- **Audit:** reviewed the actual `database.py` startup migration, existing PostgreSQL integration-test setup, CI workflow, README migration notes, and this tracker. Existing migration logic already runs through a PostgreSQL connection transaction and uses composite owner/group foreign keys; no production database code rewrite was justified by inspection.
+- **Added:** `tests/test_postgres_migrations.py`. Each test creates a unique disposable PostgreSQL schema and drops it afterward. Coverage includes fresh schema creation, V2 watchlist upgrade with movie/watched-state preservation and history backfill, idempotent second migration preserving custom group assignment, cross-user group/show/progress foreign-key rejection, and transaction rollback when a controlled backfill trigger fails.
+- **CI:** the workflow now runs on the Chat 1 work branch. GitHub Actions run [52837035657](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52837035657) completed with conclusion `success` on commit `3ff6c8cd705851e130a750c1041ce2cfd55c5605`. Python compilation and the combined unit/PostgreSQL integration test step both completed successfully against the PostgreSQL 16 service using `TEST_DATABASE_URL`. The Actions metadata endpoint did not expose the unittest summary/count, so no numeric test count is claimed here.
+- **Safety:** no production database, credentials, secrets, deployment, merge, or reminder behaviour was touched. The test database URL is supplied only by the existing CI environment.
+- **Still deferred:** a real backup/restore rehearsal and production snapshot/restore procedure. These require a separately approved disposable snapshot workflow; no production connection should be used for tests.
+- **Integration:** review and cherry-pick the Chat 1 branch commit(s) into the feature branch only after its CI run passes. Do not merge to `main` or deploy.
