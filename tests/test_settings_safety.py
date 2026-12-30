@@ -13,6 +13,7 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
             "from_user": type("User", (), {"id": 17})(),
             "answer": AsyncMock(),
             "edit_message_text": AsyncMock(),
+            "message": type("Message", (), {"edit_text": AsyncMock()})(),
         })()
         update = type("Update", (), {"callback_query": query})()
 
