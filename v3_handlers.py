@@ -61,12 +61,15 @@ async def _search_content(
             return
 
         token = _session_token()
-        _sessions(context)[token] = {
+        sessions = _sessions(context)
+        sessions[token] = {
             "user_id": update.effective_user.id,
             "content_type": content_type,
             "query": query,
             "results": results[:SEARCH_LIMIT],
         }
+        while len(sessions) > 8:
+            sessions.pop(next(iter(sessions)))
         rows = []
         for index, item in enumerate(results[:SEARCH_LIMIT]):
             title = (
