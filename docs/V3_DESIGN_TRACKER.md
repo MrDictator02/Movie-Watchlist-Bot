@@ -526,3 +526,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 
 - **CI verification complete:** run `52834419774` passed on test commit `bad1fc0c3a5f6f20248723405c996fef94d32754`. Python compilation and the full offline unit-test step succeeded, covering both the new callback-ownership tests and the ASCII country-code validation regression.
+
+
+### Follow-up: expired movie preference buttons (2026-12-31)
+
+- Added regression tests for expired Favourite and Like callbacks.
+- The tests confirm stale buttons show the expired-selection message and do not read or write the user's movie preferences.
+- Test commit: `4a22072dc347a36917ed44db55fe8a162561c33f`.
+- **Verification:** CI is pending for this test commit.
+- **Scope:** test-only, feature branch; no production, merge, deployment, or reminder changes.
