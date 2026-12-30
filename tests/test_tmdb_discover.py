@@ -87,6 +87,38 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
             await discover_movies("upcoming", region="IND", session=session)
         self.assertEqual(session.calls, [])
 
+    async def test_movie_genre_catalogue_uses_tmdb_genre_endpoint(self):
+        from tmdb import get_movie_genres
+
+        session = FakeSession({"genres": [{"id": 28, "name": "Action"}]})
+
+        genres = await get_movie_genres(session=session)
+
+        self.assertTrue(session.calls[0][0].endswith("/genre/movie/list"))
+        self.assertEqual(genres, [{"id": 28, "name": "Action"}])
+
+    async def test_genre_discovery_uses_discover_endpoint_and_genre_filter(self):
+        session = FakeSession({"results": [{"id": 9, "title": "Genre Film"}]})
+
+        result = await discover_movies("genre", genre_id=28, page=3, session=session)
+
+        url, params = session.calls[0]
+        self.assertTrue(url.endswith("/discover/movie"))
+        self.assertEqual(params["with_genres"], 28)
+        self.assertEqual(params["sort_by"], "popularity.desc")
+        self.assertEqual(params["page"], 3)
+        self.assertEqual(result["results"][0]["title"], "Genre Film")
+
+    async def test_genre_discovery_requires_a_valid_genre_id(self):
+        session = FakeSession({"results": []})
+        with self.assertRaises(ValueError):
+            await discover_movies("genre", session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("genre", genre_id=0, session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("popular", genre_id=28, session=session)
+        self.assertEqual(session.calls, [])
+
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
 
