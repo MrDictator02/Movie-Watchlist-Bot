@@ -444,5 +444,5 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 - Watched History stale-page recovery, year display, and line-break regression coverage passed Python CI run `52830789751` (compilation and offline unit tests successful).
 - Added a further V3 library UI regression test for stale group-page recovery and preservation of the selected group when switching content filters. Test commit: `275781a191ce971659edcef6e0ba9e215f0debc0`.
-- CI run `52831391623` is queued; keep this added test pending until that run completes.
+- CI run `52831391623` passed (Python compilation and offline unit tests succeeded), including the new V3 stale group-page and group-filter preservation regression test.
 - No production changes, merge, or deployment. Anime and TV-series reminders remain postponed.
