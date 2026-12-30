@@ -438,3 +438,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 
 - **CI correction:** the first run exposed a rendering regression in the changed line: the release-year suffix had been dropped. Restored the year display; the existing screen assertions cover the title/year text and the new real-line-break assertion. Corrective code commit: `185418e46af6983f852577bad5928f7d4de49eda`. Re-run CI before marking verified.
+
+
+### Verification: Watched History and V3 library pagination (2026-12-31)
+
+- Watched History stale-page recovery, year display, and line-break regression coverage passed Python CI run `52830789751` (compilation and offline unit tests successful).
+- Added a further V3 library UI regression test for stale group-page recovery and preservation of the selected group when switching content filters. Test commit: `275781a191ce971659edcef6e0ba9e215f0debc0`.
+- CI run `52831391623` is queued; keep this added test pending until that run completes.
+- No production changes, merge, or deployment. Anime and TV-series reminders remain postponed.
