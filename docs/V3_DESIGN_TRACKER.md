@@ -499,3 +499,4 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Code commit: `941b091b03c4028d11473a4ecf1e5a4bbbb850a7`; test commit: `83e0ad06f710479f91b87da769082b2f32a1292d`.
 - **Verification:** latest CI pending.
 - **Scope:** feature branch only; no production, merge, deployment, or reminder changes.
+- **Test-fixture review:** updated the library fake connection to return a Series row for the Series filter, rather than reusing an unfiltered mixed result. Corrective test commit: `edf03ffd53ea884cb022aa1d2582346bf7782f56`; latest CI will verify the optimized query and corrected fixture together.
