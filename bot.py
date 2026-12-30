@@ -423,10 +423,16 @@ async def _show_group_menu(
 ) -> None:
     groups = await asyncio.to_thread(list_groups, user_id)
     markup = _group_keyboard(groups, back_callback=back_callback)
+    help_text = (
+        intro
+        + "\\n\\nCreate: /newgroup Tollywood"
+        + "\\nRename: /renamegroup movies Old Name | New Name"
+        + "\\nDelete: /deletegroup Tollywood"
+    )
     if edit:
-        await message.edit_text(intro, reply_markup=markup)
+        await message.edit_text(help_text, reply_markup=markup)
     else:
-        await message.reply_text(intro, reply_markup=markup)
+        await message.reply_text(help_text, reply_markup=markup)
 
 
 async def _show_watchlist(
