@@ -1,0 +1,322 @@
+from __future__ import annotations
+
+import os
+import time
+import unittest
+import uuid
+
+import psycopg
+from psycopg import errors, sql
+from psycopg.conninfo import make_conninfo
+
+import database
+
+
+@unittest.skipUnless(
+    os.getenv("TEST_DATABASE_URL"),
+    "PostgreSQL migration tests run only when TEST_DATABASE_URL is configured.",
+)
+class PostgresMigrationSafetyTests(unittest.TestCase):
+    """Exercise init_db against a disposable, per-test PostgreSQL schema."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.test_database_url = os.environ["TEST_DATABASE_URL"]
+        cls.previous_database_url = os.environ.get("DATABASE_URL")
+        database.close_pool()
+
+    @classmethod
+    def tearDownClass(cls):
+        database.close_pool()
+        if cls.previous_database_url is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = cls.previous_database_url
+
+    def setUp(self):
+        database.close_pool()
+        self.schema = "migration_test_" + uuid.uuid4().hex
+        with psycopg.connect(self.test_database_url, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema))
+            )
+        # Each connection used by this test is confined to its own disposable
+        # schema. No test can see or mutate tables used by the bot's other tests.
+        self.schema_database_url = make_conninfo(
+            self.test_database_url,
+            options=f"-c search_path={self.schema}",
+        )
+        os.environ["DATABASE_URL"] = self.schema_database_url
+
+    def tearDown(self):
+        database.close_pool()
+        with psycopg.connect(self.test_database_url, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema))
+            )
+
+    def create_legacy_v2_watchlist(self):
+        """Create the V2 movie table shape, before V3 group_id existed."""
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                CREATE TABLE watchlist (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL,
+                    movie_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    release_year INTEGER,
+                    poster_path TEXT,
+                    watched BOOLEAN NOT NULL DEFAULT FALSE,
+                    added_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (user_id, movie_id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO watchlist
+                    (user_id, movie_id, title, release_year, poster_path, watched)
+                VALUES
+                    (101, 9001, 'Watched legacy movie', 2020, '/watched.jpg', TRUE),
+                    (101, 9002, 'Unwatched legacy movie', 2021, '/unwatched.jpg', FALSE),
+                    (202, 9001, 'Other user movie', 2022, NULL, TRUE)
+                """
+            )
+
+    def test_fresh_install_creates_schema(self):
+        database.init_db()
+        with database.get_connection() as conn:
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    """
+                    SELECT table_name
+                    FROM information_schema.tables
+                    WHERE table_schema = current_schema()
+                    """
+                ).fetchall()
+            }
+            self.assertTrue(
+                {
+                    "watchlist",
+                    "watchlist_groups",
+                    "tracked_shows",
+                    "episode_progress",
+                    "movie_watch_history",
+                    "episode_watch_history",
+                }.issubset(tables)
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0],
+                0,
+            )
+
+    def test_v2_upgrade_preserves_movies_and_backfills_watched_history(self):
+        self.create_legacy_v2_watchlist()
+
+        database.init_db()
+
+        with database.get_connection() as conn:
+            movies = conn.execute(
+                """
+                SELECT user_id, movie_id, title, release_year, poster_path,
+                       watched, group_id
+                FROM watchlist
+                ORDER BY user_id, movie_id
+                """
+            ).fetchall()
+            self.assertEqual(len(movies), 3)
+            self.assertEqual(
+                [(row[0], row[1], row[2], row[3], row[4], row[5]) for row in movies],
+                [
+                    (101, 9001, "Watched legacy movie", 2020, "/watched.jpg", True),
+                    (101, 9002, "Unwatched legacy movie", 2021, "/unwatched.jpg", False),
+                    (202, 9001, "Other user movie", 2022, None, True),
+                ],
+            )
+            self.assertTrue(all(row[6] is not None for row in movies))
+            groups = conn.execute(
+                """
+                SELECT user_id, COUNT(*)
+                FROM watchlist_groups
+                WHERE LOWER(name) = 'general'
+                GROUP BY user_id
+                ORDER BY user_id
+                """
+            ).fetchall()
+            self.assertEqual(groups, [(101, 1), (202, 1)])
+            history = conn.execute(
+                """
+                SELECT user_id, movie_id, title
+                FROM movie_watch_history
+                ORDER BY user_id, movie_id
+                """
+            ).fetchall()
+            self.assertEqual(
+                history,
+                [
+                    (101, 9001, "Watched legacy movie"),
+                    (202, 9001, "Other user movie"),
+                ],
+            )
+
+    def test_second_migration_run_is_idempotent_and_preserves_custom_group(self):
+        self.create_legacy_v2_watchlist()
+        database.init_db()
+
+        with database.get_connection() as conn:
+            group_id = conn.execute(
+                """
+                INSERT INTO watchlist_groups (user_id, name)
+                VALUES (101, 'Custom')
+                RETURNING id
+                """
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE watchlist SET group_id = %s WHERE user_id = 101 AND movie_id = 9002",
+                (group_id,),
+            )
+
+        database.init_db()
+
+        with database.get_connection() as conn:
+            self.assertEqual(
+                conn.execute(
+                    "SELECT group_id FROM watchlist WHERE user_id = 101 AND movie_id = 9002"
+                ).fetchone()[0],
+                group_id,
+            )
+            self.assertEqual(
+                conn.execute(
+                    """
+                    SELECT COUNT(*) FROM watchlist_groups
+                    WHERE user_id = 101 AND LOWER(name) = 'general'
+                    """
+                ).fetchone()[0],
+                1,
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM watchlist").fetchone()[0],
+                3,
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM movie_watch_history").fetchone()[0],
+                2,
+            )
+
+    def test_composite_foreign_keys_reject_cross_user_group_and_progress_links(self):
+        database.init_db()
+        with database.get_connection() as conn:
+            conn.execute(
+                "INSERT INTO watchlist_groups (user_id, name) VALUES (101, 'General'), (202, 'General')"
+            )
+            group_202 = conn.execute(
+                "SELECT id FROM watchlist_groups WHERE user_id = 202"
+            ).fetchone()[0]
+
+        with self.assertRaises(errors.ForeignKeyViolation):
+            with database.get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO watchlist (user_id, movie_id, title, group_id)
+                    VALUES (101, 9001, 'Cross-user movie', %s)
+                    """,
+                    (group_202,),
+                )
+
+        with self.assertRaises(errors.ForeignKeyViolation):
+            with database.get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO tracked_shows
+                        (user_id, group_id, provider, content_type, external_id, title)
+                    VALUES (101, %s, 'tmdb', 'series', 7001, 'Cross-user show')
+                    """,
+                    (group_202,),
+                )
+
+        with database.get_connection() as conn:
+            group_101 = conn.execute(
+                "SELECT id FROM watchlist_groups WHERE user_id = 101"
+            ).fetchone()[0]
+            show_id = conn.execute(
+                """
+                INSERT INTO tracked_shows
+                    (user_id, group_id, provider, content_type, external_id, title)
+                VALUES (101, %s, 'tmdb', 'series', 7002, 'Owned show')
+                RETURNING id
+                """,
+                (group_101,),
+            ).fetchone()[0]
+
+        with self.assertRaises(errors.ForeignKeyViolation):
+            with database.get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO episode_progress
+                        (user_id, tracked_show_id, episode_number)
+                    VALUES (202, %s, 1)
+                    """,
+                    (show_id,),
+                )
+
+    def test_failed_upgrade_rolls_back_schema_and_data_changes(self):
+        self.create_legacy_v2_watchlist()
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                CREATE FUNCTION reject_legacy_backfill() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'intentional migration rollback test';
+                END;
+                $$
+                """
+            )
+            conn.execute(
+                """
+                CREATE TRIGGER reject_legacy_backfill_trigger
+                BEFORE UPDATE ON watchlist
+                FOR EACH ROW EXECUTE FUNCTION reject_legacy_backfill()
+                """
+            )
+
+        with self.assertRaises(psycopg.Error):
+            database.init_db()
+
+        database.close_pool()
+        with psycopg.connect(self.schema_database_url) as conn:
+            self.assertFalse(
+                conn.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.tables
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'watchlist_groups'
+                    )
+                    """
+                ).fetchone()[0]
+            )
+            self.assertFalse(
+                conn.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = current_schema()
+                          AND table_name = 'watchlist'
+                          AND column_name = 'group_id'
+                    )
+                    """
+                ).fetchone()[0]
+            )
+            self.assertEqual(
+                conn.execute(
+                    "SELECT COUNT(*) FROM watchlist WHERE user_id IN (101, 202)"
+                ).fetchone()[0],
+                3,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
