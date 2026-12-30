@@ -1292,6 +1292,19 @@ def claim_due_episode_reminders(
     lease_seconds = max(30, min(int(lease_seconds), 900))
 
     with get_connection() as conn:
+        # Never leave reminders pending after the scheduled airing has passed.
+        # This can happen when retries are delayed until after the episode airs.
+        conn.execute(
+            """
+            UPDATE episode_reminders
+            SET status = 'cancelled',
+                claimed_by = NULL,
+                claimed_until = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE status IN ('pending', 'processing')
+              AND airing_at <= CURRENT_TIMESTAMP
+            """
+        )
         # A worker may crash after its final lease. Close that abandoned
         # reminder instead of leaving it in processing forever.
         conn.execute(
