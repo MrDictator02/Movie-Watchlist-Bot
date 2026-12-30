@@ -128,5 +128,19 @@ class ReminderWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(FakeBot.instances[0].shutdown_called)
 
 
+    async def test_worker_skips_telegram_when_no_reminders_are_due(self):
+        with (
+            patch.object(reminder_worker, "sync_upcoming_anime_schedules", new=AsyncMock(return_value=(0, 0))),
+            patch.object(reminder_worker, "claim_due_episode_reminders", return_value=[]) as claim,
+            patch.object(reminder_worker, "Bot", FakeBot) as bot_class,
+        ):
+            result = await reminder_worker.run_worker()
+
+        self.assertEqual(result, 0)
+        claim.assert_called_once_with(reminder_worker._worker_id(), 25, 240)
+        bot_class.assert_not_called()
+        self.assertEqual(FakeBot.instances, [])
+
+
 if __name__ == "__main__":
     unittest.main()
