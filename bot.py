@@ -228,6 +228,7 @@ def _movie_details_keyboard(
             InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
             InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
         ],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ]
     return InlineKeyboardMarkup(rows)
 
