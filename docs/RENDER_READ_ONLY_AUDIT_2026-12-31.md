@@ -23,7 +23,7 @@ This audit used read-only Render workspace, service, environment-variable-name, 
 - Plan/region: Free / Singapore
 - Latest deployment: `dep-dcqj00g8v5cc739d8i10`, status `live`
 - Deployed commit: `4b34f7d865dd746fa1a8acf5b27e7eec8697c345`
-- The latest previously CI-verified feature commit was `7bd1d34c5df32f5534fa5162aa8250f6555d1bd8`, so the Render test service is behind that verified feature head.
+- GitHub comparison: the latest previously CI-verified feature commit `7bd1d34c5df32f5534fa5162aa8250f6555d1bd8` is 192 commits ahead of the deployed test commit.
 - Latest build and deploy events in the inspected history both reported success.
 
 ## Existing production service
@@ -51,16 +51,17 @@ Only names were listed. Values were not read. Render's service-level listing doe
 
 ## Verification limits and next actions
 
-1. The V3 test service is configured correctly for the feature branch but has auto-deploy disabled and is running an older commit. Updating it would require a deliberate deploy; no deploy was triggered.
+1. The V3 test service is configured for the feature branch but has auto-deploy disabled and is running code 192 commits behind the latest previously CI-verified feature checkpoint. Updating it would require a deliberate deploy; no deploy was triggered.
 2. The existing production service remains on `main` with auto-deploy enabled. It was not changed.
 3. No Render-managed database was found. `DATABASE_URL` may point to an external provider; its destination was not inspected.
 4. The configured environment-variable names do not prove that values are valid or that Telegram/TMDb live calls work.
 5. A private Telegram delivery smoke test remains a manual user-triggered action after GitHub Actions secrets are configured. It was not run.
 6. A disposable-database backup/restore rehearsal remains outstanding.
 
-## Related CI checkpoint
+## Related CI checkpoints
 
-GitHub Actions run [52843712050](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52843712050) completed successfully on feature commit `7bd1d34c5df32f5534fa5162aa8250f6555d1bd8`. The recorded test summary was 98 tests, OK.
+- Code checkpoint [run 52843712050](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52843712050) completed successfully on feature commit `7bd1d34c5df32f5534fa5162aa8250f6555d1bd8`: 98 tests, OK.
+- The initial Render audit documentation commit [run 52844411618](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52844411618) also completed successfully: Python compilation and all 98 tests passed.
 
 ## Release boundary
 
