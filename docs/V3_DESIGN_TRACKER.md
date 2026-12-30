@@ -446,3 +446,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added a further V3 library UI regression test for stale group-page recovery and preservation of the selected group when switching content filters. Test commit: `275781a191ce971659edcef6e0ba9e215f0debc0`.
 - CI run `52831391623` passed (Python compilation and offline unit tests succeeded), including the new V3 stale group-page and group-filter preservation regression test.
 - No production changes, merge, or deployment. Anime and TV-series reminders remain postponed.
+
+
+### Follow-up: V3 session privacy and AniList search test coverage (2026-12-31)
+
+- Added regression coverage proving that another Telegram user cannot open or select a V3 series search session created by someone else. The test checks both Back-to-Results and title-selection callbacks and confirms provider details are not fetched for the other user.
+- Added offline tests for the active AniList anime search client: trimmed query and pagination variables, input validation before network access, GraphQL error handling, title fallback, and safe synopsis formatting. This does not test or reopen anime reminder scheduling.
+- Test commits: session privacy `cab4aa35bb6d7fea46354f602b0425aaa598e236`; AniList search `5119ca4f4eb8a57526c212bb1635c2312c1f6997`.
+- **Verification:** GitHub Actions status pending for the latest branch changes. Do not mark these tests as passed until the latest commit's CI completes successfully.
+- **Scope:** tests only, on `feature/v3-series-anime`. No production code, reminder behaviour, merge, or deployment changes.
