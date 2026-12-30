@@ -192,6 +192,35 @@ def init_db() -> None:
             """
         )
 
+        # Reminder claims are leased so a second worker cannot send the same
+        # reminder concurrently. Expired leases are eligible for recovery.
+        conn.execute(
+            "ALTER TABLE episode_reminders ADD COLUMN IF NOT EXISTS claimed_by TEXT"
+        )
+        conn.execute(
+            "ALTER TABLE episode_reminders ADD COLUMN IF NOT EXISTS claimed_until TIMESTAMPTZ"
+        )
+        conn.execute(
+            """
+            ALTER TABLE episode_reminders
+            DROP CONSTRAINT IF EXISTS episode_reminders_status_check
+            """
+        )
+        conn.execute(
+            """
+            ALTER TABLE episode_reminders
+            ADD CONSTRAINT episode_reminders_status_check
+            CHECK (status IN ('pending', 'processing', 'sent', 'failed', 'cancelled'))
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS episode_reminders_claimable_idx
+            ON episode_reminders (scheduled_at, claimed_until)
+            WHERE status IN ('pending', 'processing')
+            """
+        )
+
         # Safe for the original schema: the new column is initially nullable.
         conn.execute(
             "ALTER TABLE watchlist ADD COLUMN IF NOT EXISTS group_id BIGINT"
