@@ -1,314 +1,828 @@
+"""Telegram Movie Watchlist Bot (version 2).
+
+Features in this release:
+- Inline TMDb search results and a movie-details -> Add -> choose-group flow.
+- User-owned watchlist groups, with a General group for legacy data.
+- Inline watched/unwatched and confirmed-remove actions; no movie IDs required.
+- Shared aiohttp session, asynchronous database calls, pagination and safe callbacks.
+"""
+
+from __future__ import annotations
+
 import asyncio
 import logging
 import os
 import re
-from typing import Optional
+import secrets
+from typing import Any
 
+import aiohttp
 from dotenv import load_dotenv
-from telegram import Update
-from telegram.error import TelegramError
-from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import BadRequest, TelegramError
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+)
 
 from database import (
     add_movie,
-    get_watchlist,
+    close_pool,
+    create_group,
+    delete_group,
+    find_group,
+    get_group,
+    get_movie_title,
+    get_watchlist_page,
     init_db,
-    mark_watched,
+    list_groups,
     remove_movie,
+    toggle_watched,
 )
 from tmdb import format_movie, search_movie
+from utils import validate_group_name
 
-
-# Load local .env values. Render environment variables take precedence.
 load_dotenv()
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger(__name__)
 
 MAX_QUERY_LENGTH = 100
+SEARCH_PAGE_SIZE = 5
+WATCHLIST_PAGE_SIZE = 5
+MAX_SEARCH_SESSIONS = 8
 MAX_TELEGRAM_TEXT_LENGTH = 3900
 
 
-async def get_movie_query(
-    update: Update,
+# ---------------------------------------------------------------------------
+# Common helpers
+# ---------------------------------------------------------------------------
+
+
+
+def _get_user_sessions(context: ContextTypes.DEFAULT_TYPE) -> dict[str, dict[str, Any]]:
+    sessions = context.user_data.setdefault("search_sessions", {})
+    # Defensively prune stale in-memory button sessions. Old messages then
+    # receive a clear "search expired" message rather than acting on new data.
+    while len(sessions) > MAX_SEARCH_SESSIONS:
+        sessions.pop(next(iter(sessions)))
+    return sessions
+
+
+def _new_search_session(
     context: ContextTypes.DEFAULT_TYPE,
-    command_name: str,
-) -> Optional[str]:
-    """Validate and return the movie query supplied to /search or /add."""
-    query = " ".join(context.args or []).strip()
+    query: str,
+    payload: dict[str, Any],
+) -> str:
+    sessions = _get_user_sessions(context)
+    token = secrets.token_urlsafe(6).rstrip("=")
+    while token in sessions:
+        token = secrets.token_urlsafe(6).rstrip("=")
+    sessions[token] = {
+        "query": query,
+        "tmdb_page": int(payload.get("page") or 1),
+        "total_pages": int(payload.get("total_pages") or 1),
+        "total_results": int(payload.get("total_results") or 0),
+        "results": payload.get("results") or [],
+        "offset": 0,
+        "selected_movie": None,
+    }
+    while len(sessions) > MAX_SEARCH_SESSIONS:
+        sessions.pop(next(iter(sessions)))
+    return token
 
-    if not query:
-        await update.effective_message.reply_text(
-            f"Usage: /{command_name} movie name"
+
+def _get_search_session(
+    context: ContextTypes.DEFAULT_TYPE, token: str
+) -> dict[str, Any] | None:
+    return _get_user_sessions(context).get(token)
+
+
+def _movie_label(movie: dict[str, Any]) -> str:
+    title = str(movie.get("title") or "Untitled movie")
+    date = str(movie.get("release_date") or "")
+    year = date[:4] if date[:4].isdigit() else "Year unknown"
+    label = f"{title} ({year})"
+    return label if len(label) <= 60 else label[:57] + "..."
+
+
+def _search_results_keyboard(
+    token: str,
+    session: dict[str, Any],
+) -> InlineKeyboardMarkup:
+    results = session["results"]
+    offset = int(session["offset"])
+    rows: list[list[InlineKeyboardButton]] = []
+
+    for absolute_index, movie in enumerate(
+        results[offset : offset + SEARCH_PAGE_SIZE], start=offset
+    ):
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    _movie_label(movie),
+                    callback_data=f"sr:{token}:{absolute_index}",
+                )
+            ]
         )
-        return None
 
-    if len(query) > MAX_QUERY_LENGTH:
-        await update.effective_message.reply_text(
-            f"❌ Search queries must be {MAX_QUERY_LENGTH} characters or fewer."
+    nav: list[InlineKeyboardButton] = []
+    if offset > 0 or int(session["tmdb_page"]) > 1:
+        nav.append(
+            InlineKeyboardButton("⬅️ Previous", callback_data=f"sp:{token}:p")
         )
-        return None
+    has_more_in_page = offset + SEARCH_PAGE_SIZE < len(results)
+    has_more_tmdb_pages = int(session["tmdb_page"]) < int(session["total_pages"])
+    if has_more_in_page or has_more_tmdb_pages:
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"sp:{token}:n"))
+    if nav:
+        rows.append(nav)
+    return InlineKeyboardMarkup(rows)
 
-    return query
+
+def _search_results_text(session: dict[str, Any]) -> str:
+    start = int(session["offset"]) + 1
+    end = min(int(session["offset"]) + SEARCH_PAGE_SIZE, len(session["results"]))
+    total = int(session["total_results"])
+    tmdb_page = int(session["tmdb_page"])
+    return (
+        f"🔎 Results for: {session['query']}\n"
+        f"Showing {start}–{end} of the results on TMDb page {tmdb_page}.\n"
+        f"TMDb reports {total} matching movies.\n\n"
+        "Choose the correct movie below."
+    )
+
+
+def _group_keyboard(groups: list[tuple[int, str, int]], prefix: str = "wg") -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for group_id, name, count in groups:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    f"📁 {name} ({count})",
+                    callback_data=f"{prefix}:{group_id}:0",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(rows)
+
+
+def _add_to_group_keyboard(
+    token: str,
+    groups: list[tuple[int, str, int]],
+) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    f"📁 {name} ({count})",
+                    callback_data=f"ag:{token}:{group_id}",
+                )
+            ]
+            for group_id, name, count in groups
+        ]
+    )
+
+
+async def _send_movie_details(
+    message: Any,
+    movie: dict[str, Any],
+    token: str,
+) -> None:
+    text = format_movie(movie)
+    keyboard = InlineKeyboardMarkup(
+        [[InlineKeyboardButton("➕ Add to Watchlist", callback_data=f"ad:{token}")]]
+    )
+    poster_path = movie.get("poster_path")
+
+    if poster_path:
+        poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
+        # Telegram photo captions are limited to 1024 characters.
+        try:
+            await message.reply_photo(
+                photo=poster_url,
+                caption=text[:1000],
+                reply_markup=keyboard,
+            )
+            return
+        except TelegramError:
+            logger.info("Poster could not be sent; falling back to text.")
+
+    await message.reply_text(
+        text[:MAX_TELEGRAM_TEXT_LENGTH],
+        reply_markup=keyboard,
+        disable_web_page_preview=True,
+    )
+
+
+async def _edit_text_or_caption(
+    message: Any,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Edit either a photo caption or a text message."""
+    if getattr(message, "photo", None):
+        await message.edit_caption(caption=text[:1024], reply_markup=reply_markup)
+    else:
+        await message.edit_text(
+            text[:MAX_TELEGRAM_TEXT_LENGTH],
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        )
+
+
+async def _show_group_menu(
+    message: Any,
+    user_id: int,
+    edit: bool = False,
+    intro: str = "📚 Choose a watchlist group:",
+) -> None:
+    groups = await asyncio.to_thread(list_groups, user_id)
+    markup = _group_keyboard(groups)
+    if edit:
+        await message.edit_text(intro, reply_markup=markup)
+    else:
+        await message.reply_text(intro, reply_markup=markup)
+
+
+async def _show_watchlist(
+    message: Any,
+    user_id: int,
+    group_id: int,
+    page: int = 0,
+    edit: bool = False,
+) -> None:
+    page = max(0, int(page))
+    data = await asyncio.to_thread(
+        get_watchlist_page,
+        user_id,
+        group_id,
+        WATCHLIST_PAGE_SIZE,
+        page * WATCHLIST_PAGE_SIZE,
+    )
+    if data is None:
+        text = "❌ This watchlist group is unavailable. Use /groups to see your groups."
+        if edit:
+            await message.edit_text(text)
+        else:
+            await message.reply_text(text)
+        return
+
+    group_name, movies, total = data
+    total_pages = max(1, (total + WATCHLIST_PAGE_SIZE - 1) // WATCHLIST_PAGE_SIZE)
+    if page >= total_pages:
+        page = total_pages - 1
+        data = await asyncio.to_thread(
+            get_watchlist_page,
+            user_id,
+            group_id,
+            WATCHLIST_PAGE_SIZE,
+            page * WATCHLIST_PAGE_SIZE,
+        )
+        if data is None:
+            return
+        group_name, movies, total = data
+
+    text_lines = [f"🎬 {group_name} — Watchlist", f"{total} movie(s)", ""]
+    keyboard_rows: list[list[InlineKeyboardButton]] = []
+
+    if not movies:
+        text_lines.append("🍿 This group is empty. Search for a movie and add it here.")
+    else:
+        for movie_id, title, year, watched in movies:
+            year_text = f" ({year})" if year else ""
+            status = "✅ Watched" if watched else "🍿 Not watched"
+            text_lines.append(f"• {title[:180]}{year_text} — {status}")
+            toggle_label = "↩️ Unwatch" if watched else "✅ Watched"
+            keyboard_rows.append(
+                [
+                    InlineKeyboardButton(
+                        toggle_label,
+                        callback_data=f"wt:{movie_id}:{group_id}:{page}",
+                    ),
+                    InlineKeyboardButton(
+                        "🗑 Remove",
+                        callback_data=f"rm:{movie_id}:{group_id}:{page}",
+                    ),
+                ]
+            )
+
+    nav: list[InlineKeyboardButton] = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton("⬅️ Previous", callback_data=f"pg:{group_id}:{page - 1}")
+        )
+    if page + 1 < total_pages:
+        nav.append(
+            InlineKeyboardButton("Next ➡️", callback_data=f"pg:{group_id}:{page + 1}")
+        )
+    if nav:
+        keyboard_rows.append(nav)
+
+    keyboard_rows.append(
+        [InlineKeyboardButton("📚 All groups", callback_data="gl")]
+    )
+    markup = InlineKeyboardMarkup(keyboard_rows)
+    text = "\n".join(text_lines)
+
+    if edit:
+        await message.edit_text(
+            text[:MAX_TELEGRAM_TEXT_LENGTH],
+            reply_markup=markup,
+            disable_web_page_preview=True,
+        )
+    else:
+        await message.reply_text(
+            text[:MAX_TELEGRAM_TEXT_LENGTH],
+            reply_markup=markup,
+            disable_web_page_preview=True,
+        )
+
+
+async def _edit_remove_confirmation(
+    query: Any,
+    user_id: int,
+    movie_id: int,
+    group_id: int,
+    page: int,
+) -> None:
+    title = await asyncio.to_thread(get_movie_title, user_id, movie_id, group_id)
+    if title is None:
+        await _show_watchlist(query.message, user_id, group_id, page, edit=True)
+        return
+    markup = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Yes, remove",
+                    callback_data=f"rc:{movie_id}:{group_id}:{page}",
+                ),
+                InlineKeyboardButton(
+                    "Cancel",
+                    callback_data=f"rn:{group_id}:{page}",
+                ),
+            ]
+        ]
+    )
+    await query.edit_message_text(
+        f"Remove {title} from this watchlist?",
+        reply_markup=markup,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
 
 
 async def start_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     await update.effective_message.reply_text(
         "🎬 Welcome to Movie Watchlist Bot!\n\n"
-        "/search <movie> — Search TMDb\n"
-        "/add <movie> — Add the first search result\n"
-        "/watchlist — View your saved movies\n"
-        "/watched <movie_id> — Mark a movie as watched\n"
-        "/remove <movie_id> — Remove a movie\n"
-        "/help — Show commands"
+        "/search movie name — Search and choose a movie\n"
+        "/add movie name — Same interactive add flow\n"
+        "/watchlist — Choose a watchlist group\n"
+        "/groups — View your groups\n"
+        "/newgroup name — Create a group\n"
+        "/deletegroup name — Delete a group (movies move to General)\n\n"
+        "To mark a movie watched or remove it, open /watchlist and use its buttons."
     )
+
+
+async def _search_command(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+) -> None:
+    query_text = " ".join(context.args or []).strip()
+    if not query_text:
+        await update.effective_message.reply_text(
+            "Usage: /search movie name\nExample: /search Interstellar"
+        )
+        return
+    if len(query_text) > MAX_QUERY_LENGTH:
+        await update.effective_message.reply_text(
+            f"❌ Search queries must be {MAX_QUERY_LENGTH} characters or fewer."
+        )
+        return
+
+    status_message = await update.effective_message.reply_text("🔎 Searching TMDb…")
+    try:
+        session = context.application.bot_data.get("tmdb_session")
+        payload = await search_movie(query_text, page=1, session=session)
+        movies = payload["results"]
+        if not movies:
+            await status_message.edit_text("❌ No movies found. Try another title.")
+            return
+
+        token = _new_search_session(context, query_text, payload)
+        search_state = _get_search_session(context, token)
+        assert search_state is not None
+
+        if int(payload.get("total_results") or len(movies)) == 1 and movies:
+            search_state["selected_movie"] = movies[0]
+            try:
+                await status_message.delete()
+            except TelegramError:
+                logger.debug("Could not remove the temporary search status message")
+            await _send_movie_details(
+                update.effective_message,
+                movies[0],
+                token,
+            )
+            return
+
+        await status_message.edit_text(
+            _search_results_text(search_state),
+            reply_markup=_search_results_keyboard(token, search_state),
+            disable_web_page_preview=True,
+        )
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        logger.exception("TMDb request timed out or failed")
+        await status_message.edit_text(
+            "❌ TMDb is taking too long or is temporarily unavailable. Please try again."
+        )
+    except Exception:
+        logger.exception("Movie search failed")
+        await status_message.edit_text(
+            "❌ Movie search failed. Check TMDB_API_KEY and try again later."
+        )
 
 
 async def search_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    query = await get_movie_query(update, context, "search")
-    if query is None:
-        return
-
-    try:
-        movies = await search_movie(query)
-
-        if not movies:
-            await update.effective_message.reply_text("❌ No movies found.")
-            return
-
-        for movie in movies[:5]:
-            caption = format_movie(movie)
-            poster_path = movie.get("poster_path")
-
-            if poster_path:
-                poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
-                try:
-                    await update.effective_message.reply_photo(
-                        photo=poster_url,
-                        caption=caption[:1024],
-                    )
-                except TelegramError:
-                    logger.warning(
-                        "Poster failed for movie %s; sending text instead.",
-                        movie.get("title"),
-                        exc_info=True,
-                    )
-                    await update.effective_message.reply_text(
-                        caption[:MAX_TELEGRAM_TEXT_LENGTH]
-                    )
-            else:
-                await update.effective_message.reply_text(
-                    caption[:MAX_TELEGRAM_TEXT_LENGTH]
-                )
-
-    except Exception:
-        logger.exception("Movie search failed")
-        await update.effective_message.reply_text(
-            "❌ Movie search failed. Check TMDB_API_KEY and try again later."
-        )
+    await _search_command(update, context)
 
 
 async def add_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    query = await get_movie_query(update, context, "add")
-    if query is None:
-        return
+    # /add intentionally uses the same safe selection flow as /search; it no
+    # longer silently adds the first TMDb result.
+    await _search_command(update, context)
 
-    # Keep TMDb errors separate from database errors so the user gets
-    # an accurate message about which operation failed.
-    try:
-        movies = await search_movie(query)
-    except Exception:
-        logger.exception("TMDb search failed while adding a movie")
-        await update.effective_message.reply_text(
-            "❌ Movie search failed. Check TMDB_API_KEY and try again later."
-        )
-        return
 
-    if not movies:
-        await update.effective_message.reply_text("❌ Movie not found.")
-        return
-
-    movie = movies[0]
-    title = str(movie.get("title") or "Unknown")
-    release_date = str(movie.get("release_date") or "")
-    release_year = (
-        int(release_date[:4]) if release_date[:4].isdigit() else None
-    )
-
-    try:
-        movie_id = int(movie.get("id") or 0)
-        if movie_id <= 0:
-            raise ValueError("TMDb returned an invalid movie ID")
-    except (TypeError, ValueError):
-        logger.exception("TMDb returned an invalid movie ID")
-        await update.effective_message.reply_text(
-            "❌ TMDb returned invalid movie information. Please try another search."
-        )
-        return
-
-    try:
-        added = await asyncio.to_thread(
-            add_movie,
-            user_id=update.effective_user.id,
-            movie_id=movie_id,
-            title=title,
-            release_year=release_year,
-            poster_path=movie.get("poster_path"),
-        )
-    except Exception:
-        logger.exception("Database insert failed while adding a movie")
-        await update.effective_message.reply_text(
-            "❌ Could not save the movie. Please check the database connection."
-        )
-        return
-
-    await update.effective_message.reply_text(
-        f"✅ Added {title}!"
-        if added
-        else f"ℹ️ {title} is already in your watchlist."
+async def groups_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    await _show_group_menu(
+        update.effective_message,
+        update.effective_user.id,
+        intro="📚 Your watchlist groups. Choose one to open:",
     )
 
 
 async def watchlist_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    try:
-        movies = await asyncio.to_thread(
-            get_watchlist,
-            update.effective_user.id,
+    user_id = update.effective_user.id
+    group_name = " ".join(context.args or []).strip()
+    if not group_name:
+        await _show_group_menu(
+            update.effective_message,
+            user_id,
+            intro="📚 Choose a group to view its watchlist:",
         )
+        return
 
-        if not movies:
-            await update.effective_message.reply_text(
-                "🍿 Your watchlist is empty.\n"
-                "Use /add movie name to add movies."
-            )
-            return
-
-        chunks = []
-        current = "🎬 Your Personal Watchlist:\n\n"
-
-        for movie_id, title, year, watched in movies:
-            status = "✅ Watched" if watched else "🍿 Not watched"
-            year_text = f" ({year})" if year else ""
-            # TMDb titles are normally short; the cap also protects Telegram
-            # message length if a database row contains unexpected text.
-            safe_title = str(title)[:300]
-            entry = (
-                f"• {safe_title}{year_text}\n"
-                f"  ID: {movie_id} — {status}\n\n"
-            )
-
-            if len(current) + len(entry) > MAX_TELEGRAM_TEXT_LENGTH:
-                if current:
-                    chunks.append(current)
-                current = ""
-
-            current += entry
-
-        if current:
-            chunks.append(current)
-
-        for chunk in chunks:
-            await update.effective_message.reply_text(chunk)
-
-    except Exception:
-        logger.exception("Watchlist retrieval failed")
+    group = await asyncio.to_thread(find_group, user_id, group_name)
+    if not group:
         await update.effective_message.reply_text(
-            "❌ Could not load your watchlist. Please check the database connection."
+            f"❌ I couldn't find a group named '{group_name}'. Use /groups to see your groups."
         )
+        return
+    await _show_watchlist(update.effective_message, user_id, group[0], page=0)
 
 
-def parse_single_positive_id(args: list[str]) -> int:
-    """Return one positive integer ID, rejecting missing/extra arguments."""
-    if len(args) != 1:
-        raise ValueError("Exactly one movie ID is required")
-
-    movie_id = int(args[0])
-    if movie_id <= 0:
-        raise ValueError("Movie ID must be positive")
-
-    return movie_id
-
-
-async def watched_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+async def newgroup_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
+    raw_name = " ".join(context.args or [])
     try:
-        movie_id = parse_single_positive_id(context.args or [])
-    except (TypeError, ValueError):
+        name = validate_group_name(raw_name)
+    except ValueError as exc:
         await update.effective_message.reply_text(
-            "Usage: /watched movie_id\n❌ Enter one positive movie ID."
+            f"{exc}\nUsage: /newgroup Hollywood"
         )
         return
 
     try:
-        success = await asyncio.to_thread(
-            mark_watched,
+        created = await asyncio.to_thread(
+            create_group,
             update.effective_user.id,
-            movie_id,
-        )
-        await update.effective_message.reply_text(
-            "✅ Movie marked as watched!"
-            if success
-            else "❌ Movie not found in your watchlist."
+            name,
         )
     except Exception:
-        logger.exception("Mark watched failed")
+        logger.exception("Could not create a watchlist group")
         await update.effective_message.reply_text(
-            "❌ Could not update the movie. Please try again later."
+            "❌ Could not create the group. Please try again."
         )
+        return
+
+    if created is None:
+        await update.effective_message.reply_text(
+            f"ℹ️ A group named '{name}' already exists."
+        )
+    else:
+        await update.effective_message.reply_text(
+            f"✅ Created the '{created[1]}' group. Use /watchlist to open it."
+        )
+
+
+async def deletegroup_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    raw_name = " ".join(context.args or []).strip()
+    if not raw_name:
+        await update.effective_message.reply_text(
+            "Usage: /deletegroup group name\nMovies in that group will be moved to General."
+        )
+        return
+    group = await asyncio.to_thread(find_group, update.effective_user.id, raw_name)
+    if not group:
+        await update.effective_message.reply_text(
+            f"❌ Group '{raw_name}' was not found. Use /groups."
+        )
+        return
+    if group[1].casefold() == "general":
+        await update.effective_message.reply_text(
+            "❌ The General group cannot be deleted."
+        )
+        return
+
+    markup = InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Delete group",
+                    callback_data=f"dg:{group[0]}",
+                ),
+                InlineKeyboardButton("Cancel", callback_data="dn"),
+            ]
+        ]
+    )
+    await update.effective_message.reply_text(
+        f"Delete the '{group[1]}' group? Any movies in it will be moved to General, not deleted.",
+        reply_markup=markup,
+    )
 
 
 async def remove_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    try:
-        movie_id = parse_single_positive_id(context.args or [])
-    except (TypeError, ValueError):
-        await update.effective_message.reply_text(
-            "Usage: /remove movie_id\n❌ Enter one positive movie ID."
-        )
-        return
+    await update.effective_message.reply_text(
+        "To remove a movie, open /watchlist and tap its 🗑 Remove button. No movie ID is needed."
+    )
 
-    try:
-        success = await asyncio.to_thread(
-            remove_movie,
-            update.effective_user.id,
-            movie_id,
-        )
-        await update.effective_message.reply_text(
-            "🗑️ Movie removed from your watchlist."
-            if success
-            else "❌ Movie not found in your watchlist."
-        )
-    except Exception:
-        logger.exception("Remove movie failed")
-        await update.effective_message.reply_text(
-            "❌ Could not remove the movie. Please try again later."
-        )
+
+async def watched_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    await update.effective_message.reply_text(
+        "To mark or unmark a movie, open /watchlist and tap its Watched button. No movie ID is needed."
+    )
 
 
 async def help_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
+    update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     await start_command(update, context)
+
+
+# ---------------------------------------------------------------------------
+# Inline button router
+# ---------------------------------------------------------------------------
+
+
+async def callback_router(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if query is None or not query.data:
+        return
+
+    data = query.data.split(":")
+    action = data[0]
+    user_id = query.from_user.id
+    message = query.message
+
+    try:
+        await query.answer()
+
+        if action == "sr" and len(data) == 3:
+            token, index = data[1], int(data[2])
+            state = _get_search_session(context, token)
+            if not state or not 0 <= index < len(state["results"]):
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This search expired. Please run /search again.",
+                )
+                return
+            movie = state["results"][index]
+            state["selected_movie"] = movie
+            try:
+                await query.edit_message_reply_markup(reply_markup=None)
+            except BadRequest:
+                pass
+            await _send_movie_details(message, movie, token)
+            return
+
+        if action == "sp" and len(data) == 3:
+            token, direction = data[1], data[2]
+            state = _get_search_session(context, token)
+            if not state:
+                await _edit_text_or_caption(message, "⌛ This search expired. Please run /search again.")
+                return
+
+            if direction == "n":
+                offset = int(state["offset"])
+                if offset + SEARCH_PAGE_SIZE < len(state["results"]):
+                    state["offset"] = offset + SEARCH_PAGE_SIZE
+                elif int(state["tmdb_page"]) < int(state["total_pages"]):
+                    next_page = int(state["tmdb_page"]) + 1
+                    payload = await search_movie(
+                        state["query"],
+                        page=next_page,
+                        session=context.application.bot_data.get("tmdb_session"),
+                    )
+                    state.update(
+                        {
+                            "tmdb_page": next_page,
+                            "total_pages": int(payload.get("total_pages") or next_page),
+                            "total_results": int(payload.get("total_results") or 0),
+                            "results": payload.get("results") or [],
+                            "offset": 0,
+                        }
+                    )
+            elif direction == "p":
+                offset = int(state["offset"])
+                if offset > 0:
+                    state["offset"] = max(0, offset - SEARCH_PAGE_SIZE)
+                elif int(state["tmdb_page"]) > 1:
+                    previous_page = int(state["tmdb_page"]) - 1
+                    payload = await search_movie(
+                        state["query"],
+                        page=previous_page,
+                        session=context.application.bot_data.get("tmdb_session"),
+                    )
+                    results = payload.get("results") or []
+                    state.update(
+                        {
+                            "tmdb_page": previous_page,
+                            "total_pages": int(payload.get("total_pages") or previous_page),
+                            "total_results": int(payload.get("total_results") or 0),
+                            "results": results,
+                            "offset": max(0, ((len(results) - 1) // SEARCH_PAGE_SIZE) * SEARCH_PAGE_SIZE),
+                        }
+                    )
+            await message.edit_text(
+                _search_results_text(state),
+                reply_markup=_search_results_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
+            return
+
+        if action == "ad" and len(data) == 2:
+            token = data[1]
+            state = _get_search_session(context, token)
+            movie = state.get("selected_movie") if state else None
+            if not movie:
+                await _edit_text_or_caption(message, "⌛ This selection expired. Please search again.")
+                return
+            groups = await asyncio.to_thread(list_groups, user_id)
+            await _edit_text_or_caption(
+                message,
+                f"📁 Choose where to save {str(movie.get('title') or 'this movie')}:",
+                _add_to_group_keyboard(token, groups),
+            )
+            return
+
+        if action == "ag" and len(data) == 3:
+            token, group_id = data[1], int(data[2])
+            state = _get_search_session(context, token)
+            movie = state.get("selected_movie") if state else None
+            if not movie:
+                await _edit_text_or_caption(message, "⌛ This selection expired. Please search again.")
+                return
+            movie_id = int(movie.get("id") or 0)
+            if movie_id <= 0:
+                await _edit_text_or_caption(message, "❌ TMDb returned an invalid movie ID.")
+                return
+            release_date = str(movie.get("release_date") or "")
+            release_year = int(release_date[:4]) if release_date[:4].isdigit() else None
+            status, existing_group = await asyncio.to_thread(
+                add_movie,
+                user_id,
+                movie_id,
+                str(movie.get("title") or "Unknown"),
+                release_year,
+                movie.get("poster_path"),
+                group_id,
+            )
+            title = str(movie.get("title") or "Unknown")
+            if status == "added":
+                group = await asyncio.to_thread(get_group, user_id, group_id)
+                group_name = group[1] if group else "your watchlist"
+                result_text = f"✅ {title} added to {group_name}."
+            elif status == "exists":
+                result_text = f"ℹ️ {title} is already in your {existing_group or 'watchlist'} group."
+            else:
+                result_text = "❌ That group is no longer available. Please try again."
+            await _edit_text_or_caption(message, result_text)
+            return
+
+        if action == "wg" and len(data) == 3:
+            await _show_watchlist(message, user_id, int(data[1]), int(data[2]), edit=True)
+            return
+
+        if action == "gl" and len(data) == 1:
+            await _show_group_menu(message, user_id, edit=True)
+            return
+
+        if action == "pg" and len(data) == 3:
+            await _show_watchlist(message, user_id, int(data[1]), int(data[2]), edit=True)
+            return
+
+        if action == "wt" and len(data) == 4:
+            movie_id, group_id, page = map(int, data[1:])
+            new_state = await asyncio.to_thread(
+                toggle_watched, user_id, movie_id, group_id
+            )
+            if new_state is None:
+                await _show_watchlist(message, user_id, group_id, page, edit=True)
+                return
+            await _show_watchlist(message, user_id, group_id, page, edit=True)
+            return
+
+        if action == "rm" and len(data) == 4:
+            movie_id, group_id, page = map(int, data[1:])
+            await _edit_remove_confirmation(query, user_id, movie_id, group_id, page)
+            return
+
+        if action == "rc" and len(data) == 4:
+            movie_id, group_id, page = map(int, data[1:])
+            removed = await asyncio.to_thread(
+                remove_movie, user_id, movie_id, group_id
+            )
+            if not removed:
+                logger.info("Remove action found no owned movie for user %s", user_id)
+            await _show_watchlist(message, user_id, group_id, page, edit=True)
+            return
+
+        if action == "rn" and len(data) == 3:
+            group_id, page = map(int, data[1:])
+            await _show_watchlist(message, user_id, group_id, page, edit=True)
+            return
+
+        if action == "dg" and len(data) == 2:
+            success, moved_count, group_name = await asyncio.to_thread(
+                delete_group, user_id, int(data[1])
+            )
+            if success:
+                await message.edit_text(
+                    f"✅ Deleted '{group_name}'. {moved_count} movie(s) moved to General."
+                )
+            elif group_name and group_name.casefold() == "general":
+                await message.edit_text("❌ The General group cannot be deleted.")
+            else:
+                await message.edit_text("❌ That group no longer exists.")
+            return
+
+        if action == "dn" and len(data) == 1:
+            await message.edit_text("Deletion cancelled.")
+            return
+
+        await _edit_text_or_caption(message, "This button is no longer valid. Open the bot menu and try again.")
+
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        logger.exception("TMDb request failed during an inline action")
+        try:
+            await _edit_text_or_caption(
+                message,
+                "❌ TMDb is temporarily unavailable. Please try again."
+            )
+        except TelegramError:
+            pass
+    except (ValueError, TypeError, IndexError):
+        logger.exception("Invalid inline callback data")
+        try:
+            await _edit_text_or_caption(message, "❌ This button is invalid or expired. Please open the menu again.")
+        except TelegramError:
+            pass
+    except TelegramError:
+        logger.exception("Telegram API error while processing an inline action")
+    except Exception:
+        logger.exception("Unexpected error while processing an inline action")
+        try:
+            await _edit_text_or_caption(message, "❌ Something went wrong. Please try again.")
+        except TelegramError:
+            pass
 
 
 async def error_handler(
@@ -321,19 +835,40 @@ async def error_handler(
     )
 
 
+# ---------------------------------------------------------------------------
+# Application lifecycle and startup
+# ---------------------------------------------------------------------------
+
+
+async def post_init(application: Application) -> None:
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    connector = aiohttp.TCPConnector(limit=20, ttl_dns_cache=300)
+    application.bot_data["tmdb_session"] = aiohttp.ClientSession(
+        timeout=timeout,
+        connector=connector,
+    )
+    logger.info("Reusable TMDb HTTP session initialized")
+
+
+async def post_shutdown(application: Application) -> None:
+    session = application.bot_data.get("tmdb_session")
+    if session and not session.closed:
+        await session.close()
+    await asyncio.to_thread(close_pool)
+    logger.info("TMDb HTTP session and PostgreSQL pool closed")
+
+
 def main() -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     run_mode = os.getenv("RUN_MODE", "webhook").strip().lower()
-
     if not token:
         raise RuntimeError("Missing TELEGRAM_BOT_TOKEN environment variable.")
-
     if run_mode not in {"webhook", "polling"}:
         raise RuntimeError("RUN_MODE must be either 'webhook' or 'polling'.")
 
-    external_hostname = None
+    external_hostname: str | None = None
     port = 10000
-    secret_token = None
+    secret_token: str | None = None
 
     if run_mode == "webhook":
         external_hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
@@ -341,43 +876,51 @@ def main() -> None:
             raise RuntimeError(
                 "Missing RENDER_EXTERNAL_HOSTNAME. Deploy as a Render Web Service."
             )
-
         external_hostname = external_hostname.removeprefix("https://").rstrip("/")
-
         try:
             port = int(os.getenv("PORT", "10000"))
             if not 1 <= port <= 65535:
                 raise ValueError
         except ValueError as exc:
             raise RuntimeError("PORT must be a valid TCP port number.") from exc
-
         secret_token = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret_token):
             raise RuntimeError(
-                "TELEGRAM_WEBHOOK_SECRET must be 1–256 characters "
-                "using only letters, numbers, underscores, or hyphens."
+                "TELEGRAM_WEBHOOK_SECRET must be 1–256 characters using only "
+                "letters, numbers, underscores, or hyphens."
             )
 
-    # Validate the deployment mode before opening the database connection.
+    logger.info("Running idempotent database migration")
     init_db()
 
-    app = Application.builder().token(token).build()
-    app.add_handler(CommandHandler("start", start_command))
-    app.add_handler(CommandHandler("search", search_command))
-    app.add_handler(CommandHandler("add", add_command))
-    app.add_handler(CommandHandler("watchlist", watchlist_command))
-    app.add_handler(CommandHandler("watched", watched_command))
-    app.add_handler(CommandHandler("remove", remove_command))
-    app.add_handler(CommandHandler("help", help_command))
-    app.add_error_handler(error_handler)
+    application = (
+        Application.builder()
+        .token(token)
+        .concurrent_updates(8)
+        .post_init(post_init)
+        .post_shutdown(post_shutdown)
+        .build()
+    )
+    application.add_handler(CommandHandler("start", start_command))
+    application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("search", search_command))
+    application.add_handler(CommandHandler("add", add_command))
+    application.add_handler(CommandHandler("groups", groups_command))
+    application.add_handler(CommandHandler("watchlist", watchlist_command))
+    application.add_handler(CommandHandler("newgroup", newgroup_command))
+    application.add_handler(CommandHandler("deletegroup", deletegroup_command))
+    application.add_handler(CommandHandler("remove", remove_command))
+    application.add_handler(CommandHandler("watched", watched_command))
+    application.add_handler(CallbackQueryHandler(callback_router))
+    application.add_error_handler(error_handler)
 
     if run_mode == "polling":
         logger.info("Starting Telegram bot in polling mode")
-        app.run_polling(allowed_updates=Update.ALL_TYPES)
+        application.run_polling(allowed_updates=Update.ALL_TYPES)
     else:
         webhook_url = f"https://{external_hostname}/telegram"
         logger.info("Starting Telegram webhook server on port %s", port)
-        app.run_webhook(
+        application.run_webhook(
             listen="0.0.0.0",
             port=port,
             url_path="telegram",

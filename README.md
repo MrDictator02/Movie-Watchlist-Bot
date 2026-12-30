@@ -1,75 +1,71 @@
-# Movie Watchlist Telegram Bot
+# Movie Watchlist Telegram Bot — Version 2
 
-A Telegram bot that searches movies with TMDb and stores each user's personal watchlist in PostgreSQL (Neon works well).
+A Telegram bot that searches TMDb and stores each user's movies in PostgreSQL watchlist groups.
+
+## Version 2 features
+
+- `/search movie name` displays inline TMDb results. Select a movie to see its details and poster, then tap **Add to Watchlist** and choose a group.
+- `/add movie name` uses the same interactive flow. It no longer silently adds the first search result.
+- Create user-owned groups such as Hollywood, Bollywood, Anime, etc. with `/newgroup Hollywood`.
+- `/groups` shows all your groups. `/watchlist` opens the group picker. `/watchlist Hollywood` opens one group directly.
+- Each movie in a watchlist has inline **Watched/Unwatch** and **Remove** actions. Removing asks for confirmation. Movie IDs are not needed.
+- `/deletegroup Hollywood` asks for confirmation and moves that group's movies to General; it does not delete the movies.
+- Search and watchlists are paginated.
+- The bot reuses one asynchronous HTTP session for TMDb requests, uses a small PostgreSQL connection pool, and runs database calls off the Telegram event loop.
 
 ## Commands
 
-- `/start` or `/help` — show the command list
-- `/search movie name` — search TMDb and show up to five results
-- `/add movie name` — add the first TMDb search result
-- `/watchlist` — show your saved movies
-- `/watched movie_id` — mark one saved movie as watched
-- `/remove movie_id` — remove one saved movie
+| Command | Description |
+|---|---|
+| `/start` or `/help` | Show help |
+| `/search movie name` | Search and choose a movie |
+| `/add movie name` | Search and add using the interactive flow |
+| `/groups` | List watchlist groups |
+| `/newgroup group name` | Create a group (up to 40 characters) |
+| `/watchlist` | Choose a group |
+| `/watchlist group name` | Open a group directly |
+| `/deletegroup group name` | Confirm deletion; movies move to General |
+| `/watched` | Show how to use inline watched actions |
+| `/remove` | Show how to use inline remove actions |
 
-The `/search` and `/add` queries are limited to 100 characters. `/add` deliberately adds the first TMDb result; check the title returned by `/search` if you want to make sure it is the correct movie.
+## Database migration and preservation
+
+On startup, `init_db()` creates `watchlist_groups` and adds `group_id` to the existing `watchlist` table when needed. Every pre-existing movie is assigned to its owner's `General` group. The migration is idempotent, preserves movie rows and their watched states, and adds a composite foreign key so a movie cannot reference another user's group. A movie remains unique per Telegram user across all groups.
+
+Deleting a custom group moves its movies to General inside one database transaction. The General group cannot be deleted.
+
+**Back up your Neon database before deploying any schema migration.** The migration is designed to preserve the current schema's data, but a backup is the safest rollback point.
 
 ## Required environment variables
 
-- `TELEGRAM_BOT_TOKEN` — token created with BotFather
-- `TMDB_API_KEY` — TMDb API key
-- `DATABASE_URL` — PostgreSQL connection string; for Neon, use its SSL-enabled connection string (`sslmode=require`)
-- `TELEGRAM_WEBHOOK_SECRET` — required in webhook mode; 1–256 letters, numbers, underscores, or hyphens
-- `RUN_MODE` — `webhook` or `polling`; defaults to `webhook`
+- `TELEGRAM_BOT_TOKEN` — token from BotFather.
+- `TMDB_API_KEY` — TMDb API Key (v3 auth).
+- `DATABASE_URL` — PostgreSQL connection string. For Neon, keep `sslmode=require`.
+- `TELEGRAM_WEBHOOK_SECRET` — 1–256 characters using letters, numbers, `_` or `-` when using webhook mode.
+- `RUN_MODE` — `webhook` or `polling`; defaults to `webhook`.
 
-Render supplies `PORT` and `RENDER_EXTERNAL_HOSTNAME` automatically for a Web Service.
+Render supplies `PORT` and `RENDER_EXTERNAL_HOSTNAME` automatically for a Web Service. Do not add them manually.
 
-## Local run (Windows PowerShell)
+## Render deployment
 
-1. Create a virtual environment:
+- Build command: `pip install -r requirements.txt`
+- Start command: `python bot.py`
+- Runtime: Python 3.13 is supported by the pinned packages in this project.
+- Set the four secrets above in Render Environment settings. Do not commit `.env` or expose tokens in logs/screenshots.
 
-   ```powershell
-   py -m venv .venv
-   .venv\Scripts\Activate.ps1
-   ```
+After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, create a group, add a movie, and use the watchlist action buttons.
 
-2. Install packages:
+## Local development
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   ```
+```bash
+python -m venv .venv
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
 
-3. Copy `.env.example` to `.env` and fill in your own values:
+Copy `.env.example` to `.env`, set valid credentials, and set `RUN_MODE=polling` locally. Do not run local polling and the deployed webhook at the same time with the same bot token.
 
-   ```powershell
-   Copy-Item .env.example .env
-   ```
+## Known hosting limitation
 
-4. Keep `RUN_MODE=polling` in your local `.env`, then run:
-
-   ```powershell
-   python bot.py
-   ```
-
-Do not run a local polling instance at the same time as the deployed webhook instance for the same bot token. Stop the Render service before local polling tests.
-
-## Deploy to Render
-
-1. Push the project files to your GitHub repository.
-2. In Render, create a **Web Service** connected to that repository.
-3. Use the commands in `render.yaml` (build: `pip install -r requirements.txt`; start: `python bot.py`).
-4. Add the four required secrets in the Render Environment settings.
-5. Set `RUN_MODE=webhook` in Render, or leave it unset (webhook is the default).
-6. Deploy.
-
-Never commit a real `.env` file or any API keys, bot tokens, or database passwords to GitHub.
-
-## Database notes
-
-The app creates the `watchlist` table and a per-user lookup index on startup. Movie rows are unique per `(user_id, movie_id)`, so adding the same movie twice does not create duplicates. SQL values are passed as parameters rather than interpolated into SQL strings.
-
-If your database already has the original `watchlist` table, this code keeps using it. The `CREATE TABLE IF NOT EXISTS` statement does not alter existing columns; it only creates the table when it is absent.
-
-## Deployment notes
-
-- Render's free Web Services may spin down while idle, so the first interaction after inactivity can be delayed.
-- This package has been syntax-checked, but successful live operation still depends on valid Telegram/TMDb credentials, a reachable Neon database, and a successful Render deployment.
+Render's Free Web Services can spin down while idle, so the first interaction after inactivity may be delayed. Code changes can reduce avoidable delays during active use, but they cannot eliminate free-tier cold starts.
