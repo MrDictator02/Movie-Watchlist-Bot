@@ -92,3 +92,132 @@ def format_movie(movie: dict[str, Any]) -> str:
         f"⭐ Rating: {rating_text}\n\n"
         f"{overview}"
     )
+
+async def search_series(
+    query: str,
+    page: int = 1,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any]:
+    """Search TMDb TV series, returning the same paging shape as search_movie."""
+    api_key = os.getenv("TMDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing TMDB_API_KEY environment variable.")
+    if not isinstance(query, str):
+        raise ValueError("Series query must be text.")
+    query = query.strip()
+    if not query:
+        raise ValueError("Series query cannot be empty.")
+    if len(query) > MAX_QUERY_LENGTH:
+        raise ValueError(f"Series query cannot exceed {MAX_QUERY_LENGTH} characters.")
+    page = int(page)
+    if not 1 <= page <= 500:
+        raise ValueError("TMDb page must be between 1 and 500.")
+
+    params = {
+        "api_key": api_key,
+        "query": query,
+        "include_adult": "false",
+        "language": "en-US",
+        "page": page,
+    }
+
+    async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
+        async with active_session.get(
+            f"{TMDB_BASE_URL}/search/tv", params=params
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        if not isinstance(data, dict):
+            raise RuntimeError("TMDb returned an unexpected TV response.")
+        results = data.get("results", [])
+        if not isinstance(results, list):
+            results = []
+        return {
+            "results": results,
+            "page": int(data.get("page") or page),
+            "total_pages": min(int(data.get("total_pages") or 1), 500),
+            "total_results": int(data.get("total_results") or len(results)),
+        }
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
+
+
+async def get_series_details(
+    series_id: int,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any]:
+    """Fetch TV series metadata, including season and episode totals."""
+    api_key = os.getenv("TMDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing TMDB_API_KEY environment variable.")
+    series_id = int(series_id)
+    if series_id <= 0:
+        raise ValueError("TMDb series ID must be positive.")
+    params = {"api_key": api_key, "language": "en-US"}
+
+    async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
+        async with active_session.get(
+            f"{TMDB_BASE_URL}/tv/{series_id}", params=params
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        if not isinstance(data, dict):
+            raise RuntimeError("TMDb returned an unexpected TV details response.")
+        return data
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
+
+
+async def get_series_season(
+    series_id: int,
+    season_number: int,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any]:
+    """Fetch the episodes belonging to one TMDb season."""
+    api_key = os.getenv("TMDB_API_KEY")
+    if not api_key:
+        raise RuntimeError("Missing TMDB_API_KEY environment variable.")
+    series_id = int(series_id)
+    season_number = int(season_number)
+    if series_id <= 0 or season_number < 0:
+        raise ValueError("Series ID must be positive and season must be non-negative.")
+    params = {"api_key": api_key, "language": "en-US"}
+
+    async def request(active_session: aiohttp.ClientSession) -> dict[str, Any]:
+        async with active_session.get(
+            f"{TMDB_BASE_URL}/tv/{series_id}/season/{season_number}",
+            params=params,
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        if not isinstance(data, dict):
+            raise RuntimeError("TMDb returned an unexpected season response.")
+        return data
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=15, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
+
+
+def format_series(series: dict[str, Any]) -> str:
+    title = str(series.get("name") or "Unknown")
+    first_air_date = str(series.get("first_air_date") or "")
+    year = first_air_date[:4] if first_air_date[:4].isdigit() else "Unknown"
+    rating = series.get("vote_average")
+    try:
+        numeric_rating = float(rating)
+        rating_text = f"{numeric_rating:.1f}/10" if math.isfinite(numeric_rating) else "N/A"
+    except (TypeError, ValueError):
+        rating_text = "N/A"
+    overview = str(series.get("overview") or "No overview available.").strip()
+    return f"📺 {title} ({year})\\n⭐ Rating: {rating_text}\\n\\n{overview}"
