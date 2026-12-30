@@ -497,8 +497,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Removed the previous duplicate combined-count query and second connection for filtered views; content-specific counts remain filtered by the same user, group, content type and status.
 - Added a regression test asserting a Series-filter request uses one connection and the correct count query.
 - Code commit: `941b091b03c4028d11473a4ecf1e5a4bbbb850a7`; test commit: `83e0ad06f710479f91b87da769082b2f32a1292d`.
-- **Verification:** latest CI pending.
+- **Verification:** GitHub Actions run `52833804511` passed on test commit `b22480ce78492f3e943753f43c60dfe2a2a3e314` (Python compilation and offline unit tests succeeded).
 - **Scope:** feature branch only; no production, merge, deployment, or reminder changes.
 - **Test-fixture review:** updated the library fake connection to return a Series row for the Series filter, rather than reusing an unfiltered mixed result. Corrective test commit: `edf03ffd53ea884cb022aa1d2582346bf7782f56`; latest CI will verify the optimized query and corrected fixture together.
 - README now documents the six Home destinations, Discover collections/filters and India region default, separate Favourites/reactions, and combined My Lists filters (documentation-only update; commit `9f1933c7f31de721f9c4e8010e84e2402a2a9678`).
 - **Second CI correction:** run `52833616549` caught two assertions that were swapped between the mixed All Items fixture and the filtered Series fixture. Corrected both expectations in test commit `b22480ce78492f3e943753f43c60dfe2a2a3e314`; the implementation diff itself compiled, but do not mark the optimization verified until the corrected full suite passes.
+
+- **CI correction verified:** run `52833804511` passed after the Series-filter fake fixture and assertions were corrected. The one-connection query optimization is now CI-verified.
