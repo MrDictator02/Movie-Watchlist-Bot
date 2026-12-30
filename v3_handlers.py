@@ -232,6 +232,15 @@ async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             )
             return
         group_id = group[0]
+        loading = await update.effective_message.reply_text("📚 Loading this group...")
+        await _show_library(
+            loading,
+            update.effective_user.id,
+            "all",
+            group_id,
+            0,
+        )
+        return
     groups = await asyncio.to_thread(list_groups, update.effective_user.id)
     keyboard = [
         [
