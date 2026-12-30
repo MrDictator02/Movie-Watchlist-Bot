@@ -571,3 +571,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 4. Run full test suite and compile on the latest branch head; record exact counts and run URL.
 5. Recheck release configuration and secret exposure without printing secret values.
 6. Produce the final release handover. No merge/deployment/production action is authorized.
+
+
+### Chat 4 — Release configuration and rollback (2026-12-31)
+
+- Added `docs/V3_RELEASE_ROLLBACK.md` with the repository-verified Render/Web Service startup contract, required environment variable names, webhook vs polling guidance, pre-release checklist, application rollback, database restore cautions, and explicit stop conditions.
+- Verified the current `render.yaml`, `Procfile`, `.env.example`, and `bot.py` startup configuration. The Render blueprint does not declare environment variables or a health-check path; no health endpoint was invented or configured. Live Render and Neon settings/backup retention remain unverified because dashboard access was not available in this repository review.
+- Confirmed CI for the starting commit: GitHub Actions run `52835971002` succeeded; Python 3.13 compilation passed and `python -m unittest discover -s tests -v` ran **78 tests, all passed**. The workflow starts PostgreSQL 16, but its test step is the offline unittest suite, not a database migration integration suite.
+- **Remaining release blockers:** verify staging/production service settings and secret *names* in Render; confirm Neon backup and restore capability with a disposable rehearsal; verify health-check behaviour against the pinned webhook server before configuring a path; complete migration compatibility/restore tests; clear the AniList provider permission gate before shipping the anime tracker.
+- **Scope:** documentation only, isolated branch `docs/chat4-release-rollback`; no application/runtime config, secrets, production, merge, deployment, migration, or reminder work.
+- **Integration:** cherry-pick the Chat 4 documentation commit from `docs/chat4-release-rollback`, or apply the two-file patch: `docs/V3_RELEASE_ROLLBACK.md` and this appended tracker section.
