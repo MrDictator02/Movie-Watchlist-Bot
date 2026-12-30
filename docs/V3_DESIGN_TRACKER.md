@@ -404,3 +404,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Commits:** implementation `ddaa85c6d2d3d9f10eaaeb257609ef08be4a9fae`; test `7c814fc11f945d11dad1a6594c47c6c9f2134b08`.
 - **Verification:** Python CI run `52829583026` pending.
 - **Scope:** feature branch only. No merge, deployment, production changes, or reminder work.
+
+
+### Verification: Watched History navigation (2026-12-31)
+
+- GitHub Actions Python CI run `52829583026` completed successfully. Python compilation and offline unit tests passed, including the Watched History Home-button regression test.
+- Static callback review: the active movie, Discover, unified-library, episode, history, and home-menu callback prefixes were checked against their registered routers; no additional unmatched active callback prefix was found in this pass.
+- All changes remain on `feature/v3-series-anime`. No merge, deployment, production changes, or reminder work.
