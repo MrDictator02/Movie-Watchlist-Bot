@@ -1995,7 +1995,7 @@ def get_library_page(
                 (SELECT COUNT(*) FROM watchlist AS w
                  WHERE w.user_id = %s
                    AND (%s::BIGINT IS NULL OR w.group_id = %s)
-                   AND (%s::TEXT = 'all' OR status = %s))
+                   AND (%s::TEXT = 'all' OR (CASE WHEN w.watched THEN 'watched' ELSE 'unwatched' END) = %s))
                 +
                 (SELECT COUNT(*) FROM tracked_shows AS s
                  WHERE s.user_id = %s
@@ -2018,7 +2018,7 @@ def get_library_page(
                     SELECT COUNT(*) FROM watchlist
                     WHERE user_id = %s
                       AND (%s::BIGINT IS NULL OR group_id = %s)
-                      AND (%s::TEXT = 'all' OR status = %s)
+                      AND (%s::TEXT = 'all' OR (CASE WHEN watched THEN 'watched' ELSE 'unwatched' END) = %s)
                     """,
                     (user_id, group_id, group_id, status_filter, status_filter),
                 ).fetchone()
