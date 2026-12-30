@@ -331,6 +331,39 @@ class PostgresAiringReminderTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual((retry_row[0], int(retry_row[1])), ("pending", 0))
 
+        # Routine refreshes must not erase exponential retry backoff on a
+        # reminder that is already pending after a delivery failure.
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE episode_reminders
+                SET attempt_count = 2,
+                    scheduled_at = CURRENT_TIMESTAMP + INTERVAL '20 minutes'
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 10
+                """,
+                (self.user_id, self.show_id),
+            )
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            [(10, tenth_airing)],
+        )
+        self.assertEqual((added, cancelled), (1, 0))
+        with database.get_connection() as conn:
+            retry_row = conn.execute(
+                """
+                SELECT status, attempt_count,
+                       EXTRACT(EPOCH FROM (scheduled_at - CURRENT_TIMESTAMP))
+                FROM episode_reminders
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 10
+                """,
+                (self.user_id, self.show_id),
+            ).fetchone()
+        self.assertEqual((retry_row[0], int(retry_row[1])), ("pending", 2))
+        self.assertAlmostEqual(float(retry_row[2]), 1200, delta=5)
+
 
 if __name__ == "__main__":
     unittest.main()
