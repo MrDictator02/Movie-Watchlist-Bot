@@ -182,6 +182,28 @@ def init_db() -> None:
         )
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS movie_preferences (
+                user_id BIGINT NOT NULL,
+                movie_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                release_year INTEGER,
+                poster_path TEXT,
+                is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
+                reaction TEXT CHECK (reaction IN ('like', 'dislike') OR reaction IS NULL),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, movie_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS movie_preferences_favourites_idx
+            ON movie_preferences (user_id, updated_at DESC)
+            WHERE is_favorite = TRUE
+            """
+        )
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS episode_watch_history (
                 user_id BIGINT NOT NULL,
                 provider TEXT NOT NULL,
@@ -670,6 +692,157 @@ def remove_movie(user_id: int, movie_id: int, group_id: int) -> bool:
             (user_id, movie_id, group_id),
         ).fetchone()
     return row is not None
+
+def set_movie_favourite(
+    user_id: int,
+    movie_id: int,
+    title: str,
+    release_year: int | None,
+    poster_path: str | None,
+    is_favorite: bool,
+) -> bool:
+    """Set favourite state without changing watchlist or like/dislike state."""
+    movie_id = int(movie_id)
+    if movie_id <= 0:
+        raise ValueError("Movie ID must be positive.")
+    clean_title = str(title).strip()
+    if not clean_title:
+        raise ValueError("Movie title cannot be empty.")
+    is_favorite = bool(is_favorite)
+    with get_connection() as conn:
+        if not is_favorite:
+            conn.execute(
+                """
+                UPDATE movie_preferences
+                SET is_favorite = FALSE,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND movie_id = %s
+                """,
+                (user_id, movie_id),
+            )
+            conn.execute(
+                """
+                DELETE FROM movie_preferences
+                WHERE user_id = %s AND movie_id = %s
+                  AND reaction IS NULL AND is_favorite = FALSE
+                """,
+                (user_id, movie_id),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO movie_preferences
+                    (user_id, movie_id, title, release_year, poster_path, is_favorite)
+                VALUES (%s, %s, %s, %s, %s, TRUE)
+                ON CONFLICT (user_id, movie_id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    release_year = EXCLUDED.release_year,
+                    poster_path = EXCLUDED.poster_path,
+                    is_favorite = TRUE,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (user_id, movie_id, clean_title, release_year, poster_path),
+            )
+    return is_favorite
+
+
+def set_movie_reaction(
+    user_id: int,
+    movie_id: int,
+    title: str,
+    release_year: int | None,
+    poster_path: str | None,
+    reaction: str | None,
+) -> str | None:
+    """Set one mutually-exclusive like/dislike reaction, independent of favourite."""
+    movie_id = int(movie_id)
+    if movie_id <= 0:
+        raise ValueError("Movie ID must be positive.")
+    if reaction not in {None, "like", "dislike"}:
+        raise ValueError("Reaction must be 'like', 'dislike', or None.")
+    clean_title = str(title).strip()
+    if not clean_title:
+        raise ValueError("Movie title cannot be empty.")
+    with get_connection() as conn:
+        if reaction is None:
+            conn.execute(
+                """
+                UPDATE movie_preferences
+                SET reaction = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND movie_id = %s
+                """,
+                (user_id, movie_id),
+            )
+            conn.execute(
+                """
+                DELETE FROM movie_preferences
+                WHERE user_id = %s AND movie_id = %s
+                  AND reaction IS NULL AND is_favorite = FALSE
+                """,
+                (user_id, movie_id),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO movie_preferences
+                    (user_id, movie_id, title, release_year, poster_path, reaction)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (user_id, movie_id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    release_year = EXCLUDED.release_year,
+                    poster_path = EXCLUDED.poster_path,
+                    reaction = EXCLUDED.reaction,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (user_id, movie_id, clean_title, release_year, poster_path, reaction),
+            )
+    return reaction
+
+
+def get_movie_preference(user_id: int, movie_id: int) -> tuple[bool, str | None]:
+    """Return (is_favorite, reaction) for one movie owned by the requesting user."""
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT is_favorite, reaction
+            FROM movie_preferences
+            WHERE user_id = %s AND movie_id = %s
+            """,
+            (user_id, int(movie_id)),
+        ).fetchone()
+    return (bool(row[0]), str(row[1]) if row[1] is not None else None) if row else (False, None)
+
+
+def get_favourites_page(
+    user_id: int,
+    limit: int,
+    offset: int,
+) -> tuple[list[tuple[int, str, int | None]], int]:
+    """Return one page of a user's favourites and the total count."""
+    with get_connection() as conn:
+        count_row = conn.execute(
+            """
+            SELECT COUNT(*) FROM movie_preferences
+            WHERE user_id = %s AND is_favorite = TRUE
+            """,
+            (user_id,),
+        ).fetchone()
+        rows = conn.execute(
+            """
+            SELECT movie_id, title, release_year
+            FROM movie_preferences
+            WHERE user_id = %s AND is_favorite = TRUE
+            ORDER BY updated_at DESC, movie_id DESC
+            LIMIT %s OFFSET %s
+            """,
+            (user_id, limit, offset),
+        ).fetchall()
+    parsed = [
+        (int(row[0]), str(row[1]), int(row[2]) if row[2] is not None else None)
+        for row in rows
+    ]
+    return parsed, int(count_row[0])
+
 
 # ---------------------------------------------------------------------------
 # V3: tracked series/anime and episode progress
