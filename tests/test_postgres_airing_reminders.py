@@ -154,6 +154,29 @@ class PostgresAiringReminderTests(unittest.TestCase):
             [(3, "cancelled"), (4, "sent")],
         )
 
+        # Completed/dropped shows must not retain future pending reminders.
+        third_airing = datetime.now(timezone.utc) + timedelta(days=3)
+        added, cancelled = database.sync_anime_airing_schedule(
+            self.user_id,
+            self.show_id,
+            [(5, third_airing)],
+        )
+        self.assertEqual((added, cancelled), (1, 0))
+        self.assertTrue(
+            database.set_show_status(self.user_id, self.show_id, "dropped")
+        )
+        with database.get_connection() as conn:
+            dropped_status = conn.execute(
+                """
+                SELECT status
+                FROM episode_reminders
+                WHERE user_id = %s AND tracked_show_id = %s
+                  AND season_number = 0 AND episode_number = 5
+                """,
+                (self.user_id, self.show_id),
+            ).fetchone()
+        self.assertEqual(dropped_status[0], "cancelled")
+
 
 if __name__ == "__main__":
     unittest.main()
