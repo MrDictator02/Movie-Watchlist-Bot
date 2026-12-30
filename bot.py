@@ -154,8 +154,8 @@ def _discover_text(state: dict[str, Any]) -> str:
         "now_playing": "Now Playing in India",
     }
     return (
-        f"🧭 {labels.get(state['category'], 'Discover Movies')}\\n"
-        f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\\n\\n"
+        f"🧭 {labels.get(state['category'], 'Discover Movies')}\n"
+        f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
         "Choose a movie to view its details."
     )
 
@@ -692,7 +692,7 @@ async def callback_router(
                 return
             if choice == "mylists":
                 await query.edit_message_text(
-                    "📚 My Lists\\nChoose which list to open:",
+                    "📚 My Lists\nChoose which list to open:",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🎬 Movie Lists", callback_data="hm:movies")],
                         [InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows")],
@@ -703,10 +703,10 @@ async def callback_router(
                 return
             if choice == "search":
                 await query.edit_message_text(
-                    "🔎 Search\\n\\n"
-                    "Movies: /search title\\n"
-                    "TV series: /series title\\n"
-                    "Anime: /anime title\\n\\n"
+                    "🔎 Search\n\n"
+                    "Movies: /search title\n"
+                    "TV series: /series title\n"
+                    "Anime: /anime title\n\n"
                     "Example: /search Interstellar",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
@@ -715,7 +715,7 @@ async def callback_router(
                 return
             if choice == "discover":
                 await query.edit_message_text(
-                    "🧭 Discover Movies\\nChoose a collection:",
+                    "🧭 Discover Movies\nChoose a collection:",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular")],
                         [InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated")],
@@ -735,7 +735,7 @@ async def callback_router(
                 return
             if choice == "home":
                 await query.edit_message_text(
-                    "🎬 Movie Watchlist Bot\\nChoose what you want to do:",
+                    "🎬 Movie Watchlist Bot\nChoose what you want to do:",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
@@ -784,7 +784,6 @@ async def callback_router(
                 return
             next_page = int(state["page"]) + (1 if direction == "n" else -1)
             if direction not in {"n", "p"} or not 1 <= next_page <= int(state["total_pages"]):
-                await query.answer("No more pages.")
                 return
             payload = await discover_movies(
                 state["category"], page=next_page, region="IN",
