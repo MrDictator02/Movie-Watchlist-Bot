@@ -1469,7 +1469,7 @@ def main() -> None:
     application.add_handler(CommandHandler("library", library_command))
     application.add_handler(CommandHandler("history", history_command))
     application.add_handler(CommandHandler("episode", episode_command))
-    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3ep|v3page|v3toggle|lib|hist):"))
+    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3ep|v3page|v3toggle|v3mw|lib|hist):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
     application.add_handler(CommandHandler("watchlist", watchlist_command))
