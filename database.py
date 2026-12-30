@@ -1465,13 +1465,13 @@ def get_library_page(
 ) -> tuple[list[tuple[str, int, str, int | None, str, int, int | None, str]], int]:
     """Return a combined, newest-first page of movies, series and anime.
 
-    content_type accepts None/'all', 'movie', 'series', or 'anime'.
+    content_type accepts None/'all', 'movie', 'series', 'anime', or 'shows'.
     Each row is (type, item_id, title, year, status, watched_count,
     total_episodes, group_name). For movies, watched_count is 0 or 1.
     """
     if content_type == "all":
         content_type = None
-    if content_type not in {None, "movie", "series", "anime"}:
+    if content_type not in {None, "movie", "series", "anime", "shows"}:
         raise ValueError("Unsupported library content type.")
     limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
@@ -1523,14 +1523,18 @@ def get_library_page(
             SELECT content_type, item_id, title, release_year, status,
                    watched_count, total_episodes, group_name
             FROM library_items
-            WHERE (%s::TEXT IS NULL OR content_type = %s)
+            WHERE (
+                %s::TEXT IS NULL
+                OR content_type = %s
+                OR (%s::TEXT = 'shows' AND content_type IN ('series', 'anime'))
+            )
             ORDER BY sort_at DESC, content_type, item_id DESC
             LIMIT %s OFFSET %s
             """,
             (
                 user_id, group_id, group_id,
                 user_id, group_id, group_id,
-                content_type, content_type,
+                content_type, content_type, content_type,
                 limit, offset,
             ),
         ).fetchall()
@@ -1556,6 +1560,15 @@ def get_library_page(
                 count_row = conn.execute(
                     """
                     SELECT COUNT(*) FROM watchlist
+                    WHERE user_id = %s
+                      AND (%s::BIGINT IS NULL OR group_id = %s)
+                    """,
+                    (user_id, group_id, group_id),
+                ).fetchone()
+            elif content_type == "shows":
+                count_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM tracked_shows
                     WHERE user_id = %s
                       AND (%s::BIGINT IS NULL OR group_id = %s)
                     """,
