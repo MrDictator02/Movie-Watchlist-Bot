@@ -82,6 +82,7 @@ async def _search_content(
                     )
                 ]
             )
+        rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
         await status.edit_text(
             f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:",
             reply_markup=InlineKeyboardMarkup(rows),
@@ -102,9 +103,11 @@ async def anime_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 def _show_add_keyboard(token: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        [[InlineKeyboardButton("➕ Add to Library", callback_data=f"v3save:{token}")]]
-    )
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("➕ Add to Library", callback_data=f"v3save:{token}")],
+        [InlineKeyboardButton("⬅️ Back to Results", callback_data=f"v3results:{token}")],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
 
 
 async def _show_library(
@@ -546,6 +549,38 @@ async def v3_callback_router(
             await _show_history(query.message, user_id, int(data[1]))
             return
 
+        if action == "v3results" and len(data) == 2:
+            token = data[1]
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id:
+                await query.edit_message_text("This search expired. Please search again.")
+                return
+            rows = []
+            for index, item in enumerate(state["results"]):
+                title = str(item.get("name") or "Unknown") if state["content_type"] == "series" else anime_title(item)
+                rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
+            rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
+            await query.edit_message_text(
+                f"🔎 {state['content_type'].title()} results for: {state['query']}\\nChoose the correct title:",
+                reply_markup=InlineKeyboardMarkup(rows),
+            )
+            return
+
+        if action == "v3detail" and len(data) == 2:
+            token = data[1]
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id or not state.get("selected"):
+                await query.edit_message_text("This selection expired. Please search again.")
+                return
+            selected = state["selected"]
+            description = format_series(selected) if state["content_type"] == "series" else format_anime(selected)
+            await query.edit_message_text(
+                description[:3900],
+                reply_markup=_show_add_keyboard(token),
+                disable_web_page_preview=True,
+            )
+            return
+
         if action == "v3pick" and len(data) == 3:
             token, index = data[1], int(data[2])
             state = _sessions(context).get(token)
@@ -557,6 +592,7 @@ async def v3_callback_router(
                 await query.edit_message_text("This selection is no longer valid.")
                 return
             selected = results[index]
+            state["selected_index"] = index
             state["selected"] = selected
             if state["content_type"] == "series":
                 details = await get_series_details(
@@ -590,6 +626,10 @@ async def v3_callback_router(
                 ]
                 for group_id, name, count in groups
             ]
+            keyboard.extend([
+                [InlineKeyboardButton("⬅️ Back to Details", callback_data=f"v3detail:{token}")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ])
             await query.edit_message_text(
                 "Choose a group for this title:",
                 reply_markup=InlineKeyboardMarkup(keyboard),
