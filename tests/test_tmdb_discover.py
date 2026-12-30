@@ -141,6 +141,44 @@ class DiscoverMovieTests(unittest.IsolatedAsyncioTestCase):
             await discover_movies("popular", year=2024, session=session)
         self.assertEqual(session.calls, [])
 
+    async def test_runtime_discovery_applies_minimum_and_maximum(self):
+        session = FakeSession({"results": [{"id": 11, "title": "Runtime Film"}]})
+
+        result = await discover_movies(
+            "runtime", runtime_min=91, runtime_max=120, session=session
+        )
+
+        url, params = session.calls[0]
+        self.assertTrue(url.endswith("/discover/movie"))
+        self.assertEqual(params["with_runtime.gte"], 91)
+        self.assertEqual(params["with_runtime.lte"], 120)
+        self.assertEqual(params["sort_by"], "popularity.desc")
+        self.assertEqual(result["results"][0]["title"], "Runtime Film")
+
+    async def test_runtime_discovery_supports_open_ended_ranges(self):
+        short = FakeSession({"results": []})
+        long = FakeSession({"results": []})
+
+        await discover_movies("runtime", runtime_max=90, session=short)
+        await discover_movies("runtime", runtime_min=121, session=long)
+
+        self.assertEqual(short.calls[0][1]["with_runtime.lte"], 90)
+        self.assertNotIn("with_runtime.gte", short.calls[0][1])
+        self.assertEqual(long.calls[0][1]["with_runtime.gte"], 121)
+        self.assertNotIn("with_runtime.lte", long.calls[0][1])
+
+    async def test_runtime_discovery_rejects_invalid_ranges(self):
+        session = FakeSession({"results": []})
+        with self.assertRaises(ValueError):
+            await discover_movies("runtime", session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("runtime", runtime_min=-1, session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("runtime", runtime_min=120, runtime_max=90, session=session)
+        with self.assertRaises(ValueError):
+            await discover_movies("popular", runtime_max=90, session=session)
+        self.assertEqual(session.calls, [])
+
     async def test_caps_tmdb_page_count_at_500(self):
         session = FakeSession({"page": 1, "total_pages": 999, "results": []})
 
