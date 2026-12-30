@@ -455,3 +455,6 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Test commits: session privacy `cab4aa35bb6d7fea46354f602b0425aaa598e236`; AniList search `5119ca4f4eb8a57526c212bb1635c2312c1f6997`.
 - **Verification:** GitHub Actions status pending for the latest branch changes. Do not mark these tests as passed until the latest commit's CI completes successfully.
 - **Scope:** tests only, on `feature/v3-series-anime`. No production code, reminder behaviour, merge, or deployment changes.
+
+- Added TMDb TV-series client tests for search endpoint/pagination, series details, season episodes, invalid IDs/pages, and defensive rating/date formatting. This covers series search and episode browsing only; reminder scheduling remains out of scope.
+- Additional test commit: `303d64ec9f36a074e423dfc83ebd846d50a45735`. Latest-commit CI verification is pending.
