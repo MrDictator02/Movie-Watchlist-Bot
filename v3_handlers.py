@@ -24,6 +24,21 @@ SEARCH_LIMIT = 5
 LIBRARY_PAGE_SIZE = 5
 
 
+def _callback_int(
+    value: str,
+    *,
+    minimum: int = 0,
+    maximum: int = 2_147_483_647,
+) -> int:
+    """Parse a bounded ASCII decimal from untrusted callback data."""
+    if not value or not value.isascii() or not value.isdecimal():
+        raise ValueError("Invalid callback number")
+    parsed = int(value)
+    if not minimum <= parsed <= maximum:
+        raise ValueError("Callback number outside allowed range")
+    return parsed
+
+
 def _sessions(context: ContextTypes.DEFAULT_TYPE) -> dict[str, dict[str, Any]]:
     sessions = context.user_data.setdefault("v3_search_sessions", {})
     while len(sessions) > 8:
@@ -568,7 +583,7 @@ async def v3_callback_router(
                     ]),
                 )
                 return
-            await _show_history(query.message, user_id, int(data[1]))
+            await _show_history(query.message, user_id, _callback_int(data[1], maximum=1_000_000))
             return
 
         if action == "v3results" and len(data) == 2:
@@ -704,10 +719,12 @@ async def v3_callback_router(
             return
 
         if action == "v3ep" and len(data) in {3, 5}:
-            tracked_show_id = int(data[1])
+            tracked_show_id = _callback_int(data[1], minimum=1)
             return_type = data[2] if len(data) == 5 else "shows"
-            return_group_id = int(data[3]) if len(data) == 5 else 0
-            return_offset = int(data[4]) if len(data) == 5 else 0
+            return_group_id = _callback_int(data[3]) if len(data) == 5 else 0
+            return_offset = _callback_int(data[4], maximum=1_000_000) if len(data) == 5 else 0
+            if return_type not in {"all", "shows", "series", "anime"}:
+                raise ValueError("Invalid return filter")
             if return_type not in {"all", "shows", "series", "anime"}:
                 return_type = "all"
             show = await _get_owned_show(user_id, tracked_show_id)
@@ -763,12 +780,14 @@ async def v3_callback_router(
             return
 
         if action == "v3page" and len(data) in {4, 7}:
-            tracked_show_id = int(data[1])
-            season_number = int(data[2])
-            page_offset = int(data[3])
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            season_number = _callback_int(data[2], maximum=999)
+            page_offset = _callback_int(data[3], maximum=1_000_000)
             return_type = data[4] if len(data) == 7 else "shows"
-            return_group_id = int(data[5]) if len(data) == 7 else 0
-            return_offset = int(data[6]) if len(data) == 7 else 0
+            return_group_id = _callback_int(data[5]) if len(data) == 7 else 0
+            return_offset = _callback_int(data[6], maximum=1_000_000) if len(data) == 7 else 0
+            if return_type not in {"all", "shows", "series", "anime"}:
+                raise ValueError("Invalid return filter")
             await _show_episode_page(
                 query.message,
                 user_id,
@@ -783,10 +802,15 @@ async def v3_callback_router(
             return
 
         if action == "v3toggle" and len(data) in {5, 8}:
-            tracked_show_id, season_number, episode_number, page_offset = map(int, data[1:5])
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            season_number = _callback_int(data[2], maximum=999)
+            episode_number = _callback_int(data[3], minimum=1, maximum=100_000)
+            page_offset = _callback_int(data[4], maximum=1_000_000)
             return_type = data[5] if len(data) == 8 else "shows"
-            return_group_id = int(data[6]) if len(data) == 8 else 0
-            return_offset = int(data[7]) if len(data) == 8 else 0
+            return_group_id = _callback_int(data[6]) if len(data) == 8 else 0
+            return_offset = _callback_int(data[7], maximum=1_000_000) if len(data) == 8 else 0
+            if return_type not in {"all", "shows", "series", "anime"}:
+                raise ValueError("Invalid return filter")
             changed = await asyncio.to_thread(
                 toggle_episode_watched,
                 user_id,
@@ -811,10 +835,10 @@ async def v3_callback_router(
             return
 
         if action == "v3sm" and len(data) == 5:
-            tracked_show_id = int(data[1])
+            tracked_show_id = _callback_int(data[1], minimum=1)
             content_type = data[2]
-            group_id = int(data[3])
-            offset = int(data[4])
+            group_id = _callback_int(data[3])
+            offset = _callback_int(data[4], maximum=1_000_000)
             if content_type not in {"all", "shows", "series", "anime"}:
                 await query.edit_message_text("Invalid list filter.")
                 return
@@ -827,7 +851,7 @@ async def v3_callback_router(
             return
 
         if action == "v3st" and len(data) in {3, 6}:
-            tracked_show_id = int(data[1])
+            tracked_show_id = _callback_int(data[1], minimum=1)
             if len(data) == 3:
                 # Compatibility with status buttons in older /library messages.
                 status = data[2]
@@ -851,8 +875,8 @@ async def v3_callback_router(
             }
             status = status_codes.get(data[2])
             content_type = data[3]
-            group_id = int(data[4])
-            offset = int(data[5])
+            group_id = _callback_int(data[4])
+            offset = _callback_int(data[5], maximum=1_000_000)
             if status is None or content_type not in {"all", "shows", "series", "anime"}:
                 await query.edit_message_text("Invalid status selection.")
                 return
@@ -875,8 +899,13 @@ async def v3_callback_router(
             return
 
         if action == "v3mw" and len(data) == 6:
-            movie_id, movie_group_id, group_id, offset = map(int, data[1:5])
+            movie_id = _callback_int(data[1], minimum=1)
+            movie_group_id = _callback_int(data[2])
+            group_id = _callback_int(data[3])
+            offset = _callback_int(data[4], maximum=1_000_000)
             content_type = data[5]
+            if content_type not in {"all", "movie", "shows", "series", "anime"}:
+                raise ValueError("Invalid list filter")
             changed = await asyncio.to_thread(toggle_watched, user_id, movie_id, movie_group_id)
             if changed is None:
                 await query.edit_message_text("That movie is no longer in your list.")
@@ -885,7 +914,7 @@ async def v3_callback_router(
             return
 
         if action == "lib" and len(data) == 4:
-            content_type, group_id, offset = data[1], int(data[2]), int(data[3])
+            content_type, group_id, offset = data[1], _callback_int(data[2]), _callback_int(data[3], maximum=1_000_000)
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 await query.edit_message_text("Invalid list filter. Open My Lists and try again.")
                 return
