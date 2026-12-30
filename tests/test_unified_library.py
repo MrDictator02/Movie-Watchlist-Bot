@@ -57,7 +57,7 @@ class UnifiedLibraryTests(unittest.TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(rows[0][0], "movie")
         self.assertEqual(rows[0][8], 3)
-        self.assertEqual(rows[0][0], "series")
+        self.assertEqual(rows[1][0], "anime")
         self.assertEqual(rows[1][8], 4)
         self.assertEqual(len(connection.calls), 2)
 
@@ -88,7 +88,7 @@ class UnifiedLibraryTests(unittest.TestCase):
 
         get_connection.assert_called_once()
         self.assertEqual(total, 2)
-        self.assertEqual(rows[1][0], "anime")
+        self.assertEqual(rows[0][0], "series")
         count_sql, count_params = connection.calls[-1]
         self.assertIn("FROM tracked_shows", count_sql)
         self.assertIn("content_type = %s", count_sql)
