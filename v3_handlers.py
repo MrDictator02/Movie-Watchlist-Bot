@@ -1,0 +1,362 @@
+"""Telegram handlers for V3 series, anime and combined library browsing."""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+from typing import Any
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import BadRequest, TelegramError
+from telegram.ext import ContextTypes
+
+from anilist import anime_title, format_anime, search_anime
+from database import add_tracked_show, find_group, get_library_page, list_groups
+from tmdb import format_series, get_series_details, search_series
+
+
+SEARCH_LIMIT = 5
+LIBRARY_PAGE_SIZE = 5
+
+
+def _sessions(context: ContextTypes.DEFAULT_TYPE) -> dict[str, dict[str, Any]]:
+    sessions = context.user_data.setdefault("v3_search_sessions", {})
+    while len(sessions) > 8:
+        sessions.pop(next(iter(sessions)))
+    return sessions
+
+
+def _session_token() -> str:
+    return secrets.token_urlsafe(5).replace("-", "").replace("_", "")[:8]
+
+
+async def _search_content(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    content_type: str,
+) -> None:
+    query = " ".join(context.args or []).strip()
+    if not query:
+        await update.effective_message.reply_text(
+            f"Usage: /{content_type} title"
+        )
+        return
+
+    status = await update.effective_message.reply_text(
+        "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList") + "..."
+    )
+    session = context.application.bot_data.get("tmdb_session")
+    try:
+        if content_type == "series":
+            payload = await search_series(query, session=session)
+        else:
+            payload = await search_anime(query, session=session)
+        results = payload.get("results") or []
+        if not results:
+            await status.edit_text(f"No {content_type} results found for: {query}")
+            return
+
+        token = _session_token()
+        _sessions(context)[token] = {
+            "user_id": update.effective_user.id,
+            "content_type": content_type,
+            "query": query,
+            "results": results[:SEARCH_LIMIT],
+        }
+        rows = []
+        for index, item in enumerate(results[:SEARCH_LIMIT]):
+            title = (
+                str(item.get("name") or "Unknown")
+                if content_type == "series"
+                else anime_title(item)
+            )
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        title[:55],
+                        callback_data=f"v3pick:{token}:{index}",
+                    )
+                ]
+            )
+        await status.edit_text(
+            f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:",
+            reply_markup=InlineKeyboardMarkup(rows),
+        )
+    except (asyncio.TimeoutError, Exception) as exc:
+        # Avoid leaking provider response bodies or request details to Telegram.
+        await status.edit_text(
+            f"❌ {content_type.title()} search failed. Please try again later."
+        )
+
+
+async def series_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _search_content(update, context, "series")
+
+
+async def anime_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _search_content(update, context, "anime")
+
+
+def _show_add_keyboard(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton("➕ Add to Library", callback_data=f"v3save:{token}")]]
+    )
+
+
+async def _show_library(
+    message: Any,
+    user_id: int,
+    content_type: str,
+    group_id: int,
+    offset: int = 0,
+) -> None:
+    kind = None if content_type == "all" else content_type
+    rows, total = await asyncio.to_thread(
+        get_library_page,
+        user_id,
+        group_id or None,
+        kind,
+        LIBRARY_PAGE_SIZE,
+        offset,
+    )
+    labels = {
+        "all": "All",
+        "movie": "Movies",
+        "series": "Series",
+        "anime": "Anime",
+    }
+    title = f"📚 Library — {labels[content_type]}"
+    if group_id:
+        groups = await asyncio.to_thread(list_groups, user_id)
+        group_name = next((name for gid, name, _ in groups if gid == group_id), None)
+        if group_name is None:
+            await message.edit_text("That group is no longer available. Use /library again.")
+            return
+        title += f" ({group_name})"
+
+    total_pages = max(1, (total + LIBRARY_PAGE_SIZE - 1) // LIBRARY_PAGE_SIZE)
+    page = min(offset // LIBRARY_PAGE_SIZE, total_pages - 1)
+    if page != offset // LIBRARY_PAGE_SIZE:
+        rows, total = await asyncio.to_thread(
+            get_library_page,
+            user_id,
+            group_id or None,
+            kind,
+            LIBRARY_PAGE_SIZE,
+            page * LIBRARY_PAGE_SIZE,
+        )
+
+    lines = [title, f"{total} item(s)", ""]
+    if not rows:
+        lines.append("🍿 Nothing here yet. Use /search, /series or /anime to add something.")
+    for item_type, item_id, name, year, status, watched, total_eps, group_name in rows:
+        year_text = f" ({year})" if year else ""
+        if item_type == "movie":
+            detail = "✅ Watched" if status == "watched" else "🍿 Unwatched"
+            icon = "🎬"
+        else:
+            detail = status.replace("_", " ").title()
+            if total_eps is not None:
+                detail += f" · {watched}/{total_eps} episodes"
+            else:
+                detail += f" · {watched} watched"
+            icon = "📺" if item_type == "series" else "🎌"
+        group_text = f" · {group_name}" if not group_id else ""
+        lines.append(f"{icon} {name[:100]}{year_text}\n   {detail}{group_text}")
+
+    filter_row = [
+        InlineKeyboardButton(
+            label,
+            callback_data=f"lib:{filter_type}:{group_id}:0",
+        )
+        for filter_type, label in (
+            ("all", "All"),
+            ("movie", "Movies"),
+            ("series", "Series"),
+            ("anime", "Anime"),
+        )
+    ]
+    keyboard = [filter_row]
+    nav = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton(
+                "⬅️ Previous",
+                callback_data=f"lib:{content_type}:{group_id}:{(page - 1) * LIBRARY_PAGE_SIZE}",
+            )
+        )
+    if page + 1 < total_pages:
+        nav.append(
+            InlineKeyboardButton(
+                "Next ➡️",
+                callback_data=f"lib:{content_type}:{group_id}:{(page + 1) * LIBRARY_PAGE_SIZE}",
+            )
+        )
+    if nav:
+        keyboard.append(nav)
+    await message.edit_text(
+        "\n".join(lines),
+        reply_markup=InlineKeyboardMarkup(keyboard),
+        disable_web_page_preview=True,
+    )
+
+
+async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    group_id = 0
+    if context.args:
+        group_name = " ".join(context.args).strip()
+        group = await asyncio.to_thread(find_group, update.effective_user.id, group_name)
+        if not group:
+            await update.effective_message.reply_text(
+                f"Group '{group_name}' was not found. Use /groups."
+            )
+            return
+        group_id = group[0]
+    groups = await asyncio.to_thread(list_groups, update.effective_user.id)
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                f"📁 {name} ({count})",
+                callback_data=f"lib:all:{gid}:0",
+            )
+        ]
+        for gid, name, count in groups
+    ]
+    keyboard.insert(
+        0,
+        [
+            InlineKeyboardButton(
+                "All groups",
+                callback_data=f"lib:all:{group_id}:0",
+            )
+        ],
+    )
+    await update.effective_message.reply_text(
+        "📚 Choose a group, or view all groups:",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def v3_callback_router(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+) -> None:
+    query = update.callback_query
+    if query is None or not query.data:
+        return
+    data = query.data.split(":")
+    action = data[0]
+    user_id = query.from_user.id
+    await query.answer()
+
+    try:
+        if action == "v3pick" and len(data) == 3:
+            token, index = data[1], int(data[2])
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id:
+                await query.edit_message_text("This search expired. Please search again.")
+                return
+            results = state["results"]
+            if not 0 <= index < len(results):
+                await query.edit_message_text("This selection is no longer valid.")
+                return
+            selected = results[index]
+            state["selected"] = selected
+            if state["content_type"] == "series":
+                details = await get_series_details(
+                    int(selected["id"]),
+                    context.application.bot_data.get("tmdb_session"),
+                )
+                state["selected"] = details
+                description = format_series(details)
+            else:
+                description = format_anime(selected)
+            await query.edit_message_text(
+                description[:3900],
+                reply_markup=_show_add_keyboard(token),
+                disable_web_page_preview=True,
+            )
+            return
+
+        if action == "v3save" and len(data) == 2:
+            token = data[1]
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id or not state.get("selected"):
+                await query.edit_message_text("This selection expired. Please search again.")
+                return
+            groups = await asyncio.to_thread(list_groups, user_id)
+            keyboard = [
+                [
+                    InlineKeyboardButton(
+                        f"📁 {name} ({count})",
+                        callback_data=f"v3grp:{token}:{group_id}",
+                    )
+                ]
+                for group_id, name, count in groups
+            ]
+            await query.edit_message_text(
+                "Choose a group for this title:",
+                reply_markup=InlineKeyboardMarkup(keyboard),
+            )
+            return
+
+        if action == "v3grp" and len(data) == 3:
+            token, group_id = data[1], int(data[2])
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id or not state.get("selected"):
+                await query.edit_message_text("This selection expired. Please search again.")
+                return
+            item = state["selected"]
+            content_type = state["content_type"]
+            if content_type == "series":
+                title = str(item.get("name") or "Unknown")
+                first_air = str(item.get("first_air_date") or "")
+                year = int(first_air[:4]) if first_air[:4].isdigit() else None
+                poster = item.get("poster_path")
+                total_episodes = item.get("number_of_episodes")
+                provider = "tmdb"
+            else:
+                title = anime_title(item)
+                start_date = item.get("startDate") or {}
+                year = start_date.get("year") if isinstance(start_date, dict) else None
+                cover = item.get("coverImage") or {}
+                poster = cover.get("large") if isinstance(cover, dict) else None
+                total_episodes = item.get("episodes")
+                provider = "anilist"
+            result, existing_group = await asyncio.to_thread(
+                add_tracked_show,
+                user_id,
+                group_id,
+                provider,
+                content_type,
+                int(item.get("id") or 0),
+                title,
+                int(year) if year else None,
+                poster,
+                int(total_episodes) if total_episodes is not None else None,
+            )
+            if result == "added":
+                await query.edit_message_text(f"✅ {title} added to your library.")
+            elif result == "exists":
+                await query.edit_message_text(
+                    f"ℹ️ {title} is already saved in '{existing_group or 'another group'}'."
+                )
+            else:
+                await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
+            return
+
+        if action == "lib" and len(data) == 4:
+            content_type, group_id, offset = data[1], int(data[2]), int(data[3])
+            if content_type not in {"all", "movie", "series", "anime"}:
+                await query.edit_message_text("Invalid library filter.")
+                return
+            await _show_library(query.message, user_id, content_type, group_id, offset)
+            return
+
+        await query.edit_message_text("This button is no longer valid. Please open /library.")
+    except (ValueError, TypeError, IndexError):
+        await query.edit_message_text("This button is invalid or expired. Please try again.")
+    except TelegramError:
+        raise
+    except Exception:
+        await query.edit_message_text("❌ Something went wrong. Please try again.")
