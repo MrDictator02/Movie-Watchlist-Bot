@@ -58,7 +58,7 @@ On startup, `init_db()` creates `watchlist_groups` and adds `group_id` to the ex
 
 Deleting a custom group moves its movies, series and anime to General inside one database transaction. The General group cannot be deleted.
 
-**Back up your Neon database before deploying any schema migration.** The migration is designed to preserve the current schema's data, but a backup is the safest rollback point.
+**Back up your Neon database before deploying any schema migration.** The startup migration is transactional: a failed migration rolls back its schema and data changes as a unit. This does not replace a backup. For a production rollback, restore a pre-migration Neon snapshot/backup using the provider's documented restore process; do not try to reverse the migration by manually dropping columns, constraints, or tables. Rehearse the snapshot/restore procedure against a disposable database before any production release. No production migration or restore is authorized by this development work.
 
 ## Required environment variables
 
