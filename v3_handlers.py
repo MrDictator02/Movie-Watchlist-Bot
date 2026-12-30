@@ -268,9 +268,9 @@ async def _show_library_group_picker(
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
     instructions = (
-        f"Choose a group to view your {label}.\\n"
-        "Create: /newgroup shows K-Drama\\n"
-        "Rename: /renamegroup shows Old Name | New Name\\n"
+        f"Choose a group to view your {label}.\n"
+        "Create: /newgroup shows K-Drama\n"
+        "Rename: /renamegroup shows Old Name | New Name\n"
         "Delete: /deletegroup shows K-Drama"
     )
     await message.edit_text(
