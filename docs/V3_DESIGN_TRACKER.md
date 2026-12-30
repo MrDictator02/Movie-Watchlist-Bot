@@ -113,3 +113,19 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - Taizen API terms (rival tracker prohibition): https://taizen.moe/terms
 
 This document records a design decision only. It is not legal advice or permission to use any provider.
+
+
+### TV-series episode airing-time source investigation
+
+- **Finding:** TMDb TV endpoints provide episode air dates but not dependable episode start times, so TMDb dates must not be converted into guessed reminder times.
+- **TVmaze is a technically promising candidate, not yet adopted.** Its episode policy defines broadcast airtime as the network-announced start time, preserves the original local premiere timezone, and exposes the technically correct timestamp as `airstamp` (important for episodes airing after midnight). It prioritizes on-screen announcements, press releases/press kits, official show sites, then TV listings when sources conflict.
+- **Coverage limits:** TVmaze's country schedule covers broadcast and country-specific/local web channels; its web schedule distinguishes local from global streaming channels. Global web-channel shows do not have a stored airtime/release time, so they must not receive exact-time reminders from TVmaze. The full schedule is cached for 24 hours and API responses are generally cached for 60 minutes.
+- **Licensing condition:** TVmaze states its public API is CC BY-SA and requires attribution plus compliance with ShareAlike. This needs a project-level compatibility review before integrating its data; link attribution alone does not remove the ShareAlike condition.
+- **Trakt is another candidate:** its show metadata exposes a recurring `airs` day/time/timezone, and its episode/calendar dates are UTC. However, a recurring show slot is not proof of a particular episode's confirmed start time, so it is not sufficient by itself for scheduling an episode reminder.
+- **Decision:** do not implement TV reminders yet. Keep the existing timezone-aware UTC reminder storage interface. Before adopting a provider, verify licensing/terms, reliable show matching from current TMDb IDs, coverage for the user's tracked shows, and actual episode-level timestamp availability. Missing or date-only times remain unscheduled.
+
+Research references:
+- TVmaze API endpoints, schedule coverage, caching, rate limits and CC BY-SA licensing: https://www.tvmaze.com/api
+- TVmaze episode airtime policy, source priority, timezone handling and `airstamp`: https://www.tvmaze.com/faq/15/episodes
+- Trakt show `airs` metadata: https://docs.trakt.tv/reference/getshowssummary
+- Trakt calendar dates are UTC: https://developer.trakt.tv/docs/about-calendars
