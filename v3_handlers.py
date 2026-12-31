@@ -1552,7 +1552,10 @@ async def v3_callback_router(
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 await query.edit_message_text("Invalid list filter. Open My Lists and try again.")
                 return
-            await _show_library(query.message, user_id, content_type, group_id, offset)
+            await _show_library(
+                query.message, user_id, content_type, group_id, offset,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
             return
 
         await query.edit_message_text("This button is no longer valid. Please open /library.")
