@@ -87,7 +87,12 @@ async def _search_content(
         payload = await search_series(query, session=session) if content_type == "series" else await search_anime(query, session=session)
         results = payload.get("results") or []
         if not results:
-            await status.edit_text(f"No {content_type} results found for: {query}")
+            await status.edit_text(
+                f"No {content_type} results found for: {query}",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+                ]),
+            )
             return
         visible_results = results[:SEARCH_LIMIT]
         if content_type == "series":
@@ -152,7 +157,7 @@ async def anime_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 def _show_add_keyboard(token: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ Add to Library", callback_data=f"v3save:{token}")],
+        [InlineKeyboardButton("📥 Add to Watchlist", callback_data=f"v3save:{token}")],
         [InlineKeyboardButton("⬅️ Back to Results", callback_data=f"v3results:{token}")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
@@ -861,11 +866,17 @@ async def v3_callback_router(
             for index, item in enumerate(state["results"]):
                 title = str(item.get("name") or "Unknown") if state["content_type"] == "series" else anime_title(item)
                 rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
-            rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
-            await query.edit_message_text(
-                f"🔎 {state['content_type'].title()} results for: {state['query']}\nChoose the correct title:",
-                reply_markup=InlineKeyboardMarkup(rows),
-            )
+            rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
+            results_text = f"🔎 {state['content_type'].title()} results for: {state['query']}\nChoose the correct title:"
+            if getattr(query.message, "photo", None):
+                await query.message.delete()
+                await query.message.reply_text(
+                    results_text, reply_markup=InlineKeyboardMarkup(rows)
+                )
+            else:
+                await query.edit_message_text(
+                    results_text, reply_markup=InlineKeyboardMarkup(rows)
+                )
             return
 
         if action == "v3detail" and len(data) == 2:
@@ -876,11 +887,17 @@ async def v3_callback_router(
                 return
             selected = state["selected"]
             description = format_series(selected) if state["content_type"] == "series" else format_anime(selected)
-            await query.edit_message_text(
-                description[:3900],
-                reply_markup=_show_add_keyboard(token),
-                disable_web_page_preview=True,
-            )
+            if getattr(query.message, "photo", None):
+                await query.edit_message_caption(
+                    caption=description[:1024],
+                    reply_markup=_show_add_keyboard(token),
+                )
+            else:
+                await query.edit_message_text(
+                    description[:3900],
+                    reply_markup=_show_add_keyboard(token),
+                    disable_web_page_preview=True,
+                )
             return
 
         if action == "v3pick" and len(data) == 3:
@@ -905,11 +922,27 @@ async def v3_callback_router(
                 description = format_series(details)
             else:
                 description = format_anime(selected)
-            await query.edit_message_text(
-                description[:3900],
-                reply_markup=_show_add_keyboard(token),
-                disable_web_page_preview=True,
-            )
+            poster_path = selected.get("poster_path") if state["content_type"] == "series" else None
+            if poster_path:
+                try:
+                    await query.message.reply_photo(
+                        photo=f"https://image.tmdb.org/t/p/w500{poster_path}",
+                        caption=description[:1000],
+                        reply_markup=_show_add_keyboard(token),
+                    )
+                    await query.message.delete()
+                except TelegramError:
+                    await query.edit_message_text(
+                        description[:3900],
+                        reply_markup=_show_add_keyboard(token),
+                        disable_web_page_preview=True,
+                    )
+            else:
+                await query.edit_message_text(
+                    description[:3900],
+                    reply_markup=_show_add_keyboard(token),
+                    disable_web_page_preview=True,
+                )
             return
 
         if action == "v3save" and len(data) == 2:
