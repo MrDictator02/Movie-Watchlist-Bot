@@ -2295,8 +2295,9 @@ def get_library_page(
             str(row[4]),
             int(row[5]),
             int(row[6]) if row[6] is not None else None,
-            str(row[7]),
-            int(row[8]),
+            int(row[7]) if row[7] is not None else None,
+            str(row[8]),
+            int(row[9]),
         )
         for row in rows
     ]
