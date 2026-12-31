@@ -897,14 +897,11 @@ async def callback_router(
                 await _edit_text_or_caption(message,
                     "📚 MY LIBRARY\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Your saved titles, all in one place.\n\n"
-                    "Browse everything or open a collection:",
+                    "Choose what you want to browse:",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("📚 All Titles", callback_data="lib:all:0:0")],
-                        [
-                            InlineKeyboardButton("🎬 Movie Groups", callback_data="hm:moviegroups"),
-                            InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
-                        ],
+                        [InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups")],
+                        [InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0")],
+                        [InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0")],
                         [
                             InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0"),
                             InlineKeyboardButton("📜 History", callback_data="hist:0"),
