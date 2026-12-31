@@ -18,8 +18,8 @@ async def send_test_message(token: str, chat_id: int) -> None:
     """Send exactly one test message, and only to a private Telegram chat."""
     if not token or not token.strip():
         raise ValueError("TELEGRAM_BOT_TOKEN is not configured.")
-    if isinstance(chat_id, bool) or int(chat_id) == 0:
-        raise ValueError("TELEGRAM_TEST_CHAT_ID must be a non-zero Telegram chat ID.")
+    if isinstance(chat_id, bool) or int(chat_id) <= 0:
+        raise ValueError("TELEGRAM_TEST_CHAT_ID must be a positive private-chat ID.")
 
     bot = Bot(token=token.strip())
     initialized = False
