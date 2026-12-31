@@ -124,7 +124,8 @@ async def _render_search_results(
         rows.append(navigation)
     rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
 
-    results_text = f"🔎 {content_type.title()} results for: {state['query']} (page {offset // SEARCH_LIMIT + 1})\nChoose the correct title:"
+    page_label = f" (page {offset // SEARCH_LIMIT + 1})" if offset > 0 else ""
+    results_text = f"🔎 {content_type.title()} results for: {state['query']}{page_label}\nChoose the correct title:"
     if content_type == "anime":
         results_text += "\nS = tracked season, E = episodes. ~E means latest verified aired episode, not the final total. AniList totals are preferred; Simkl (if configured) or Tenrai episode history fills missing ongoing counts. 1S* is one tracking bucket."
         sources = [item["episode_source_url"] for item in page if item.get("episode_source_url")]
