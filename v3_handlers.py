@@ -12,11 +12,11 @@ from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
 from database import (
-    add_tracked_show, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
+    add_tracked_show, create_group, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, get_group, list_groups, list_watched_seasons,
     rename_group, set_show_status, toggle_season_watched, toggle_watched,
 )
-from tmdb import format_series, get_series_details, get_series_season, search_series
+from tmdb import format_series, get_series_details, search_series
 from telegram_security import is_valid_callback_data
 
 
@@ -336,6 +336,7 @@ async def _show_library_group_picker(
             InlineKeyboardButton(f"📁 {name}", callback_data=f"lib:{content_type}:{group_id}:0")
         ])
     if content_type in {"series", "anime"}:
+        keyboard.append([InlineKeyboardButton(f"➕ Create New {content_type.title()} Group", callback_data=f"v3ng:{content_type}")])
         keyboard.append([InlineKeyboardButton(f"⚙️ Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")])
     if content_type in {"shows", "series", "anime"}:
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
@@ -933,6 +934,20 @@ async def v3_callback_router(
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 content_type = "all"
             await _show_library_group_picker(query.message, user_id, content_type)
+            return
+
+        if action == "v3ng" and len(data) == 2:
+            content_type = data[1]
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid group category")
+            prompt = await query.message.reply_text(
+                f"➕ Enter a name for your new {content_type} group:",
+                reply_markup=ForceReply(selective=True),
+            )
+            context.user_data["pending_category_group_create"] = {
+                "content_type": content_type,
+                "prompt_message_id": prompt.message_id,
+            }
             return
 
         if action == "v3mg" and len(data) == 2:
