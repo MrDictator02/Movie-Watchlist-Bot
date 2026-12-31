@@ -556,5 +556,45 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("📖 Episodes", labels)
 
 
+    async def test_anime_with_unknown_episode_total_still_uses_one_tracking_season(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "ONE PIECE", 1999, "plan_to_watch", 0, None, None, "Anime", 4)
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(side_effect=[([row], 1), True]),
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertTrue(any("1S*/?E" in label for label in labels))
+        self.assertIn("🏠 Home", labels)
+        self.assertIn("S = seasons/tracked seasons · E = total episodes.", message.edit_text.await_args.args[0])
+
+    async def test_series_with_missing_season_total_is_hydrated_from_tmdb(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("series", 42, "Breaking Bad", 2008, "completed", 0, None, 62, "Drama", 3)
+        saved = (42, 3, "tmdb", "series", 1396, "Breaking Bad", 2008, None, "completed", 62)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, True]),
+            ),
+            patch.object(
+                v3_handlers, "get_series_details",
+                new=AsyncMock(return_value={"number_of_seasons": 5, "number_of_episodes": 62}),
+            ),
+        ):
+            await v3_handlers._show_library(message, 7, "series", 0, 0)
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertTrue(any("5S/62E" in label for label in labels))
+
+
 if __name__ == "__main__":
     unittest.main()
