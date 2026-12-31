@@ -242,10 +242,10 @@ def _movie_details_keyboard(
     is_favorite, reaction = preference
     movie_id = int(movie.get("id") or 0)
     rows = [
-        [InlineKeyboardButton("➕ Add to Watchlist", callback_data=f"ad:{token}")],
+        [InlineKeyboardButton("📥 Add to Watchlist", callback_data=f"ad:{token}")],
         [
             InlineKeyboardButton(
-                "⭐ Remove Favourite" if is_favorite else "⭐ Add to Favourites",
+                "⭐ Favourited" if is_favorite else "⭐ Favourite",
                 callback_data=f"mf:{token}",
             ),
             InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
@@ -396,8 +396,9 @@ async def _send_movie_details(
     if movie_id > 0:
         try:
             details = await get_movie_details(movie_id, session=session)
-            movie = {**movie, **details}
-        except (aiohttp.ClientError, asyncio.TimeoutError, RuntimeError, ValueError):
+            if isinstance(details, dict):
+                movie = {**movie, **details}
+        except Exception:
             logger.warning("Could not load extended TMDb details for movie %s", movie_id, exc_info=True)
     text = format_movie(movie)
     user_id = int(user_id or 0)
@@ -922,7 +923,10 @@ async def _search_command(
     query_text = " ".join(context.args or []).strip()
     if not query_text:
         await update.effective_message.reply_text(
-            "Usage: /search movie name\nExample: /search Interstellar"
+            "Usage: /search movie name\nExample: /search Interstellar",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+            ]),
         )
         return
     if len(query_text) > MAX_QUERY_LENGTH:
@@ -937,7 +941,12 @@ async def _search_command(
         payload = await search_movie(query_text, page=1, session=session)
         movies = payload["results"]
         if not movies:
-            await status_message.edit_text("❌ No movies found. Try another title.")
+            await status_message.edit_text(
+                "❌ No movies found. Try another title.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+                ]),
+            )
             return
 
         token = _new_search_session(context, query_text, payload)
@@ -2119,7 +2128,13 @@ async def callback_router(
     except Exception:
         logger.exception("Unexpected error while processing an inline action")
         try:
-            await _edit_text_or_caption(message, "❌ Something went wrong. Please try again.")
+            await _edit_text_or_caption(
+                message,
+                "❌ Something went wrong. Please try again.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+                ]),
+            )
         except TelegramError:
             pass
 
