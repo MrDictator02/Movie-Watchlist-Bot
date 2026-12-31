@@ -139,5 +139,93 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("~E means latest verified aired episode", status.edit_text.await_args.args[0])
 
 
+    async def test_search_results_are_paginated_and_global_selection_indices_work(self):
+        status = type("Status", (), {"edit_text": AsyncMock()})()
+        message = type("Message", (), {
+            "reply_text": AsyncMock(return_value=status),
+        })()
+        update = type("Update", (), {
+            "effective_user": type("User", (), {"id": 7})(),
+            "effective_message": message,
+        })()
+        context = type("Context", (), {
+            "args": ["Example"],
+            "user_data": {},
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
+        results = [
+            {"id": i, "name": f"Series {i}", "first_air_date": "2020-01-01"}
+            for i in range(12)
+        ]
+
+        async def details(item_id, session=None):
+            return {
+                "id": item_id,
+                "name": f"Series {item_id}",
+                "first_air_date": "2020-01-01",
+                "number_of_seasons": 2,
+                "number_of_episodes": 20,
+            }
+
+        with (
+            patch.object(v3_handlers, "search_series", new=AsyncMock(return_value={"results": results})),
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock(side_effect=details)),
+        ):
+            await v3_handlers.series_command(update, context)
+
+        sessions = context.user_data["v3_search_sessions"]
+        token, state = next(iter(sessions.items()))
+        self.assertEqual(len(state["results"]), 12)
+        first_markup = status.edit_text.await_args.kwargs["reply_markup"]
+        first_callbacks = [
+            button.callback_data for row in first_markup.inline_keyboard for button in row
+        ]
+        self.assertIn(f"v3pick:{token}:0", first_callbacks)
+        self.assertIn(f"v3pick:{token}:4", first_callbacks)
+        self.assertIn(f"v3sresults:{token}:5", first_callbacks)
+        self.assertNotIn(f"v3pick:{token}:5", first_callbacks)
+
+        page_message = type("PageMessage", (), {
+            "photo": None,
+            "edit_text": AsyncMock(),
+        })()
+        page_query = type("CallbackQuery", (), {
+            "data": f"v3sresults:{token}:5",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": page_message,
+            "edit_message_text": AsyncMock(),
+        })()
+        page_update = type("Update", (), {"callback_query": page_query})()
+        with patch.object(v3_handlers, "get_series_details", new=AsyncMock(side_effect=details)):
+            await v3_handlers.v3_callback_router(page_update, context)
+
+        page_markup = page_message.edit_text.await_args.kwargs["reply_markup"]
+        page_callbacks = [
+            button.callback_data for row in page_markup.inline_keyboard for button in row
+        ]
+        self.assertIn(f"v3pick:{token}:5", page_callbacks)
+        self.assertIn(f"v3pick:{token}:9", page_callbacks)
+        self.assertIn(f"v3sresults:{token}:0", page_callbacks)
+        self.assertIn(f"v3sresults:{token}:10", page_callbacks)
+
+        pick_query = type("CallbackQuery", (), {
+            "data": f"v3pick:{token}:7",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": type("Message", (), {"photo": None})(),
+            "edit_message_text": AsyncMock(),
+        })()
+        pick_update = type("Update", (), {"callback_query": pick_query})()
+        with patch.object(v3_handlers, "get_series_details", new=AsyncMock(side_effect=details)):
+            await v3_handlers.v3_callback_router(pick_update, context)
+
+        self.assertEqual(state["selected_index"], 7)
+        self.assertEqual(state["selected"]["id"], 7)
+        pick_query.edit_message_text.assert_awaited_once()
+
+
 if __name__ == "__main__":
     unittest.main()
