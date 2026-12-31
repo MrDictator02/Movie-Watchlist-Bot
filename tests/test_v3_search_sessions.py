@@ -59,6 +59,35 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         ))
 
 
+    async def test_overlong_series_and_anime_queries_are_rejected_before_provider_calls(self):
+        for content_type, handler, provider in (
+            ("series", v3_handlers.series_command, "search_series"),
+            ("anime", v3_handlers.anime_command, "search_anime"),
+        ):
+            with self.subTest(content_type=content_type):
+                message = type("Message", (), {"reply_text": AsyncMock()})()
+                update = type("Update", (), {
+                    "effective_user": type("User", (), {"id": 7})(),
+                    "effective_message": message,
+                })()
+                context = type("Context", (), {
+                    "args": ["x" * (v3_handlers.SEARCH_QUERY_MAX_LENGTH + 1)],
+                    "user_data": {},
+                    "application": type("Application", (), {
+                        "bot_data": {"tmdb_session": None},
+                    })(),
+                })()
+                with patch.object(v3_handlers, provider, new=AsyncMock()) as search:
+                    await handler(update, context)
+
+                search.assert_not_awaited()
+                message.reply_text.assert_awaited_once()
+                self.assertIn(
+                    str(v3_handlers.SEARCH_QUERY_MAX_LENGTH),
+                    message.reply_text.await_args.args[0],
+                )
+                self.assertNotIn("v3_search_sessions", context.user_data)
+
     async def test_another_user_cannot_open_or_select_private_search_results(self):
         for callback_data in ("v3results:private1", "v3pick:private1:0"):
             with self.subTest(callback_data=callback_data):
