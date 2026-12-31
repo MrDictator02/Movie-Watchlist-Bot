@@ -103,6 +103,68 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("mgs:1", callbacks)
         self.assertEqual(callbacks, ["mg", "hm:home"])
 
+    async def test_movie_group_actions_offer_rename_and_delete(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(2, "Sci-Fi", 4)]),
+        ):
+            await bot._show_movie_group_actions(message, 7, 2)
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in rows for button in row]
+        self.assertIn("mgr:2", callbacks)
+        self.assertIn("mgd:2", callbacks)
+        self.assertIn("mg", callbacks)
+        self.assertIn("hm:home", callbacks)
+
+    async def test_movie_group_rename_prompt_records_force_reply_message(self):
+        message = type("Message", (), {
+            "reply_text": AsyncMock(return_value=type("Prompt", (), {"message_id": 99})())
+        })()
+        query = type("Query", (), {
+            "data": "mgr:2",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": message,
+        })()
+        update = type("Update", (), {"callback_query": query})()
+        context = type("Context", (), {
+            "user_data": {},
+            "application": type("Application", (), {"bot_data": {}})(),
+        })()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=(2, "Sci-Fi")),
+        ):
+            await bot.callback_router(update, context)
+        self.assertEqual(
+            context.user_data["pending_movie_group_rename"],
+            {"group_id": 2, "prompt_message_id": 99},
+        )
+
+    async def test_movie_group_rename_only_accepts_reply_to_its_prompt(self):
+        message = type("Message", (), {
+            "text": "Science Fiction",
+            "reply_to_message": type("Prompt", (), {"message_id": 99})(),
+            "reply_text": AsyncMock(),
+        })()
+        update = type("Update", (), {
+            "effective_message": message,
+            "effective_user": type("User", (), {"id": 7})(),
+        })()
+        context = type("Context", (), {
+            "user_data": {"pending_movie_group_rename": {
+                "group_id": 2, "prompt_message_id": 99,
+            }}
+        })()
+        with patch.object(
+            bot.asyncio, "to_thread", new=AsyncMock(return_value="renamed")
+        ) as run:
+            await bot.movie_group_rename_text(update, context)
+        run.assert_awaited_once_with(bot.rename_group, 7, 2, "Science Fiction", "movie")
+        self.assertNotIn("pending_movie_group_rename", context.user_data)
+        self.assertIn("renamed", message.reply_text.await_args.args[0])
+
     async def test_empty_group_has_clear_search_instruction(self):
         message = type("Message", (), {"reply_text": AsyncMock()})()
         with patch.object(
