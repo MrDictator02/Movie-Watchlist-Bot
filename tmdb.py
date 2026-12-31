@@ -239,8 +239,34 @@ def format_series(series: dict[str, Any]) -> str:
         rating_text = f"{numeric_rating:.1f}/10" if math.isfinite(numeric_rating) else "N/A"
     except (TypeError, ValueError):
         rating_text = "N/A"
+    lines = [f"📺 {title} ({year})", f"⭐ TMDb rating: {rating_text}"]
+    seasons = series.get("number_of_seasons")
+    episodes = series.get("number_of_episodes")
+    if seasons is not None or episodes is not None:
+        lines.append(
+            f"📺 Seasons: {seasons if seasons is not None and int(seasons) > 0 else '?'} · "
+            f"Episodes: {episodes if episodes is not None and int(episodes) > 0 else '?'}"
+        )
+    genres = series.get("genres") or []
+    genre_names = [
+        str(item.get("name")) for item in genres
+        if isinstance(item, dict) and item.get("name")
+    ]
+    if genre_names:
+        lines.append(f"🎭 Genres: {', '.join(genre_names)}")
+    status = str(series.get("status") or "").strip()
+    if status:
+        lines.append(f"📌 Status: {status}")
+    runtimes = series.get("episode_run_time") or []
+    if isinstance(runtimes, list) and runtimes:
+        valid = [int(value) for value in runtimes if isinstance(value, (int, float)) and value > 0]
+        if valid:
+            lines.append(f"🕒 Episode runtime: {min(valid)}–{max(valid)} minutes" if len(set(valid)) > 1 else f"🕒 Episode runtime: {valid[0]} minutes")
     overview = str(series.get("overview") or "No overview available.").strip()
-    return f"📺 {title} ({year})\n⭐ Rating: {rating_text}\n\n{overview}"
+    if len(overview) > 700:
+        overview = overview[:697].rsplit(" ", 1)[0] + "..."
+    lines.extend(["", overview])
+    return "\n".join(lines)
 
 
 DISCOVER_CATEGORIES = {"popular", "top_rated", "upcoming", "now_playing", "genre", "year", "runtime"}
