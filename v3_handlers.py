@@ -6,15 +6,15 @@ import asyncio
 import secrets
 from typing import Any
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from anilist import anime_title, format_anime, search_anime
 from database import (
-    add_tracked_show, find_group, get_library_page, move_tracked_show, get_watched_history_page,
+    add_tracked_show, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, get_group, list_groups, list_watched_episodes, set_episode_watched,
-    set_show_status, toggle_episode_watched, toggle_watched,
+    rename_group, set_show_status, toggle_episode_watched, toggle_watched,
 )
 from tmdb import format_series, get_series_details, get_series_season, search_series
 from telegram_security import is_valid_callback_data
@@ -241,6 +241,55 @@ async def _show_library(
     )
 
 
+
+async def _show_manage_category_groups(message: Any, user_id: int, content_type: str) -> None:
+    groups = await asyncio.to_thread(list_groups, user_id, content_type)
+    rows = [
+        [InlineKeyboardButton(
+            f"📁 {name} · {count} titles",
+            callback_data=f"v3mgs:{content_type}:{group_id}",
+        )]
+        for group_id, name, count in groups
+    ]
+    rows.extend([
+        [InlineKeyboardButton(f"⬅️ Back to {content_type.title()} Groups", callback_data=f"v3groups:{content_type}")],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+    await message.edit_text(
+        f"⚙️ MANAGE {content_type.upper()} GROUPS\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Select a group to rename or delete it.",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
+async def _show_category_group_actions(
+    message: Any, user_id: int, content_type: str, group_id: int
+) -> None:
+    groups = await asyncio.to_thread(list_groups, user_id, content_type)
+    group = next((item for item in groups if item[0] == group_id), None)
+    if group is None:
+        await _show_manage_category_groups(message, user_id, content_type)
+        return
+    _group_id, name, count = group
+    protected = name.casefold() == "general"
+    rows = []
+    if not protected:
+        rows.extend([
+            [InlineKeyboardButton("✏️ Rename Group", callback_data=f"v3mgr:{content_type}:{group_id}")],
+            [InlineKeyboardButton("🗑 Delete Group", callback_data=f"v3mgd:{content_type}:{group_id}")],
+        ])
+    note = "\n\nThis is the protected General group." if protected else ""
+    rows.extend([
+        [InlineKeyboardButton(f"⬅️ Back to Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+    await message.edit_text(
+        f"📁 {name}{note}\n\nTitles: {count}\n\nChoose a group action:",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
 async def _show_library_group_picker(
     message: Any,
     user_id: int,
@@ -286,6 +335,8 @@ async def _show_library_group_picker(
         keyboard.append([
             InlineKeyboardButton(f"📁 {name}", callback_data=f"lib:{content_type}:{group_id}:0")
         ])
+    if content_type in {"series", "anime"}:
+        keyboard.append([InlineKeyboardButton(f"⚙️ Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")])
     if content_type in {"shows", "series", "anime"}:
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
@@ -983,6 +1034,92 @@ async def v3_callback_router(
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 content_type = "all"
             await _show_library_group_picker(query.message, user_id, content_type)
+            return
+
+        if action == "v3mg" and len(data) == 2:
+            content_type = data[1]
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid group category")
+            await _show_manage_category_groups(query.message, user_id, content_type)
+            return
+
+        if action == "v3mgs" and len(data) == 3:
+            content_type = data[1]
+            group_id = _callback_int(data[2], minimum=1)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid group category")
+            await _show_category_group_actions(query.message, user_id, content_type, group_id)
+            return
+
+        if action == "v3mgr" and len(data) == 3:
+            content_type = data[1]
+            group_id = _callback_int(data[2], minimum=1)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid group category")
+            group = await asyncio.to_thread(get_group, user_id, group_id, content_type)
+            if group is None or group[1].casefold() == "general":
+                await _show_category_group_actions(query.message, user_id, content_type, group_id)
+                return
+            prompt = await query.message.reply_text(
+                f"✏️ Enter a new name for the {content_type} group '{group[1]}':",
+                reply_markup=ForceReply(selective=True),
+            )
+            context.user_data["pending_category_group_rename"] = {
+                "group_id": group_id,
+                "content_type": content_type,
+                "prompt_message_id": prompt.message_id,
+            }
+            return
+
+        if action == "v3mgd" and len(data) == 3:
+            content_type = data[1]
+            group_id = _callback_int(data[2], minimum=1)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid group category")
+            groups = await asyncio.to_thread(list_groups, user_id, content_type)
+            group = next((item for item in groups if item[0] == group_id), None)
+            if group is None:
+                await _show_manage_category_groups(query.message, user_id, content_type)
+                return
+            if group[1].casefold() == "general":
+                await _show_category_group_actions(query.message, user_id, content_type, group_id)
+                return
+            await query.edit_message_text(
+                f"⚠️ DELETE {content_type.upper()} GROUP\n\n"
+                f"Delete '{group[1]}' and remove its {group[2]} title(s) from this group?\n\n"
+                "Other categories, Favourites, and History remain unchanged.",
+                reply_markup=InlineKeyboardMarkup([
+                    [
+                        InlineKeyboardButton("Yes, Delete Group", callback_data=f"v3mgc:{content_type}:{group_id}"),
+                        InlineKeyboardButton("Cancel", callback_data=f"v3mgs:{content_type}:{group_id}"),
+                    ]
+                ]),
+            )
+            return
+
+        if action == "v3mgc" and len(data) == 3:
+            content_type = data[1]
+            group_id = _callback_int(data[2], minimum=1)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid group category")
+            success, removed_count, name = await asyncio.to_thread(
+                delete_group, user_id, group_id, content_type
+            )
+            if not success:
+                await query.edit_message_text(
+                    "❌ The General group cannot be deleted."
+                    if name and name.casefold() == "general"
+                    else "❌ That group no longer exists."
+                )
+                return
+            await query.edit_message_text(
+                f"✅ Deleted '{name}'. Removed {removed_count} {content_type} title(s) from that group.\n\n"
+                "Other categories, Favourites, and History remain unchanged.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton(f"Back to Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
             return
 
         if action == "v3move" and len(data) == 5:
