@@ -81,7 +81,7 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
 
 
     def test_session_token_retries_when_token_is_already_active(self):
-        sessions = {"collision": {"user_id": 7}}
+        sessions = {"collisio": {"user_id": 7}}
         with patch.object(
             v3_handlers.secrets,
             "token_urlsafe",
