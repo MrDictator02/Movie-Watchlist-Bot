@@ -217,8 +217,19 @@ async def enrich_anime_results(
         if aired is None:
             aired = await get_tenrai_aired_episode_count(mal_id, session=session)
         if aired and int(aired.get("count") or 0) > 0:
-            item["aired_episodes"] = int(aired["count"])
-            item["aired_episode_source"] = str(aired.get("source") or "Episode history")
+            aired_count = int(aired["count"])
+            source_name = str(aired.get("source") or "Episode history")
+            provider_status = str(item.get("status") or "").upper()
+            mal_status = str(item.get("tenrai_status") or "").lower()
+            is_finished = provider_status == "FINISHED" or "finished airing" in mal_status
+            if is_finished:
+                # A completed title's last aired regular episode is its final
+                # total when the provider has no separate total field.
+                item["episodes"] = aired_count
+                item["episode_source"] = source_name
+            else:
+                item["aired_episodes"] = aired_count
+                item["aired_episode_source"] = source_name
             if aired.get("url"):
                 item["episode_source_url"] = str(aired["url"])
     return normalized
