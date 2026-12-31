@@ -317,5 +317,57 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
             )
 
 
+    def test_first_group_scope_split_copies_groups_and_remaps_existing_shows(self):
+        database.init_db()
+        movie_group = database.create_group(101, "Sci-Fi", "movie")
+        self.assertIsNotNone(movie_group)
+        movie_group_id = movie_group[0]
+
+        with database.get_connection() as conn:
+            show_id = conn.execute(
+                """
+                INSERT INTO tracked_shows
+                    (user_id, group_id, provider, content_type, external_id, title)
+                VALUES (101, %s, 'tmdb', 'series', 7001, 'Legacy grouped show')
+                RETURNING id
+                """,
+                (movie_group_id,),
+            ).fetchone()[0]
+            # Simulate a pre-split database: old groups are all movie-scoped,
+            # and the one-time migration marker has not yet been written.
+            conn.execute(
+                "DELETE FROM schema_migrations "
+                "WHERE version = '20261231_split_movie_show_groups'"
+            )
+
+        database.init_db()
+
+        with database.get_connection() as conn:
+            movie_group_after = conn.execute(
+                """
+                SELECT id FROM watchlist_groups
+                WHERE user_id = 101 AND group_type = 'movie'
+                  AND LOWER(name) = 'sci-fi'
+                """
+            ).fetchone()
+            show_group_after = conn.execute(
+                """
+                SELECT id FROM watchlist_groups
+                WHERE user_id = 101 AND group_type = 'shows'
+                  AND LOWER(name) = 'sci-fi'
+                """
+            ).fetchone()
+            remapped_group = conn.execute(
+                "SELECT group_id FROM tracked_shows WHERE user_id = 101 AND id = %s",
+                (show_id,),
+            ).fetchone()
+
+        self.assertIsNotNone(movie_group_after)
+        self.assertIsNotNone(show_group_after)
+        self.assertNotEqual(movie_group_after[0], show_group_after[0])
+        self.assertEqual(movie_group_after[0], movie_group_id)
+        self.assertEqual(remapped_group[0], show_group_after[0])
+
+
 if __name__ == "__main__":
     unittest.main()
