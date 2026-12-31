@@ -79,7 +79,19 @@ class ApiHttpReliabilityTests(unittest.IsolatedAsyncioTestCase):
                 session, "GET", "https://provider.invalid/test",
                 provider="test provider", timeout=1,
             )
-        self.assertEqual(sleep.await_args.args[0], 2.0)
+        self.assertEqual(sleep.await_args.args[0], 30.0)
+
+    async def test_retry_after_is_capped_at_thirty_seconds(self):
+        session = FakeSession([
+            FakeResponse(status=429, headers={"Retry-After": "300"}),
+            FakeResponse({"ok": True}),
+        ])
+        with patch("api_http.asyncio.sleep", new=unittest.mock.AsyncMock()) as sleep:
+            await request_json(
+                session, "GET", "https://provider.invalid/test",
+                provider="test provider", timeout=1,
+            )
+        self.assertEqual(sleep.await_args.args[0], 30.0)
 
     async def test_does_not_retry_or_expose_url_for_permanent_http_error(self):
         session = FakeSession([FakeResponse(status=401)])
