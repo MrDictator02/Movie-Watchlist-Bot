@@ -9,16 +9,16 @@ Code review of `bot.py` confirms:
 - In webhook mode, the app constructs `https://{RENDER_EXTERNAL_HOSTNAME}/telegram` and passes it as `webhook_url` to `Application.run_webhook(...)`.
 - python-telegram-bot's webhook runner configures the Telegram webhook for the bot token used by this service.
 
-Render's environment-variable-name listing shows both the V3 test service and the production service have `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `DATABASE_URL` keys. The values are intentionally not exposed by the Render connector, so it is not yet known whether the test and production services use distinct bot tokens, distinct webhook secrets, and distinct databases.
+Render's environment-variable-name listing showed both the V3 test service and the production service have `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `DATABASE_URL` keys. The values were not exposed by the Render connector during that audit, so the audit itself could not compare them.
 
-## Required isolation confirmation
+## Isolation status — user-confirmed
 
-Before any further testing, confirm in the Render Dashboard that:
+**The user has confirmed in chat that all three test-service settings are separate from production:**
 
-1. The test service's `TELEGRAM_BOT_TOKEN` is a separate test bot token, not the production bot token.
-2. The test service's `TELEGRAM_WEBHOOK_SECRET` is unique to that test bot.
-3. The test service's `DATABASE_URL` points to a separate disposable/test database, not the production database.
+1. `TELEGRAM_BOT_TOKEN` — dedicated test Telegram bot token.
+2. `TELEGRAM_WEBHOOK_SECRET` — separate secret for the test bot.
+3. `DATABASE_URL` — separate non-production database, not the production database.
 
-Do not paste any secret values into chat. Compare them privately in Render Dashboard. If the bot token is shared, the test service's webhook startup may have replaced the production bot's webhook URL. If the database is shared, its startup migration may have run against the same database used by production.
+This confirmation clears the three-setting isolation gate for test-environment work. The assistant did not read or compare secret values; keep them private and do not paste them into chat. The historical Render audit below remains accurate about what the connector could inspect at that time. Re-check the settings only if they are subsequently changed or the test service is reconfigured.
 
-No additional test messages, database writes, migrations, webhook changes, deploys, service suspensions, or production actions should be performed until these three isolation checks are confirmed. This note is a safety gate, not a claim that any of the values are shared.
+Production remains out of scope. This confirmation does not authorize production deployment, production configuration changes, or destructive database operations.
