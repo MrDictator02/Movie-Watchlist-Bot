@@ -123,7 +123,13 @@ async def get_simkl_aired_episode_count(
         _, resolved_url = await _simkl_request(
             session,
             f"{SIMKL_API_URL}/redirect",
-            params={"to": "simkl", "mal": str(mal_id)},
+            params={
+                "to": "simkl",
+                "mal": str(mal_id),
+                "client_id": client_id,
+                "app-name": SIMKL_APP_NAME,
+                "app-version": SIMKL_APP_VERSION,
+            },
             follow_redirects=False,
         )
         parsed = urlparse(resolved_url)
