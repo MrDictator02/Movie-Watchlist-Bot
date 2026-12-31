@@ -226,6 +226,61 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["selected"]["id"], 7)
         pick_query.edit_message_text.assert_awaited_once()
 
+    async def test_search_fetches_next_provider_page_when_local_results_are_exhausted(self):
+        status = type("Status", (), {"edit_text": AsyncMock()})()
+        message = type("Message", (), {"reply_text": AsyncMock(return_value=status)})()
+        update = type("Update", (), {
+            "effective_user": type("User", (), {"id": 7})(),
+            "effective_message": message,
+        })()
+        context = type("Context", (), {
+            "args": ["Example"],
+            "user_data": {},
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        first_page = {
+            "page": 1, "total_pages": 2,
+            "results": [{"id": i, "name": f"Series {i}"} for i in range(10)],
+        }
+        second_page = {
+            "page": 2, "total_pages": 2,
+            "results": [{"id": i, "name": f"Series {i}"} for i in range(10, 20)],
+        }
+
+        async def details(item_id, session=None):
+            return {"id": item_id, "name": f"Series {item_id}", "number_of_seasons": 1, "number_of_episodes": 10}
+
+        with (
+            patch.object(v3_handlers, "search_series", new=AsyncMock(side_effect=[first_page, second_page])) as search,
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock(side_effect=details)),
+        ):
+            await v3_handlers.series_command(update, context)
+            token, state = next(iter(context.user_data["v3_search_sessions"].items()))
+            self.assertTrue(state["has_more"])
+            page_message = type("PageMessage", (), {"photo": None, "edit_text": AsyncMock()})()
+            page_query = type("CallbackQuery", (), {
+                "data": f"v3sresults:{token}:10",
+                "from_user": type("User", (), {"id": 7})(),
+                "answer": AsyncMock(),
+                "message": page_message,
+                "edit_message_text": AsyncMock(),
+            })()
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": page_query})(), context
+            )
+
+        search.assert_awaited_once_with("Example", page=2, session=None)
+        self.assertEqual(len(state["results"]), 20)
+        self.assertEqual(state["provider_page"], 2)
+        self.assertFalse(state["has_more"])
+        callbacks = [
+            button.callback_data
+            for row in page_message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn(f"v3pick:{token}:10", callbacks)
+        self.assertIn(f"v3pick:{token}:14", callbacks)
+
 
 if __name__ == "__main__":
     unittest.main()
