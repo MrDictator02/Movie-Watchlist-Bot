@@ -372,10 +372,10 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
     def test_delete_movie_group_removes_only_its_entries_and_preserves_favourites(self):
         database.init_db()
         user_id = 7331
-        general = database.find_group(user_id, "General", "movie")
         custom = database.create_group(user_id, "Temporary", "movie")
-        self.assertIsNotNone(general)
         self.assertIsNotNone(custom)
+        general = database.find_group(user_id, "General", "movie")
+        self.assertIsNotNone(general)
         group_id = custom[0]
         self.assertEqual(
             database.add_movie(user_id, 8001, "Test Movie", 2024, None, group_id)[0],
@@ -398,7 +398,9 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
     def test_delete_movie_group_cannot_delete_general(self):
         database.init_db()
         user_id = 7332
+        database.list_groups(user_id, "movie")
         general = database.find_group(user_id, "General", "movie")
+        self.assertIsNotNone(general)
         success, removed_count, name = database.delete_movie_group(user_id, general[0])
         self.assertFalse(success)
         self.assertEqual(removed_count, 0)
