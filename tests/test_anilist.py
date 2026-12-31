@@ -123,6 +123,14 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("<b>", rendered)
         self.assertNotIn("<br>", rendered)
 
+    def test_format_anime_identifies_tenrai_episode_fallback(self):
+        rendered = anilist.format_anime({
+            "title": {"english": "Example"},
+            "episodes": 24,
+            "episode_source": "MyAnimeList via Tenrai",
+        })
+        self.assertIn("Episodes: 24 (MyAnimeList via Tenrai)", rendered)
+
 
 class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
     async def test_enriches_missing_episode_count_by_mal_cross_reference(self):
