@@ -871,3 +871,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Removed the All Titles shortcut from the My Library landing menu.
 - Added distinct Movies, Series and Anime entries; movie group browsing remains scoped to movie groups.
 - Kept Favourites and History as secondary shortcuts.
+### V3 implementation reconciliation — 2026-12-31
+
+- Movie watchlists now use one editable, paginated message with up to five selectable movie titles; selecting a title opens its action screen. Movie group creation, Manage Movie Groups, rename and confirmed delete are exposed in the UI. Deletion removes entries from the selected group only; other groups, Favourites and History remain unchanged.
+- Series and Anime have separate group pickers, create/manage/rename/delete flows, with protected General groups. Legacy shared groups are split by content type in the idempotent database migration.
+- Series and Anime progress is season-level only. The UI no longer exposes individual episode controls or the /episode command. Seasons are paginated five at a time and toggled as a whole. TMDb season/episode totals are refreshed without changing watched progress. AniList currently provides no dependable season boundaries; Anime is shown as one provider-defined season rather than inventing splits.
+- Settings now contains Notifications, Watchlist Preferences, About & Help and Home. Movie Reminders and General Bot Updates are stored as independent preferences. Their delivery services are not active yet. TV-series and Anime reminders remain postponed; legacy reminder-worker code is not approved for activation.
+- README and About & Help now point to the current V3 usage guide and describe the season-only model and category-specific group behavior.
+- **Verification:** GitHub Actions run [52937675100](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52937675100) completed successfully. Python compilation passed and all **142 unit and PostgreSQL integration tests** passed.
+- No merge, PR, deployment, Render setting/secret change, production database change, or Telegram message was performed. The feature branch remains separate from main.
