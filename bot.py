@@ -599,10 +599,8 @@ async def start_command(
                     InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
                     InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                 ],
-                [
-                    InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
-                    InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
-                ],
+                [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
+                [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
             ]
         ),
     )
@@ -900,8 +898,10 @@ async def callback_router(
                     "Choose what you want to browse:",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups")],
-                        [InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0")],
-                        [InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0")],
+                        [
+                            InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"),
+                            InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0"),
+                        ],
                         [
                             InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0"),
                             InlineKeyboardButton("📜 History", callback_data="hist:0"),
@@ -984,10 +984,8 @@ async def callback_router(
                             InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
                             InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                         ],
-                        [
-                            InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
-                            InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
-                        ],
+                        [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
+                [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
                     ]),
                 )
                 return
