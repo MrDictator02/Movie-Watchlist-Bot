@@ -133,6 +133,31 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Episodes: 24 (MyAnimeList via Tenrai)", rendered)
 
 
+class AniListDetailsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fetches_exact_media_id_then_enriches_episode_count(self):
+        class Session(FakeSession):
+            def post(self, url, json):
+                self.calls.append((url, json))
+                return FakeResponse({"data": {"Media": {
+                    "id": 42, "idMal": 21, "episodes": None, "status": "RELEASING",
+                    "title": {"english": "Example"},
+                }}})
+
+        session = Session({})
+        with patch.object(
+            anilist, "enrich_anime_results",
+            new=unittest.mock.AsyncMock(return_value=[
+                {"id": 42, "episodes": None, "aired_episodes": 1180}
+            ]),
+        ) as enrich:
+            result = await anilist.get_anime_details(42, session=session)
+
+        self.assertEqual(result["aired_episodes"], 1180)
+        self.assertEqual(session.calls[0][1]["variables"], {"id": 42})
+        self.assertIn("Media(id: $id, type: ANIME)", session.calls[0][1]["query"])
+        enrich.assert_awaited_once()
+
+
 class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
     async def test_enriches_missing_episode_count_by_mal_cross_reference(self):
         class GetSession:
