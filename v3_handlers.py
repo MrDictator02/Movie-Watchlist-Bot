@@ -15,7 +15,7 @@ from database import (
     add_tracked_show, create_group, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, get_group, get_tracked_show, list_groups, list_watched_seasons,
     remove_tracked_show, rename_group, set_show_status, toggle_season_watched,
-    toggle_watched, update_tracked_show_totals,
+    toggle_watched, update_tracked_show_totals, set_movie_watched, set_season_watched,
 )
 from tmdb import format_series, get_series_details, search_series
 from telegram_security import is_valid_callback_data
@@ -390,7 +390,7 @@ async def _show_library(
         if item_type == "movie":
             keyboard.append([InlineKeyboardButton(
                 "↩️ Unwatch" if watched else "✅ Watched",
-                callback_data=f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}",
+                callback_data=f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}:{'0' if watched else '1'}",
             )])
 
     nav: list[InlineKeyboardButton] = []
@@ -758,7 +758,7 @@ async def _show_season_page(
             f"{'✅' if done else '⬜'} {item['name']} · {item['episodes'] if item['episodes'] is not None else '?'} eps"[:64],
             callback_data=(
                 f"v3toggle:{tracked_show_id}:{number}:{start}:"
-                f"{return_type}:{return_group_id}:{return_offset}"
+                f"{return_type}:{return_group_id}:{return_offset}:{'0' if done else '1'}"
             ),
         )])
     if not seasons:
@@ -1171,7 +1171,7 @@ async def v3_callback_router(
             )
             return
 
-        if action == "v3toggle" and len(data) == 7:
+        if action == "v3toggle" and len(data) in {7, 8}:
             tracked_show_id = _callback_int(data[1], minimum=1)
             season_number = _callback_int(data[2], maximum=999)
             page_offset = _callback_int(data[3], maximum=1_000_000)
@@ -1180,9 +1180,16 @@ async def v3_callback_router(
             return_offset = _callback_int(data[6], maximum=1_000_000)
             if return_type not in {"all", "series", "anime"}:
                 raise ValueError("Invalid return filter")
-            changed = await asyncio.to_thread(
-                toggle_season_watched, user_id, tracked_show_id, season_number
-            )
+            if len(data) == 8:
+                if data[7] not in {"0", "1"}:
+                    raise ValueError("Invalid watched state")
+                changed = await asyncio.to_thread(
+                    set_season_watched, user_id, tracked_show_id, season_number, data[7] == "1"
+                )
+            else:
+                changed = await asyncio.to_thread(
+                    toggle_season_watched, user_id, tracked_show_id, season_number
+                )
             if changed is None:
                 await query.edit_message_text("This series/anime is no longer in your library.")
                 return
@@ -1502,7 +1509,7 @@ async def v3_callback_router(
             await _show_library(query.message, user_id, content_type, source_group, offset)
             return
 
-        if action == "v3mw" and len(data) == 6:
+        if action == "v3mw" and len(data) in {6, 7}:
             movie_id = _callback_int(data[1], minimum=1)
             movie_group_id = _callback_int(data[2])
             group_id = _callback_int(data[3])
@@ -1510,7 +1517,16 @@ async def v3_callback_router(
             content_type = data[5]
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 raise ValueError("Invalid list filter")
-            changed = await asyncio.to_thread(toggle_watched, user_id, movie_id, movie_group_id)
+            if len(data) == 7:
+                if data[6] not in {"0", "1"}:
+                    raise ValueError("Invalid watched state")
+                changed = await asyncio.to_thread(
+                    set_movie_watched, user_id, movie_id, movie_group_id, data[6] == "1"
+                )
+            else:
+                changed = await asyncio.to_thread(
+                    toggle_watched, user_id, movie_id, movie_group_id
+                )
             if changed is None:
                 await query.edit_message_text("That movie is no longer in your list.")
                 return
