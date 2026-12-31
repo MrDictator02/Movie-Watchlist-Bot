@@ -841,3 +841,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added screen regression coverage for the movie watchlist and Series & Anime library row presentation and actions.
 - **Verification:** GitHub Actions Python CI run [52905702246](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52905702246) completed successfully; compilation passed and all 119 tests passed.
 - No merge, deployment, production configuration change, or reminder scheduling change was made.
+
+
+### Private Telegram delivery test hardening — 2026-12-31
+
+- Reviewed the feature-branch manual-only delivery workflow and its one-message script. It uses read-only repository permissions, immutable action pins, a three-minute job timeout, and does not connect to the database.
+- Hardened the script to reject zero, negative, and boolean chat IDs before creating a Telegram client; the configured destination must be a positive private-chat ID.
+- Added offline regression tests confirming invalid IDs cause no Telegram network calls. Existing tests verify that group destinations are rejected before sending and that a valid private destination receives exactly one fixed test message.
+- **Verification:** GitHub Actions Python CI run [52905915548](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52905915548) completed successfully; compilation passed and all 120 tests passed.
+- No live Telegram message was sent from the feature branch. The previously verified one-message delivery remains the separate main-branch test. No production action was taken.
