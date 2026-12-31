@@ -1053,6 +1053,7 @@ async def callback_router(
                 await _edit_text_or_caption(message,
                     "📚 MY LIBRARY\n"
                     "━━━━━━━━━━━━━━━━━━\n"
+                    "Your saved titles, all in one place.\n"
                     "Choose what you want to browse:",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups")],
