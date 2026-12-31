@@ -494,7 +494,7 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
             [InlineKeyboardButton("🗑 Delete Group", callback_data=f"mgd:{group_id}")],
         ])
     else:
-        rows.append([InlineKeyboardButton("🔒 General Group (Protected)", callback_data="mg:")])
+        rows.append([InlineKeyboardButton("🔒 General Group (Protected)", callback_data=f"mgs:{group_id}")])
     rows.extend([
         [InlineKeyboardButton("⬅️ Back to Manage Movie Groups", callback_data="mg")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
