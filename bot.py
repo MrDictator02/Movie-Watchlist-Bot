@@ -505,9 +505,13 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
 
 
 async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    pending = context.user_data.pop("pending_movie_group_rename", None)
+    pending = context.user_data.get("pending_movie_group_rename")
     if not pending or update.effective_message is None or update.effective_user is None:
         return
+    reply = update.effective_message.reply_to_message
+    if not reply or reply.message_id != pending.get("prompt_message_id"):
+        return
+    context.user_data.pop("pending_movie_group_rename", None)
     try:
         new_name = validate_group_name(update.effective_message.text or "")
     except ValueError as exc:
@@ -1651,11 +1655,14 @@ async def callback_router(
             if group[1].casefold() == "general":
                 await message.edit_text("❌ The General group cannot be renamed.")
                 return
-            context.user_data["pending_movie_group_rename"] = {"group_id": group_id}
-            await message.reply_text(
+            prompt = await message.reply_text(
                 f"✏️ Enter a new name for '{group[1]}':",
                 reply_markup=ForceReply(selective=True),
             )
+            context.user_data["pending_movie_group_rename"] = {
+                "group_id": group_id,
+                "prompt_message_id": prompt.message_id,
+            }
             return
 
         if action == "mgd" and len(data) == 2:
