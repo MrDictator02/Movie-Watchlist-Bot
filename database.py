@@ -2300,6 +2300,33 @@ def get_library_page(
     ]
     return parsed, int(count_row[0])
 
+
+def update_tracked_show_totals(
+    user_id: int,
+    tracked_show_id: int,
+    total_seasons: int | None,
+    total_episodes: int | None,
+) -> bool:
+    """Refresh provider totals without changing season-watch progress."""
+    if total_seasons is not None and int(total_seasons) < 0:
+        raise ValueError("total_seasons must be >= 0.")
+    if total_episodes is not None and int(total_episodes) < 0:
+        raise ValueError("total_episodes must be >= 0.")
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE tracked_shows
+            SET total_seasons = COALESCE(%s, total_seasons),
+                total_episodes = COALESCE(%s, total_episodes),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND id = %s
+            RETURNING id
+            """,
+            (total_seasons, total_episodes, user_id, tracked_show_id),
+        ).fetchone()
+    return bool(row)
+
+
 def get_user_settings(user_id: int) -> dict[str, bool]:
     """Return persisted preferences; reminders stay enabled for existing users."""
     with get_connection() as conn:
