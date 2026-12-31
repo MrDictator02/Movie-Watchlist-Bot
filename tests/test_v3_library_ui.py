@@ -380,7 +380,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers.v3_callback_router(update, context)
         toggle.assert_called_once_with(8, 42, 1)
-        query.message.edit_text.assert_awaited_once_with(
+        query.edit_message_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
         )
 
