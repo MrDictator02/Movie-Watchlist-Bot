@@ -347,8 +347,8 @@ async def _show_library_group_picker(
     if content_type in {"series", "anime"}:
         keyboard.append([InlineKeyboardButton(f"➕ Create New {content_type.title()} Group", callback_data=f"v3ng:{content_type}")])
         keyboard.append([InlineKeyboardButton(f"⚙️ Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")])
-    if content_type in {"shows", "series", "anime"}:
-        keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
+    if content_type in {"series", "anime"}:
+        keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data=f"v3continue:{content_type}:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
     instructions = (
         f"Choose a group to view your {label}.\n"
@@ -578,7 +578,7 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
     for content_type, provider, external_id, title, year, watched_count, watched_at in rows:
         label = "🎬 Movie" if content_type == "movie" else ("🎌 Anime" if content_type == "anime" else "📺 Series")
         year_text = f" ({year})" if year else ""
-        progress = "Watched" if content_type == "movie" else f"{watched_count} episode(s) watched"
+        progress = "Watched" if content_type == "movie" else f"{watched_count} season(s) watched"
         lines.append(f"{label}: {title[:120]}{year_text}\n   {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
     if page > 0:
@@ -588,37 +588,50 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
     buttons.append([InlineKeyboardButton("⬅️ Home", callback_data="hist:home")])
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
-async def _show_continue_watching(message: Any, user_id: int, offset: int = 0) -> None:
-    """Show tracked series/anime with status=watching and their episode progress."""
+async def _show_continue_watching(
+    message: Any, user_id: int, content_type: str, offset: int = 0
+) -> None:
+    """Show one category's currently watching titles with season progress."""
+    if content_type not in {"series", "anime"}:
+        await message.edit_text("Choose Series or Anime to continue watching.")
+        return
     page_size = LIBRARY_PAGE_SIZE
     rows, total = await asyncio.to_thread(
-        get_library_page, user_id, None, "shows", page_size, offset, "watching"
+        get_library_page, user_id, None, content_type, page_size, offset, "watching"
     )
     total_pages = max(1, (total + page_size - 1) // page_size)
     page = min(max(0, offset // page_size), total_pages - 1)
     page_offset = page * page_size
     if page_offset != offset:
         rows, total = await asyncio.to_thread(
-            get_library_page, user_id, None, "shows", page_size, page_offset, "watching"
+            get_library_page, user_id, None, content_type, page_size, page_offset, "watching"
         )
-    lines = ["▶️ Continue Watching", f"{total} title(s)", ""]
+    lines = [f"▶️ Continue Watching — {content_type.title()}", f"{total} title(s)", ""]
     keyboard: list[list[InlineKeyboardButton]] = []
     if not rows:
-        lines.append("Nothing is marked as Watching yet. Open a series or anime and set its status to Watching.")
-    for item_type, item_id, title, year, status, watched, total_eps, group_name, _group_id in rows:
+        lines.append("Nothing is marked as Watching yet. Open a title and set its status to Watching.")
+    for item_type, item_id, title, year, status, watched, total_seasons, total_eps, group_name, _group_id in rows:
         icon = "📺" if item_type == "series" else "🎌"
         year_text = f" ({year})" if year else ""
-        progress = f"{watched}/{total_eps} episodes" if total_eps is not None else f"{watched} episodes watched"
-        lines.append(f"{icon} {title[:100]}{year_text}\n   {progress} · {group_name}")
-        keyboard.append([InlineKeyboardButton("📖 Continue", callback_data=f"v3ep:{item_id}:{item_type}:0:0")])
+        season_count = f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown"
+        episode_count = f"{total_eps} Episodes" if total_eps is not None else "Episodes unknown"
+        season_progress = f"{watched}/{total_seasons} Seasons Watched" if total_seasons is not None else f"{watched} Seasons Watched"
+        lines.append(
+            f"{icon} {title[:100]}{year_text}\n"
+            f"   {season_count} · {episode_count} · {season_progress} · {group_name}"
+        )
+        keyboard.append([InlineKeyboardButton(
+            "📚 View Seasons",
+            callback_data=f"v3ep:{item_id}:{item_type}:0:0",
+        )])
     nav = []
     if page > 0:
-        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3continue:{(page - 1) * page_size}"))
+        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3continue:{content_type}:{(page - 1) * page_size}"))
     if page + 1 < total_pages:
-        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3continue:{(page + 1) * page_size}"))
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3continue:{content_type}:{(page + 1) * page_size}"))
     if nav:
         keyboard.append(nav)
-    keyboard.append([InlineKeyboardButton("⬅️ Back to Groups", callback_data="v3groups:shows")])
+    keyboard.append([InlineKeyboardButton(f"⬅️ Back to {content_type.title()} Groups", callback_data=f"v3groups:{content_type}")])
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
 
 
@@ -638,10 +651,17 @@ async def v3_callback_router(
     await query.answer()
 
     try:
-        if action == "v3continue" and len(data) == 2:
+        if action == "v3continue" and len(data) == 3:
+            content_type = data[1]
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid continue-watching category")
             await _show_continue_watching(
-                query.message, user_id, _callback_int(data[1], maximum=1_000_000)
+                query.message, user_id, content_type,
+                _callback_int(data[2], maximum=1_000_000),
             )
+            return
+        if action == "v3continue" and len(data) == 2:
+            await _show_library_group_picker(query.message, user_id, "shows")
             return
 
         if action == "hist" and len(data) == 2:
