@@ -493,14 +493,13 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
             [InlineKeyboardButton("✏️ Rename Group", callback_data=f"mgr:{group_id}")],
             [InlineKeyboardButton("🗑 Delete Group", callback_data=f"mgd:{group_id}")],
         ])
-    else:
-        rows.append([InlineKeyboardButton("🔒 General Group (Protected)", callback_data=f"mgs:{group_id}")])
     rows.extend([
         [InlineKeyboardButton("⬅️ Back to Manage Movie Groups", callback_data="mg")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
+    protected_note = "\n\nThis is the protected General group." if protected else ""
     await message.edit_text(
-        f"📁 {name}\n\nMovies: {count}\n\nChoose a group action:",
+        f"📁 {name}{protected_note}\n\nMovies: {count}\n\nChoose a group action:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -961,6 +960,20 @@ async def deletegroup_command(
     if group[1].casefold() == "general":
         await update.effective_message.reply_text("❌ The General group cannot be deleted.")
         return
+    if group_type == "movie":
+        markup = InlineKeyboardMarkup([
+            [
+                InlineKeyboardButton("Continue to Delete Confirmation", callback_data=f"mgd:{group[0]}"),
+                InlineKeyboardButton("Cancel", callback_data="mg"),
+            ]
+        ])
+        await update.effective_message.reply_text(
+            f"Delete the '{group[1]}' movie group? Its movies will be removed from that group. "
+            "Favourites and History will remain unchanged.",
+            reply_markup=markup,
+        )
+        return
+
     markup = InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
@@ -970,9 +983,8 @@ async def deletegroup_command(
             InlineKeyboardButton("Cancel", callback_data="dn"),
         ]
     ])
-    label = "series and anime" if group_type == "shows" else "movies"
     await update.effective_message.reply_text(
-        f"Delete the '{group[1]}' group? Its {label} will move to that section's General group, not be deleted.",
+        f"Delete the '{group[1]}' group? Its series and anime will move to the General group.",
         reply_markup=markup,
     )
 
