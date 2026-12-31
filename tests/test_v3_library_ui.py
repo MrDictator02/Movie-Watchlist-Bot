@@ -435,7 +435,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         buttons = [button for row in markup.inline_keyboard for button in row]
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
-        self.assertEqual(labels.count("↔ Move"), 1)
+        self.assertFalse(any("Move" in label for label in labels))
         self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
         self.assertTrue(any("Watching" in label and "5S/62E" in label for label in labels))
         self.assertIn("v3item:42:series:0:0", callbacks)
