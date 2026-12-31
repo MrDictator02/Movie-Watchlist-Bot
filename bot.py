@@ -589,28 +589,18 @@ async def start_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     await update.effective_message.reply_text(
-        "🎬 MOVIE WATCHLIST\n"
-        "Your personal space for movies, series and anime.\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
-        "🎬 MOVIES  — Build your movie watchlists\n"
-        "📺 SERIES & ANIME  — Track shows and episodes\n"
-        "🔎 SEARCH  — Find a title by name\n"
-        "🧭 DISCOVER  — Explore movies to watch\n"
-        "📚 MY LISTS  — Open your saved library\n"
-        "⚙️ SETTINGS  — View bot preferences\n\n"
-        "Choose a section below to get started:",
+        "🎬 WATCHLIST\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Find something. Save it. Keep track.\n\n"
+        "Choose where to go:",
         reply_markup=InlineKeyboardMarkup(
             [
-                [
-                    InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
-                    InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
-                ],
                 [
                     InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
                     InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                 ],
                 [
-                    InlineKeyboardButton("📚 My Lists", callback_data="hm:mylists"),
+                    InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
                     InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
                 ],
             ]
@@ -905,33 +895,21 @@ async def callback_router(
                 return
             if choice == "mylists":
                 await _edit_text_or_caption(message,
-                    "📚 MY LISTS\n"
+                    "📚 MY LIBRARY\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Everything you save, organised in one place.\n\n"
-                    "All Items  — Your complete library\n"
-                    "Movies  — Your movie watchlists\n"
-                    "Series & Anime  — Your tracked shows\n"
-                    "Series / Anime  — Browse by type\n"
-                    "Favourites  — Titles you starred\n"
-                    "Watched History  — What you have finished\n\n"
-                    "Choose a collection below:",
+                    "Your saved titles, all in one place.\n\n"
+                    "Browse everything or open a collection:",
                     reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("📚 All Titles", callback_data="lib:all:0:0")],
                         [
-                            InlineKeyboardButton("📚 All Items", callback_data="lib:all:0:0"),
-                            InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups"),
-                        ],
-                        [
+                            InlineKeyboardButton("🎬 Movie Groups", callback_data="hm:moviegroups"),
                             InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
-                            InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"),
                         ],
                         [
-                            InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0"),
                             InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0"),
+                            InlineKeyboardButton("📜 History", callback_data="hist:0"),
                         ],
-                        [
-                            InlineKeyboardButton("📜 Watched History", callback_data="hist:0"),
-                            InlineKeyboardButton("⬅️ Home", callback_data="hm:home"),
-                        ],
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
                 return
@@ -1000,27 +978,17 @@ async def callback_router(
                 return
             if choice == "home":
                 await _edit_text_or_caption(message,
-                    "🎬 MOVIE WATCHLIST\n"
-                    "Your personal space for movies, series and anime.\n"
-                    "━━━━━━━━━━━━━━━━━━\n\n"
-                    "🎬 MOVIES  — Build your movie watchlists\n"
-                    "📺 SERIES & ANIME  — Track shows and episodes\n"
-                    "🔎 SEARCH  — Find a title by name\n"
-                    "🧭 DISCOVER  — Explore movies to watch\n"
-                    "📚 MY LISTS  — Open your saved library\n"
-                    "⚙️ SETTINGS  — View bot preferences\n\n"
-                    "Choose a section below to get started:",
+                    "🎬 WATCHLIST\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "Find something. Save it. Keep track.\n\n"
+                    "Choose where to go:",
                     reply_markup=InlineKeyboardMarkup([
-                        [
-                            InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
-                            InlineKeyboardButton("📺 Series & Anime", callback_data="v3groups:shows"),
-                        ],
                         [
                             InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
                             InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                         ],
                         [
-                            InlineKeyboardButton("📚 My Lists", callback_data="hm:mylists"),
+                            InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
                             InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
                         ],
                     ]),
