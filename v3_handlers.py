@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 SEARCH_LIMIT = 5
 LIBRARY_PAGE_SIZE = 5
 GROUP_PAGE_SIZE = 5
+SEARCH_QUERY_MAX_LENGTH = 100
 
 
 def _callback_int(
@@ -161,6 +162,14 @@ async def _search_content(
     if not query:
         await update.effective_message.reply_text(
             f"Usage: /{content_type} title",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+            ]),
+        )
+        return
+    if len(query) > SEARCH_QUERY_MAX_LENGTH:
+        await update.effective_message.reply_text(
+            f"Search queries must be {SEARCH_QUERY_MAX_LENGTH} characters or fewer.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
             ]),
