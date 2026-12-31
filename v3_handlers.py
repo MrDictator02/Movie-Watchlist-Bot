@@ -124,7 +124,9 @@ async def _search_content(
                 start_date = item.get("startDate") or {}
                 year = start_date.get("year") if isinstance(start_date, dict) else None
                 episodes = item.get("episodes")
-                episode_text = f"{episodes} eps" if episodes is not None else "eps unknown"
+                episode_text = f"{int(episodes)}E" if episodes is not None and str(episodes).isdigit() and int(episodes) > 0 else "?E"
+                # AniList gives an overall episode total, not dependable season boundaries.
+                # Keep the single provider-defined tracking bucket explicit as 1S*.
                 tracked_season_text = "1S*"
                 label = f"{title[:35]} ({year or '????'}) · {tracked_season_text}/{episode_text}"
             rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
