@@ -12,7 +12,6 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
             "data": "hm:settings",
             "from_user": type("User", (), {"id": 17})(),
             "answer": AsyncMock(),
-            "edit_message_text": AsyncMock(),
             "message": type("Message", (), {"edit_text": AsyncMock()})(),
         })()
         update = type("Update", (), {"callback_query": query})()
@@ -20,10 +19,10 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
         await bot.callback_router(update, type("Context", (), {})())
 
         query.answer.assert_awaited_once()
-        text = query.edit_message_text.await_args.args[0]
+        text = query.message.edit_text.await_args.args[0]
         self.assertIn("Notification preferences are not available yet", text)
         self.assertIn("reminders are postponed", text)
-        markup = query.edit_message_text.await_args.kwargs["reply_markup"]
+        markup = query.message.edit_text.await_args.kwargs["reply_markup"]
         callbacks = [
             button.callback_data
             for row in markup.inline_keyboard
@@ -38,7 +37,6 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
             "data": "sett:reminders:1",
             "from_user": type("User", (), {"id": 17})(),
             "answer": AsyncMock(),
-            "edit_message_text": AsyncMock(),
             "message": message,
         })()
         update = type("Update", (), {"callback_query": query})()
@@ -47,6 +45,29 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
 
         message.edit_text.assert_awaited_once()
         self.assertIn("reminders are postponed", message.edit_text.await_args.args[0])
+
+    async def test_settings_edits_photo_caption_instead_of_missing_text(self):
+        message = type("PhotoMessage", (), {
+            "photo": [object()],
+            "edit_caption": AsyncMock(),
+            "edit_text": AsyncMock(),
+        })()
+        query = type("CallbackQuery", (), {
+            "data": "hm:settings",
+            "from_user": type("User", (), {"id": 17})(),
+            "answer": AsyncMock(),
+            "message": message,
+        })()
+        update = type("Update", (), {"callback_query": query})()
+
+        await bot.callback_router(update, type("Context", (), {})())
+
+        message.edit_caption.assert_awaited_once()
+        message.edit_text.assert_not_awaited()
+        self.assertIn(
+            "Notification preferences are not available yet",
+            message.edit_caption.await_args.kwargs["caption"],
+        )
 
 
 if __name__ == "__main__":
