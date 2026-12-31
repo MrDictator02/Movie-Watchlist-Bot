@@ -102,12 +102,13 @@ class CompactMovieCardTests(unittest.TestCase):
         self.assertNotIn("TMDb", text)
         self.assertNotIn("matching movies", text)
 
-    def test_reaction_buttons_use_full_width_rows(self):
+    def test_movie_card_actions_use_compact_two_column_rows(self):
         keyboard = bot._movie_details_keyboard("token", {"id": 1}, (False, None))
-        self.assertEqual(keyboard.inline_keyboard[2][0].text, "👍 Like")
-        self.assertEqual(len(keyboard.inline_keyboard[2]), 1)
-        self.assertEqual(keyboard.inline_keyboard[3][0].text, "👎 Dislike")
-        self.assertEqual(len(keyboard.inline_keyboard[3]), 1)
+        rows = keyboard.inline_keyboard
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([button.text for button in rows[0]], ["➕ Add to Watchlist"])
+        self.assertEqual([button.text for button in rows[1]], ["⭐ Add to Favourites", "👍 Like"])
+        self.assertEqual([button.text for button in rows[2]], ["👎 Dislike", "🏠 Home"])
 
     def test_movie_card_truncates_long_overview_and_omits_external_links(self):
         movie = {
