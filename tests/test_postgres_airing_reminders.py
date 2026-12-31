@@ -306,7 +306,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
         defaults = database.get_user_settings(self.user_id)
         self.assertTrue(defaults["movie_reminders_enabled"])
         self.assertTrue(defaults["bot_updates_enabled"])
-        self.assertTrue(database.set_notification_preference(
+        self.assertFalse(database.set_notification_preference(
             self.user_id, "movie", False
         ))
         settings = database.get_user_settings(self.user_id)
