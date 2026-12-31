@@ -51,5 +51,23 @@ class TelegramDeliveryTestTests(unittest.IsolatedAsyncioTestCase):
         bot_factory.assert_not_called()
 
 
+    async def test_rejects_non_positive_or_boolean_chat_ids_before_network_calls(self):
+        for chat_id in (0, -100123, True):
+            with self.subTest(chat_id=chat_id):
+                fake_bot = SimpleNamespace(
+                    initialize=AsyncMock(),
+                    get_chat=AsyncMock(),
+                    send_message=AsyncMock(),
+                    shutdown=AsyncMock(),
+                )
+                with patch("telegram_delivery_test.Bot", return_value=fake_bot):
+                    with self.assertRaisesRegex(ValueError, "positive private-chat ID"):
+                        await send_test_message("test-token", chat_id)
+
+                fake_bot.initialize.assert_not_awaited()
+                fake_bot.get_chat.assert_not_awaited()
+                fake_bot.send_message.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
