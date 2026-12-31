@@ -324,7 +324,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers.v3_callback_router(update, context)
         query.answer.assert_awaited_once()
-        query.edit_message_text.assert_awaited_once_with(
+        query.message.edit_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
         )
         get_details.assert_not_awaited()
@@ -375,7 +375,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ) as toggle:
             await v3_handlers.v3_callback_router(update, context)
         toggle.assert_awaited_once_with(8, 42, 1)
-        query.edit_message_text.assert_awaited_once_with(
+        query.message.edit_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
         )
 
