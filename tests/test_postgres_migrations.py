@@ -374,7 +374,8 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
         user_id = 7331
         custom = database.create_group(user_id, "Temporary", "movie")
         self.assertIsNotNone(custom)
-        general = database.find_group(user_id, "General", "movie")
+        groups = database.list_groups(user_id, "movie")
+        general = next((item[:2] for item in groups if item[1].casefold() == "general"), None)
         self.assertIsNotNone(general)
         group_id = custom[0]
         self.assertEqual(
@@ -398,8 +399,8 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
     def test_delete_movie_group_cannot_delete_general(self):
         database.init_db()
         user_id = 7332
-        database.list_groups(user_id, "movie")
-        general = database.find_group(user_id, "General", "movie")
+        groups = database.list_groups(user_id, "movie")
+        general = next((item[:2] for item in groups if item[1].casefold() == "general"), None)
         self.assertIsNotNone(general)
         success, removed_count, name = database.delete_movie_group(user_id, general[0])
         self.assertFalse(success)
