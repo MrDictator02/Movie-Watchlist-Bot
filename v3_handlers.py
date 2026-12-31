@@ -62,7 +62,12 @@ async def _search_content(
 ) -> None:
     query = " ".join(context.args or []).strip()
     if not query:
-        await update.effective_message.reply_text(f"Usage: /{content_type} title")
+        await update.effective_message.reply_text(
+            f"Usage: /{content_type} title",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+            ]),
+        )
         return
     sessions = _sessions(context)
     token = _session_token(sessions)
@@ -106,8 +111,8 @@ async def _search_content(
                 year = first_air[:4] if first_air[:4].isdigit() else "Year unknown"
                 seasons = item.get("number_of_seasons")
                 episodes = item.get("number_of_episodes")
-                season_text = f"{seasons}S" if seasons is not None else "S?"
-                episode_text = f"{episodes}E" if episodes is not None else "E?"
+                season_text = f"{seasons}S" if seasons is not None and int(seasons) > 0 else "S?"
+                episode_text = f"{episodes}E" if episodes is not None and int(episodes) > 0 else "E?"
                 label = f"{title[:35]} ({year}) · {season_text}/{episode_text}"
             else:
                 title = anime_title(item)
@@ -115,7 +120,7 @@ async def _search_content(
                 year = start_date.get("year") if isinstance(start_date, dict) else None
                 episodes = item.get("episodes")
                 episode_text = f"{episodes} eps" if episodes is not None else "eps unknown"
-                tracked_season_text = "1S*" if episodes is not None else "S?"
+                tracked_season_text = "1S*"
                 label = f"{title[:35]} ({year or '????'}) · {tracked_season_text}/{episode_text}"
             rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
         rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
@@ -173,6 +178,36 @@ async def _show_library(
         LIBRARY_PAGE_SIZE,
         offset,
     )
+    # Repair missing totals lazily when a list is opened.
+    refreshed_rows = []
+    for row in rows:
+        item_type, item_id, name, year, status, watched, total_seasons, total_eps, item_group, item_group_id = row
+        if item_type == "anime" and total_seasons is None:
+            await asyncio.to_thread(update_tracked_show_totals, user_id, item_id, 1, total_eps)
+            total_seasons = 1
+        elif item_type == "series" and (total_seasons is None or int(total_seasons or 0) <= 0):
+            try:
+                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
+                if saved:
+                    details = await get_series_details(saved[4])
+                    fetched_seasons = details.get("number_of_seasons")
+                    fetched_episodes = details.get("number_of_episodes")
+                    if fetched_seasons is not None and int(fetched_seasons) > 0:
+                        await asyncio.to_thread(
+                            update_tracked_show_totals, user_id, item_id,
+                            int(fetched_seasons),
+                            int(fetched_episodes) if fetched_episodes is not None else total_eps,
+                        )
+                        total_seasons = int(fetched_seasons)
+                        if fetched_episodes is not None:
+                            total_eps = int(fetched_episodes)
+            except Exception:
+                pass
+        refreshed_rows.append((
+            item_type, item_id, name, year, status, watched,
+            total_seasons, total_eps, item_group, item_group_id,
+        ))
+    rows = refreshed_rows
     labels = {"all": "All Items", "movie": "Movies", "shows": "Series & Anime", "series": "Series", "anime": "Anime"}
     title = f"📚 My Lists — {labels[content_type]}"
 
@@ -210,10 +245,7 @@ async def _show_library(
     keyboard: list[list[InlineKeyboardButton]] = []
 
     if content_type == "anime" and rows:
-        lines.extend([
-            "",
-            "* AniList doesn't provide reliable season splits; one provider-defined tracking season is used.",
-        ])
+        lines.append("* AniList doesn't provide reliable season splits; one provider-defined tracking season is used.")
     if not rows:
         empty_messages = {
             "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
@@ -250,13 +282,20 @@ async def _show_library(
             )
         else:
             season_label = (
-                f"{total_seasons}S*" if item_type == "anime" and total_seasons is not None
-                else (f"{total_seasons}S" if total_seasons is not None else "?S")
+                "1S*" if item_type == "anime"
+                else (f"{total_seasons}S" if total_seasons is not None and int(total_seasons) > 0 else "?S")
             )
-            episode_label = f"{total_eps}E" if total_eps is not None else "?E"
-            button_label = f"{icon} {name[:24]}{year_text} · {status_text} · {season_label}/{episode_label}"
+            episode_label = f"{total_eps}E" if total_eps is not None and int(total_eps) > 0 else "?E"
+            short_status = {
+                "plan_to_watch": "PTW", "watching": "Watching",
+                "completed": "Done", "on_hold": "On Hold", "dropped": "Dropped",
+            }.get(status, status_text)
+            compact_title = str(name)
+            if len(compact_title) > 20:
+                compact_title = compact_title[:19].rstrip() + "…"
+            button_label = f"{icon} {compact_title}{year_text} · {short_status} · {season_label}/{episode_label}"
             keyboard.append([InlineKeyboardButton(
-                button_label[:64],
+                button_label[:60],
                 callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
             )])
         if item_type == "movie":
@@ -283,10 +322,13 @@ async def _show_library(
     if nav:
         keyboard.append(nav)
 
+    if content_type in {"series", "anime"}:
+        lines.append("S = seasons/tracked seasons · E = total episodes.")
     keyboard.append([
         InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{content_type}"),
         InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
     ])
+    keyboard.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
     await message.edit_text(
         "\n".join(lines),
         reply_markup=InlineKeyboardMarkup(keyboard),
@@ -587,11 +629,11 @@ async def _show_season_page(
         # AniList supplies an overall episode count, not reliable season
         # boundaries. Represent it as one provider-defined season rather
         # than inventing season splits.
-        seasons = ([{
+        seasons = [{
             "number": 1,
-            "episodes": int(total_episodes or 0),
-            "name": "Season 1",
-        }] if total_episodes else [])
+            "episodes": int(total_episodes) if total_episodes is not None else None,
+            "name": "Tracking Season",
+        }]
         await asyncio.to_thread(
             update_tracked_show_totals,
             user_id,
@@ -624,7 +666,7 @@ async def _show_season_page(
         number = item["number"]
         done = number in watched_set
         buttons.append([InlineKeyboardButton(
-            f"{'✅' if done else '⬜'} {item['name']} · {item['episodes']} eps"[:64],
+            f"{'✅' if done else '⬜'} {item['name']} · {item['episodes'] if item['episodes'] is not None else '?'} eps"[:64],
             callback_data=(
                 f"v3toggle:{tracked_show_id}:{number}:{start}:"
                 f"{return_type}:{return_group_id}:{return_offset}"
@@ -925,7 +967,7 @@ async def v3_callback_router(
                 total_episodes = item.get("episodes")
                 # AniList provides total episodes but not consistent season
                 # boundaries; the UI exposes this as one provider-defined season.
-                total_seasons = 1 if total_episodes is not None else None
+                total_seasons = 1
                 provider = "anilist"
             result, existing_group = await asyncio.to_thread(
                 add_tracked_show,
@@ -941,10 +983,26 @@ async def v3_callback_router(
                 int(total_seasons) if total_seasons is not None else None,
             )
             if result == "added":
-                await query.edit_message_text(f"✅ {title} added to your library.")
+                group = await asyncio.to_thread(get_group, user_id, group_id, content_type)
+                group_name = group[1] if group else "Selected group"
+                await query.edit_message_text(
+                    f"✅ {title} added to {content_type.title()} Watchlist.\n"
+                    f"Group: {group_name} · Status: Plan To Watch",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton(
+                            f"📚 Open {content_type.title()} Watchlist",
+                            callback_data=f"lib:{content_type}:{group_id}:0",
+                        )],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    ]),
+                )
             elif result == "exists":
                 await query.edit_message_text(
-                    f"ℹ️ {title} is already saved in '{existing_group or 'another group'}'."
+                    f"ℹ️ {title} is already saved in '{existing_group or 'another group'}'.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton(f"📚 Open {content_type.title()} Watchlist", callback_data=f"lib:{content_type}:0:0")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    ]),
                 )
             else:
                 await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
