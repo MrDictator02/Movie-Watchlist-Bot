@@ -13,8 +13,8 @@ from telegram.ext import ContextTypes
 from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
-    get_connection, get_group, list_groups, list_watched_episodes, list_watched_seasons, set_episode_watched,
-    rename_group, set_show_status, toggle_episode_watched, toggle_season_watched, toggle_watched,
+    get_connection, get_group, list_groups, list_watched_seasons,
+    rename_group, set_show_status, toggle_season_watched, toggle_watched,
 )
 from tmdb import format_series, get_series_details, get_series_season, search_series
 from telegram_security import is_valid_callback_data
@@ -425,50 +425,6 @@ async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     await shows_command(update, context)
 
 
-async def episode_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Set or toggle an episode using a library show ID."""
-    args = context.args or []
-    if len(args) not in {3, 4}:
-        await update.effective_message.reply_text(
-            "Usage: /episode show_id season episode [watched|unwatched]\n"
-            "For anime, use season 0. For TV series, use the TMDb season number."
-        )
-        return
-    try:
-        show_id, season, episode = map(int, args[:3])
-        if len(args) == 3:
-            state = await asyncio.to_thread(
-                toggle_episode_watched,
-                update.effective_user.id,
-                show_id,
-                season,
-                episode,
-            )
-        else:
-            choice = args[3].strip().lower()
-            if choice not in {"watched", "unwatched"}:
-                raise ValueError("State must be watched or unwatched.")
-            state = await asyncio.to_thread(
-                set_episode_watched,
-                update.effective_user.id,
-                show_id,
-                season,
-                episode,
-                choice == "watched",
-            )
-    except (ValueError, TypeError):
-        await update.effective_message.reply_text(
-            "Invalid episode details. Example: /episode 42 1 3 watched"
-        )
-        return
-    if state is None:
-        await update.effective_message.reply_text(
-            "That series/anime ID was not found in your library. Use /library to find its ID."
-        )
-        return
-    await update.effective_message.reply_text(
-        f"✅ Season {season}, episode {episode}: {'Watched' if state else 'Unwatched'}."
-    )
 
 
 async def _get_owned_show(user_id: int, tracked_show_id: int):
