@@ -404,38 +404,52 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
-    async def test_library_rows_hide_internal_ids_and_use_compact_actions(self):
+    async def test_library_rows_show_season_progress_and_category_actions(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         rows = [
-            ("series", 42, "Example Series", 2024, "watching", 3, 12, "Drama", 3),
-            ("anime", 43, "Example Anime", 2025, "plan_to_watch", 0, None, "Anime", 4),
+            ("series", 42, "Example Series", 2024, "watching", 2, 5, 62, "Drama", 3),
         ]
         with patch.object(
             v3_handlers.asyncio, "to_thread",
-            new=AsyncMock(return_value=(rows, 2)),
+            new=AsyncMock(return_value=(rows, 1)),
         ):
-            await v3_handlers._show_library(message, 7, "shows", 0, 0)
+            await v3_handlers._show_library(message, 7, "series", 0, 0)
 
         rendered = message.edit_text.await_args.args[0]
         self.assertIn("Example Series (2024)", rendered)
-        self.assertIn("Watching · 3/12 eps", rendered)
-        self.assertIn("Example Anime (2025)", rendered)
-        self.assertIn("Plan To Watch · 0 eps", rendered)
+        self.assertIn("Watching · 5 Seasons · 62 Episodes · 2/5 Seasons Watched", rendered)
+        self.assertNotIn("episodes watched", rendered)
         self.assertNotIn("[ID:", rendered)
 
         markup = message.edit_text.await_args.kwargs["reply_markup"]
-        buttons = [
-            button
-            for row in markup.inline_keyboard
-            for button in row
-        ]
+        buttons = [button for row in markup.inline_keyboard for button in row]
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
-        self.assertEqual(labels.count("↔ Move"), 2)
-        self.assertIn("📖 Episodes", labels)
+        self.assertEqual(labels.count("↔ Move"), 1)
+        self.assertIn("📚 View Seasons", labels)
         self.assertIn("⚙️ Status", labels)
-        self.assertIn("v3move:42:shows:0:0", callbacks)
-        self.assertIn("v3move:43:shows:0:0", callbacks)
+        self.assertIn("v3ep:42:series:0:0", callbacks)
+        self.assertIn("v3move:42:series:0:0", callbacks)
+
+    async def test_library_rows_do_not_offer_episode_level_controls(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        rows = [
+            ("anime", 43, "Example Anime", 2025, "plan_to_watch", 0, 1, 24, "Anime", 4),
+        ]
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=(rows, 1)),
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("1 Seasons · 24 Episodes · 0/1 Seasons Watched", rendered)
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("📚 View Seasons", labels)
+        self.assertNotIn("📖 Episodes", labels)
 
 
 if __name__ == "__main__":
