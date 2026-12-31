@@ -589,8 +589,16 @@ async def start_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     await update.effective_message.reply_text(
-        "🎬 Welcome to Movie Watchlist Bot!\n\n"
-        "Choose what you want to do:",
+        "🎬 MOVIE WATCHLIST\n"
+        "Your personal space for movies, series and anime.\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "🎬 MOVIES  — Build your movie watchlists\n"
+        "📺 SERIES & ANIME  — Track shows and episodes\n"
+        "🔎 SEARCH  — Find a title by name\n"
+        "🧭 DISCOVER  — Explore movies to watch\n"
+        "📚 MY LISTS  — Open your saved library\n"
+        "⚙️ SETTINGS  — View bot preferences\n\n"
+        "Choose a section below to get started:"
         reply_markup=InlineKeyboardMarkup(
             [
                 [
@@ -897,7 +905,16 @@ async def callback_router(
                 return
             if choice == "mylists":
                 await _edit_text_or_caption(message,
-                    "📚 My Lists\nChoose which list to open:",
+                    "📚 MY LISTS\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "Everything you save, organised in one place.\n\n"
+                    "All Items  — Your complete library\n"
+                    "Movies  — Your movie watchlists\n"
+                    "Series & Anime  — Your tracked shows\n"
+                    "Series / Anime  — Browse by type\n"
+                    "Favourites  — Titles you starred\n"
+                    "Watched History  — What you have finished\n\n"
+                    "Choose a collection below:"
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("📚 All Items", callback_data="lib:all:0:0"),
@@ -920,11 +937,13 @@ async def callback_router(
                 return
             if choice == "search":
                 await _edit_text_or_caption(message,
-                    "🔎 Search\n\n"
-                    "Movies: /search title\n"
-                    "TV series: /series title\n"
-                    "Anime: /anime title\n\n"
-                    "Example: /search Interstellar",
+                    "🔎 SEARCH TITLES\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "Find a movie or show by typing its name.\n\n"
+                    "🎬 MOVIES\n/search Interstellar\n\n"
+                    "📺 TV SERIES\n/series Breaking Bad\n\n"
+                    "🎌 ANIME\n/anime Naruto\n\n"
+                    "Tip: Use the command followed by the title."
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
                     ]),
@@ -932,7 +951,17 @@ async def callback_router(
                 return
             if choice == "discover":
                 await _edit_text_or_caption(message,
-                    "🧭 Discover Movies\nChoose a collection:",
+                    "🧭 DISCOVER MOVIES\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "Need something to watch? Explore curated movie lists.\n\n"
+                    "🔥 Popular  — Trending with viewers\n"
+                    "⭐ Top Rated  — Highest-rated movies\n"
+                    "🗓 Upcoming  — Coming soon\n"
+                    "🎟 Now Playing  — In theatres\n"
+                    "🎭 Genre / 📅 Year  — Narrow your search\n"
+                    "⏱ Runtime  — Match your available time\n"
+                    "🎲 Surprise Me  — Pick something at random\n\n"
+                    "Choose how you want to explore:"
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
@@ -956,10 +985,14 @@ async def callback_router(
                 return
             if choice == "settings":
                 await _edit_text_or_caption(message,
-                    "⚙️ Settings\n\n"
-                    "Notification preferences are not available yet.\n"
-                    "Anime and TV-series reminders are postponed and cannot be enabled here.\n"
-                    "Your watchlists and progress are not affected.",
+                    "⚙️ SETTINGS\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    "Manage your bot experience.\n\n"
+                    "🔔 Notifications\n"
+                    "Notification preferences are not available yet.\n\n"
+                    "⏸️ Reminders\n"
+                    "Anime and TV-series reminders are postponed and cannot be enabled here.\n\n"
+                    "Your watchlists and viewing progress are safe and unaffected."
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
                     ]),
@@ -967,7 +1000,16 @@ async def callback_router(
                 return
             if choice == "home":
                 await _edit_text_or_caption(message,
-                    "🎬 Movie Watchlist Bot\nChoose what you want to do:",
+                    "🎬 MOVIE WATCHLIST\n"
+                    "Your personal space for movies, series and anime.\n"
+                    "━━━━━━━━━━━━━━━━━━\n\n"
+                    "🎬 MOVIES  — Build your movie watchlists\n"
+                    "📺 SERIES & ANIME  — Track shows and episodes\n"
+                    "🔎 SEARCH  — Find a title by name\n"
+                    "🧭 DISCOVER  — Explore movies to watch\n"
+                    "📚 MY LISTS  — Open your saved library\n"
+                    "⚙️ SETTINGS  — View bot preferences\n\n"
+                    "Choose a section below to get started:"
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
