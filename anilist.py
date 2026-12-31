@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from anime_episode_sources import get_simkl_aired_episode_count, get_tenrai_aired_episode_count
+
 import aiohttp
 
 from api_http import request_json
@@ -159,8 +161,8 @@ async def enrich_anime_results(
             params={"ids": ",".join(str(value) for value in batch[1:])} if len(batch) > 1 else None,
         )
     except Exception:
-        # AniList remains the primary provider; a Tenrai outage must not break search.
-        return normalized
+        # Keep AniList usable if Tenrai is unavailable; continue with episode-level fallbacks.
+        payload = {}
 
     entries: dict[int, dict[str, Any]] = {}
     if isinstance(payload, dict):
@@ -200,6 +202,25 @@ async def enrich_anime_results(
         if not item.get("description") and extra.get("synopsis"):
             item["description"] = extra["synopsis"]
         item["tenrai_status"] = extra.get("status")
+
+    # Resolve an aired count separately from the final episode total.
+    # Simkl is preferred when configured; Tenrai episode history is the no-key fallback.
+    for item in normalized:
+        try:
+            current_total = int(item.get("episodes") or 0)
+            mal_id = int(item.get("idMal") or item.get("mal_id") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if current_total > 0 or mal_id <= 0:
+            continue
+        aired = await get_simkl_aired_episode_count(mal_id, session=session)
+        if aired is None:
+            aired = await get_tenrai_aired_episode_count(mal_id, session=session)
+        if aired and int(aired.get("count") or 0) > 0:
+            item["aired_episodes"] = int(aired["count"])
+            item["aired_episode_source"] = str(aired.get("source") or "Episode history")
+            if aired.get("url"):
+                item["episode_source_url"] = str(aired["url"])
     return normalized
 
 
@@ -286,6 +307,8 @@ def format_anime(anime: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         score_text = "N/A"
     episode_text = str(episodes) if episodes is not None else "Unknown"
+    if episodes is None and _safe_int(anime.get("aired_episodes"), 0) > 0:
+        episode_text = f"~{_safe_int(anime.get('aired_episodes'), 0)} (aired so far)"
     status = str(anime.get("status") or "Unknown").replace("_", " ").title()
     description = str(anime.get("description") or "No synopsis available.")
     description = re.sub(r"<[^>]*>", " ", description)
@@ -297,4 +320,5 @@ def format_anime(anime: dict[str, Any]) -> str:
         f"🎌 {title} ({year_text})\n"
         f"⭐ Rating: {score_text} | Episodes: {episode_text}" + (f" (MyAnimeList via Tenrai)" if anime.get("episode_source") else "") + "\n"
         f"📡 Status: {status}\n\n{description}"
+        + (f"\n\nEpisode data: {anime.get('episode_source_url')}" if anime.get("episode_source_url") else "")
     )
