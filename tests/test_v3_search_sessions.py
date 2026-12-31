@@ -136,7 +136,7 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertTrue(any("1S*/24E" in label for label in labels))
-        self.assertIn("Tenrai (MyAnimeList) fills missing episode totals", status.edit_text.await_args.args[0])
+        self.assertIn("~E means latest verified aired episode", status.edit_text.await_args.args[0])
 
 
 if __name__ == "__main__":
