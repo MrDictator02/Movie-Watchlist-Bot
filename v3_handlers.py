@@ -10,7 +10,7 @@ from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Upd
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from anilist import anime_title, enrich_anime_results, format_anime, search_anime
+from anilist import anime_title, enrich_anime_results, format_anime, get_anime_details, search_anime
 from database import (
     add_tracked_show, create_group, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, get_group, get_tracked_show, list_groups, list_watched_seasons,
@@ -194,11 +194,38 @@ async def _show_library(
     )
     # Repair missing totals lazily when a list is opened.
     refreshed_rows = []
+    aired_episode_counts: dict[int, int] = {}
     for row in rows:
         item_type, item_id, name, year, status, watched, total_seasons, total_eps, item_group, item_group_id = row
-        if item_type == "anime" and total_seasons is None:
-            await asyncio.to_thread(update_tracked_show_totals, user_id, item_id, 1, total_eps)
-            total_seasons = 1
+        if item_type == "anime" and (
+            total_seasons is None or int(total_seasons or 0) <= 0
+            or total_eps is None or int(total_eps or 0) <= 0
+        ):
+            if total_seasons is None or int(total_seasons or 0) <= 0:
+                total_seasons = 1
+            fetched_total = None
+            try:
+                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
+                if saved:
+                    details = await get_anime_details(int(saved[4]))
+                    if details:
+                        candidate = details.get("episodes")
+                        if candidate is not None and int(candidate or 0) > 0:
+                            fetched_total = int(candidate)
+                        else:
+                            aired = details.get("aired_episodes")
+                            if aired is not None and int(aired or 0) > 0:
+                                aired_episode_counts[item_id] = int(aired)
+            except Exception:
+                # Library browsing remains available if an external metadata source fails.
+                pass
+            if fetched_total is not None or row[6] is None or int(row[6] or 0) <= 0:
+                await asyncio.to_thread(
+                    update_tracked_show_totals, user_id, item_id,
+                    total_seasons, fetched_total,
+                )
+            if fetched_total is not None:
+                total_eps = fetched_total
         elif item_type == "series" and (total_seasons is None or int(total_seasons or 0) <= 0):
             try:
                 saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
@@ -283,7 +310,9 @@ async def _show_library(
                 f"{total_seasons} tracked season(s)*" if item_type == "anime" and total_seasons is not None
                 else (f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown")
             )
-            episode_total = f"{total_eps} Episodes" if total_eps is not None else "Episodes unknown"
+            displayed_eps = total_eps if total_eps is not None else aired_episode_counts.get(item_id)
+            approximate = item_type == "anime" and total_eps is None and displayed_eps is not None
+            episode_total = f"{'~' if approximate else ''}{displayed_eps} Episodes" if displayed_eps is not None else "Episodes unknown"
             season_progress = (
                 f"{watched}/{total_seasons} Seasons Watched"
                 if total_seasons is not None else f"{watched} Seasons Watched"
@@ -299,7 +328,9 @@ async def _show_library(
                 "1S*" if item_type == "anime"
                 else (f"{total_seasons}S" if total_seasons is not None and int(total_seasons) > 0 else "?S")
             )
-            episode_label = f"{total_eps}E" if total_eps is not None and int(total_eps) > 0 else "?E"
+            displayed_eps = total_eps if total_eps is not None else aired_episode_counts.get(item_id)
+            approximate = item_type == "anime" and total_eps is None and displayed_eps is not None
+            episode_label = f"{'~' if approximate else ''}{displayed_eps}E" if displayed_eps is not None and int(displayed_eps) > 0 else "?E"
             short_status = {
                 "plan_to_watch": "PTW", "watching": "Watching",
                 "completed": "Done", "on_hold": "On Hold", "dropped": "Dropped",
