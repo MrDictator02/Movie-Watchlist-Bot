@@ -84,11 +84,39 @@ async def _search_content(
         if not results:
             await status.edit_text(f"No {content_type} results found for: {query}")
             return
-        sessions[token]["results"] = results[:SEARCH_LIMIT]
+        visible_results = results[:SEARCH_LIMIT]
+        if content_type == "series":
+            async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
+                try:
+                    details = await get_series_details(
+                        int(item.get("id") or 0), session
+                    )
+                    return {**item, **details}
+                except Exception:
+                    return item
+            visible_results = await asyncio.gather(
+                *(enrich_series(item) for item in visible_results)
+            )
+        sessions[token]["results"] = visible_results
         rows = []
-        for index, item in enumerate(results[:SEARCH_LIMIT]):
-            title = str(item.get("name") or "Unknown") if content_type == "series" else anime_title(item)
-            rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
+        for index, item in enumerate(visible_results):
+            if content_type == "series":
+                title = str(item.get("name") or "Unknown")
+                first_air = str(item.get("first_air_date") or "")
+                year = first_air[:4] if first_air[:4].isdigit() else "Year unknown"
+                seasons = item.get("number_of_seasons")
+                episodes = item.get("number_of_episodes")
+                season_text = f"{seasons}S" if seasons is not None else "S?"
+                episode_text = f"{episodes}E" if episodes is not None else "E?"
+                label = f"{title} ({year}) · {season_text} · {episode_text}"
+            else:
+                title = anime_title(item)
+                start_date = item.get("startDate") or {}
+                year = start_date.get("year") if isinstance(start_date, dict) else None
+                episodes = item.get("episodes")
+                episode_text = f"{episodes} eps" if episodes is not None else "eps unknown"
+                label = f"{title} ({year or 'Year unknown'}) · seasons n/a · {episode_text}"
+            rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
         rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
         await status.edit_text(
             f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:",
@@ -204,26 +232,22 @@ async def _show_library(
             )
             progress = f"{season_total} · {episode_total} · {season_progress}"
         group_text = f" · {item_group}" if not group_id else ""
-        lines.append(
-            f"{icon} {name[:100]}{year_text}\n"
-            f"   {status_text} · {progress}{group_text}"
-        )
+        if item_type == "movie":
+            lines.append(
+                f"{icon} {name[:100]}{year_text}\n"
+                f"   {status_text}"
+            )
+        else:
+            lines.append(f"{status_text} · {progress}{group_text}")
+            keyboard.append([InlineKeyboardButton(
+                f"{icon} {name[:42]}{year_text}"[:64],
+                callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
+            )])
         if item_type == "movie":
             keyboard.append([InlineKeyboardButton(
                 "↩️ Unwatch" if watched else "✅ Watched",
                 callback_data=f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}",
             )])
-        else:
-            keyboard.append([
-                InlineKeyboardButton("📚 View Seasons", callback_data=f"v3ep:{item_id}:{item_type}:{group_id}:{page_offset}"),
-                InlineKeyboardButton("🗑 Remove", callback_data=f"v3rm:{item_id}:{item_type}:{group_id}:{page_offset}"),
-            ])
-            keyboard.append([
-                InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}")
-            ])
-            keyboard.append([
-                InlineKeyboardButton("↔ Move", callback_data=f"v3move:{item_id}:{content_type}:{group_id}:{page_offset}")
-            ])
 
     nav: list[InlineKeyboardButton] = []
     if page > 0:
@@ -360,6 +384,58 @@ async def _show_library_group_picker(
     )
     await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
 
+async def _show_tracked_show_actions(
+    message: Any,
+    user_id: int,
+    tracked_show_id: int,
+    content_type: str,
+    group_id: int,
+    offset: int,
+) -> None:
+    """Show the selected Series/Anime title's available management actions."""
+    show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
+    if not show or show[3] != content_type or (group_id and show[1] != group_id):
+        await message.edit_text(
+            f"That {content_type} title is no longer in this watchlist.",
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton(
+                    f"⬅️ Back to {content_type.title()} Watchlist",
+                    callback_data=f"lib:{content_type}:{group_id}:{offset}",
+                )
+            ]]),
+        )
+        return
+    title = str(show[5] or content_type.title())
+    rows = [
+        [InlineKeyboardButton(
+            "📚 View Seasons",
+            callback_data=f"v3ep:{tracked_show_id}:{content_type}:{group_id}:{offset}",
+        )],
+        [
+            InlineKeyboardButton(
+                "⚙️ Change Status",
+                callback_data=f"v3sm:{tracked_show_id}:{content_type}:{group_id}:{offset}",
+            ),
+            InlineKeyboardButton(
+                "🗑 Remove",
+                callback_data=f"v3rm:{tracked_show_id}:{content_type}:{group_id}:{offset}",
+            ),
+        ],
+        [InlineKeyboardButton(
+            "↔ Move to Another Group",
+            callback_data=f"v3move:{tracked_show_id}:{content_type}:{group_id}:{offset}",
+        )],
+        [InlineKeyboardButton(
+            f"⬅️ Back to {content_type.title()} Watchlist",
+            callback_data=f"lib:{content_type}:{group_id}:{offset}",
+        )],
+    ]
+    await message.edit_text(
+        f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nChoose an action:",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
 async def _show_status_menu(
     message: Any,
     tracked_show_id: int,
@@ -490,7 +566,8 @@ async def _show_season_page(
             int(details.get("number_of_episodes")) if details.get("number_of_episodes") is not None else total_episodes,
         )
     else:
-        title = "Anime"
+        saved_show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
+        title = str(saved_show[5] or "Anime") if saved_show else "Anime"
         # AniList supplies an overall episode count, not reliable season
         # boundaries. Represent it as one provider-defined season rather
         # than inventing season splits.
@@ -512,7 +589,7 @@ async def _show_season_page(
         await message.edit_text("This series/anime is no longer in your library.")
         return
     watched_set = set(watched)
-    size = 5
+    size = 6
     total = len(seasons)
     page = min(max(0, int(offset) // size), max(0, (total - 1) // size))
     start = page * size
@@ -530,11 +607,8 @@ async def _show_season_page(
     for item in page_seasons:
         number = item["number"]
         done = number in watched_set
-        lines.append(
-            f"{'✅' if done else '⬜'} {item['name']} · {item['episodes']} episodes"
-        )
         buttons.append([InlineKeyboardButton(
-            "↩️ Mark Unwatched" if done else "✅ Mark Season Watched",
+            f"{'✅' if done else '⬜'} {item['name']} · {item['episodes']} eps"[:64],
             callback_data=(
                 f"v3toggle:{tracked_show_id}:{number}:{start}:"
                 f"{return_type}:{return_group_id}:{return_offset}"
@@ -858,6 +932,19 @@ async def v3_callback_router(
                 )
             else:
                 await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
+            return
+
+        if action == "v3item" and len(data) == 5:
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            content_type = data[2]
+            group_id = _callback_int(data[3])
+            offset = _callback_int(data[4], maximum=1_000_000)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid show type")
+            await _show_tracked_show_actions(
+                query.message, user_id, tracked_show_id,
+                content_type, group_id, offset,
+            )
             return
 
         if action == "v3ep" and len(data) in {3, 5}:
