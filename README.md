@@ -106,7 +106,7 @@ Anime and TV-series episode reminders are postponed by product decision and are 
 - Runtime: Python 3.13 is supported by the pinned packages in this project.
 - Set the four secrets above in Render Environment settings. Do not commit `.env` or expose tokens in logs/screenshots.
 
-After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, `/series Breaking Bad`, `/anime Naruto`, create a group, add items, and open `/library`. This V3 branch is not the live production branch. Do not merge or deploy until episode-tracking flows, schedule synchronisation, database operations, and Telegram delivery have been tested.
+After deployment, inspect Render logs for database migration completion, a successful `getMe`, successful `setWebhook`, and `Application started`. Then test `/start`, `/search Interstellar`, `/series Breaking Bad`, `/anime Naruto`, create a group, add items, and open `/library`. This V3 branch is not the live production branch. Do not merge or deploy until the remaining release gates in `docs/V3_DESIGN_TRACKER.md` and `docs/RELEASE_ROLLBACK.md` are cleared and explicitly approved. Episode reminders are postponed and are not an active release requirement.
 
 ## Local development
 
