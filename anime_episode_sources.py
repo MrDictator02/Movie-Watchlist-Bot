@@ -1,0 +1,221 @@
+"""Episode-count fallbacks for ongoing anime.
+
+AniList remains the search/identity provider. Simkl is preferred for dated,
+explicitly-aired episode records when configured; Tenrai is the no-key fallback.
+Only regular episodes are counted. Ongoing counts are always approximate.
+"""
+from __future__ import annotations
+
+import os
+import time
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import urlparse
+
+import aiohttp
+
+from api_http import request_json
+
+TENRAI_API_URL = "https://api.tenrai.org/v1"
+SIMKL_API_URL = "https://api.simkl.com"
+SIMKL_APP_NAME = "movie-watchlist-bot"
+SIMKL_APP_VERSION = "3.0"
+
+# Process-local caches: Simkl invalidates its own catalogue cache when an
+# episode changes; this short app cache prevents repeated lookups per search.
+_CACHE_TTL_SECONDS = 6 * 60 * 60
+_episode_cache: dict[tuple[str, int], tuple[float, dict[str, Any] | None]] = {}
+
+
+def _cached(provider: str, mal_id: int) -> dict[str, Any] | None | object:
+    value = _episode_cache.get((provider, mal_id))
+    if value is None:
+        return _MISSING
+    expires, result = value
+    if expires <= time.monotonic():
+        _episode_cache.pop((provider, mal_id), None)
+        return _MISSING
+    return dict(result) if result is not None else None
+
+
+def _store(provider: str, mal_id: int, result: dict[str, Any] | None) -> None:
+    _episode_cache[(provider, mal_id)] = (
+        time.monotonic() + _CACHE_TTL_SECONDS,
+        dict(result) if result is not None else None,
+    )
+
+
+_MISSING = object()
+
+
+def _positive_int(value: Any) -> int | None:
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
+
+
+def _parse_air_date(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    normalized = value.strip().replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+async def _simkl_request(
+    session: aiohttp.ClientSession | None,
+    url: str,
+    *,
+    params: dict[str, Any] | None = None,
+    follow_redirects: bool = True,
+) -> tuple[Any, str]:
+    headers = {"User-Agent": "MovieWatchlistBot/3.0 (anime metadata lookup)"}
+
+    async def request(active: aiohttp.ClientSession) -> tuple[Any, str]:
+        async with active.get(
+            url, params=params, headers=headers,
+            allow_redirects=follow_redirects,
+        ) as response:
+            if response.status >= 400:
+                raise RuntimeError(f"Simkl returned HTTP {response.status}")
+            final_url = str(response.url)
+            if not follow_redirects:
+                location = response.headers.get("Location")
+                if location:
+                    final_url = location
+            if follow_redirects:
+                return await response.json(), final_url
+            return None, final_url
+
+    if session is not None and not session.closed:
+        return await request(session)
+    timeout = aiohttp.ClientTimeout(total=12, connect=5)
+    async with aiohttp.ClientSession(timeout=timeout) as own_session:
+        return await request(own_session)
+
+
+async def get_simkl_aired_episode_count(
+    mal_id: int,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any] | None:
+    """Return the highest explicitly aired regular episode from Simkl.
+
+    Simkl requires an application client ID. If it is not configured, this
+    provider is skipped without affecting anime search.
+    """
+    mal_id = _positive_int(mal_id)
+    client_id = os.getenv("SIMKL_CLIENT_ID", "").strip()
+    if not mal_id or not client_id:
+        return None
+
+    cached = _cached("simkl", mal_id)
+    if cached is not _MISSING:
+        return cached
+
+    try:
+        _, resolved_url = await _simkl_request(
+            session,
+            f"{SIMKL_API_URL}/redirect",
+            params={"to": "simkl", "mal": str(mal_id)},
+            follow_redirects=False,
+        )
+        parsed = urlparse(resolved_url)
+        parts = [part for part in parsed.path.split("/") if part]
+        if len(parts) < 2 or parts[0] != "anime":
+            _store("simkl", mal_id, None)
+            return None
+        simkl_id = _positive_int(parts[1])
+        if not simkl_id:
+            _store("simkl", mal_id, None)
+            return None
+        slug = parts[2] if len(parts) > 2 else ""
+        payload, _ = await _simkl_request(
+            session,
+            f"{SIMKL_API_URL}/anime/episodes/{simkl_id}",
+            params={
+                "client_id": client_id,
+                "app-name": SIMKL_APP_NAME,
+                "app-version": SIMKL_APP_VERSION,
+            },
+        )
+        if not isinstance(payload, list):
+            _store("simkl", mal_id, None)
+            return None
+
+        aired_numbers = [
+            number
+            for episode in payload
+            if isinstance(episode, dict)
+            and episode.get("type") == "episode"
+            and episode.get("aired") is True
+            and (number := _positive_int(episode.get("episode"))) is not None
+        ]
+        if not aired_numbers:
+            _store("simkl", mal_id, None)
+            return None
+        result = {
+            "count": max(aired_numbers),
+            "source": "Simkl",
+            "url": f"https://simkl.com/anime/{simkl_id}/{slug}".rstrip("/"),
+        }
+        _store("simkl", mal_id, result)
+        return result
+    except Exception:
+        # Provider outages, missing catalogue mappings and rate limits are
+        # deliberately non-fatal; the caller will try Tenrai next.
+        return None
+
+
+async def get_tenrai_aired_episode_count(
+    mal_id: int,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any] | None:
+    """Find the highest MAL episode number with a non-future airing date."""
+    mal_id = _positive_int(mal_id)
+    if not mal_id:
+        return None
+    cached = _cached("tenrai", mal_id)
+    if cached is not _MISSING:
+        return cached
+
+    try:
+        payload = await request_json(
+            session,
+            "GET",
+            f"{TENRAI_API_URL}/anime/{mal_id}/episodes",
+            provider="Tenrai",
+            timeout=12,
+            params={
+                "order_by": "aired",
+                "sort": "desc",
+                "nulls": "exclude",
+                "limit": 100,
+                "page": 1,
+            },
+        )
+        entries = payload.get("data") if isinstance(payload, dict) else None
+        now = datetime.now(timezone.utc)
+        numbers: list[int] = []
+        if isinstance(entries, list):
+            for episode in entries:
+                if not isinstance(episode, dict):
+                    continue
+                aired_at = _parse_air_date(episode.get("aired"))
+                number = _positive_int(episode.get("mal_id"))
+                if aired_at is not None and aired_at <= now and number is not None:
+                    numbers.append(number)
+        result = (
+            {"count": max(numbers), "source": "MyAnimeList via Tenrai"}
+            if numbers else None
+        )
+        _store("tenrai", mal_id, result)
+        return result
+    except Exception:
+        return None
