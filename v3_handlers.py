@@ -813,6 +813,7 @@ async def v3_callback_router(
                 year = int(first_air[:4]) if first_air[:4].isdigit() else None
                 poster = item.get("poster_path")
                 total_episodes = item.get("number_of_episodes")
+                total_seasons = item.get("number_of_seasons")
                 provider = "tmdb"
             else:
                 title = anime_title(item)
@@ -821,6 +822,9 @@ async def v3_callback_router(
                 cover = item.get("coverImage") or {}
                 poster = cover.get("large") if isinstance(cover, dict) else None
                 total_episodes = item.get("episodes")
+                # AniList provides total episodes but not consistent season
+                # boundaries; the UI exposes this as one provider-defined season.
+                total_seasons = 1 if total_episodes is not None else None
                 provider = "anilist"
             result, existing_group = await asyncio.to_thread(
                 add_tracked_show,
@@ -833,6 +837,7 @@ async def v3_callback_router(
                 int(year) if year else None,
                 poster,
                 int(total_episodes) if total_episodes is not None else None,
+                int(total_seasons) if total_seasons is not None else None,
             )
             if result == "added":
                 await query.edit_message_text(f"✅ {title} added to your library.")
