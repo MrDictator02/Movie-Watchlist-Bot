@@ -724,7 +724,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 2. **Live Telegram smoke test — user-controlled credential/action.** Configure the dedicated test bot token and private chat ID as GitHub Actions secrets, then manually run the existing Telegram delivery workflow. Never paste tokens into chat. The workflow sends one fixed test message only.
 3. **Render test-service isolation — private operational verification.** The user previously confirmed that the test bot token, webhook secret and PostgreSQL database are separate. Their values were not read or exposed in this review. Before any further test deployment, privately re-check those three values and confirm the test service's deployed commit; do not modify production.
 4. **Database backup/restore rehearsal — external operational blocker.** Rehearse the documented migration and restore procedure against a disposable PostgreSQL database. No production migration, backup, or restore is authorized.
-5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (357 commits ahead, 1 behind at the 2026-12-31 latest comparison), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
+5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (362 commits ahead, 1 behind at the 2026-12-31 latest comparison), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
 6. **Notification preferences — product decision required.** If reopened, specify which non-reminder notifications should exist and their default state. Anime and TV-series reminders remain postponed.
 7. **Render monitoring workspace — completed.** User confirmed `MrDictator's Workspace`. Read-only inspection of `movie-watchlist-v3-test` completed; production service was not touched. The test service is live on older commit `41f1a177`, auto-deploy is off, and the latest log window had no new errors.
 
@@ -810,3 +810,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Updated `.github/workflows/ci.yml` in commit `d6637d90bf198bd30503ff95571da99a8de563f2` and `.github/workflows/telegram-delivery-test.yml` in commit `78e3be6c9b198fc76a40721b78a77d2c851b07f1`.
 - GitHub Actions run [52897479033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897479033) is pending at the time of this update. The exact workflow file contents and referenced release SHAs were verified through GitHub.
 - The Telegram delivery workflow remains manual-only; no test message was sent.
+
+
+### Branch status refresh after CI hardening — 2026-12-31
+
+- Latest GitHub compare: feature branch **362 ahead, 1 behind** main; status `diverged`.
+- Main head remains `501377841efecb720bebf2ff535080f111ad8c0e`; merge base remains `0589f52ed6a542eaba30c4e48bf49bb164fa27b3`.
+- GitHub currently reports no open pull requests.
+- No branch history or production state was changed.
