@@ -6,6 +6,7 @@ Only regular episodes are counted. Ongoing counts are always approximate.
 """
 from __future__ import annotations
 
+import logging
 import os
 import time
 from datetime import datetime, timezone
@@ -15,6 +16,8 @@ from urllib.parse import urlparse
 import aiohttp
 
 from api_http import request_json
+
+logger = logging.getLogger(__name__)
 
 TENRAI_API_URL = "https://api.tenrai.org/v1"
 SIMKL_API_URL = "https://api.simkl.com"
@@ -192,24 +195,28 @@ async def get_tenrai_aired_episode_count(
         return cached
 
     try:
-        payload = await request_json(
-            session,
-            "GET",
-            f"{TENRAI_API_URL}/anime/{mal_id}/episodes",
-            provider="Tenrai",
-            timeout=12,
-            params={
-                "order_by": "aired",
-                "sort": "desc",
-                "nulls": "exclude",
-                "limit": 100,
-                "page": 1,
-            },
-        )
-        entries = payload.get("data") if isinstance(payload, dict) else None
+        # The documented endpoint does not accept a custom page size. Sort by
+        # MAL episode number (absolute numbering) so the newest numbered
+        # episodes are examined first, then verify their actual aired dates.
+        # A few pages cover titles with multiple announced-but-unaired records.
         now = datetime.now(timezone.utc)
-        numbers: list[int] = []
-        if isinstance(entries, list):
+        for page in range(1, 5):
+            payload = await request_json(
+                session,
+                "GET",
+                f"{TENRAI_API_URL}/anime/{mal_id}/episodes",
+                provider="Tenrai",
+                timeout=12,
+                params={
+                    "order_by": "mal_id",
+                    "sort": "desc",
+                    "page": page,
+                },
+            )
+            entries = payload.get("data") if isinstance(payload, dict) else None
+            if not isinstance(entries, list) or not entries:
+                break
+            numbers: list[int] = []
             for episode in entries:
                 if not isinstance(episode, dict):
                     continue
@@ -217,11 +224,24 @@ async def get_tenrai_aired_episode_count(
                 number = _positive_int(episode.get("mal_id"))
                 if aired_at is not None and aired_at <= now and number is not None:
                     numbers.append(number)
-        result = (
-            {"count": max(numbers), "source": "MyAnimeList via Tenrai"}
-            if numbers else None
+            # Results are sorted by absolute episode number descending. Once
+            # a page contains aired episodes, later pages cannot have a
+            # higher episode number.
+            if numbers:
+                result = {
+                    "count": max(numbers),
+                    "source": "MyAnimeList via Tenrai",
+                }
+                _store("tenrai", mal_id, result)
+                return result
+            if len(entries) < 25:
+                break
+        _store("tenrai", mal_id, None)
+        return None
+    except Exception as exc:
+        logger.warning(
+            "Tenrai aired-episode lookup failed for MAL ID %s: %s",
+            mal_id,
+            exc,
         )
-        _store("tenrai", mal_id, result)
-        return result
-    except Exception:
         return None
