@@ -494,7 +494,10 @@ async def _show_season_page(
     lines = [
         f"📺 {title}",
         f"Season progress: {completed}/{total} watched",
-        "",
+        *(
+            ["AniList provides an overall episode count, not season boundaries; this is tracked as one provider-defined season.", ""]
+            if content_type == "anime" else [""]
+        ),
     ]
     buttons: list[list[InlineKeyboardButton]] = []
     for item in page_seasons:
