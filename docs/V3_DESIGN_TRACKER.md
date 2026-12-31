@@ -899,3 +899,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Test isolation:** the user confirmed the test Telegram bot token, webhook secret and database URL are each separate from production. The three-setting isolation gate is cleared for test-environment work. See the latest Render audit, `docs/RENDER_READ_ONLY_AUDIT_2026-12-31.md`, for the confirmation and remaining safeguards. No production action is authorized.
 - Provider permission status remains unchanged: AniList approval is not established; Tenrai's upstream catalogue rights remain unresolved. No provider-policy blocker was marked complete.
 - No production deployment, production setting/secret change, destructive database action, live Telegram message, merge or rebase was performed.
+
+### Provider approval and search reliability update — 2026-12-31
+
+- The user reports that approval has now been received from **AniList and Simkl**. This records the user's confirmation; the actual approval wording, scope and any conditions have not yet been reviewed, so no broader permission scope is inferred.
+- AniList remains the anime search and identity provider through `anilist.py`.
+- Simkl episode-history fallback is already implemented in `anime_episode_sources.py`; it is used only when `SIMKL_CLIENT_ID` is configured, and only explicitly aired regular episodes are counted. AniList's own episode totals remain preferred. Tenrai remains the no-key fallback when Simkl is unavailable.
+- Series/Anime provider pagination now fetches additional AniList/TMDb pages when local results are exhausted. Regression tests cover both providers and assert the initial and subsequent page calls.
+- TMDb's required non-endorsement notice is now shown in About & Help. The official TMDb FAQ also requires an approved TMDb logo in the About/Credits section; the logo portion remains open and must use an official approved asset. Source: https://developer.themoviedb.org/docs/faq
+- **Verified CI:** latest feature-branch run [52993877835](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52993877835) completed successfully for commit `fca708b6e82623728bd733393c7084cc812c53e9`.
+- The next safe work is to review the provider approval conditions when supplied, finish official TMDb logo attribution, and continue the non-destructive provider reliability audit. No production deployment or database operation was performed.
