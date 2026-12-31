@@ -53,6 +53,7 @@ from database import (
     move_movie,
     rename_group,
     toggle_watched,
+    set_movie_watched,
 )
 from tmdb import discover_movies, format_movie, get_movie_details, get_movie_genres, get_random_popular_movie, search_movie
 from v3_handlers import anime_command, history_command, library_command, series_command, shows_command, v3_callback_router
@@ -842,7 +843,7 @@ async def _show_movie_actions(
         [
             InlineKeyboardButton(
                 toggle_label,
-                callback_data=f"wt:{movie_id}:{group_id}:{page}",
+                callback_data=f"wt:{movie_id}:{group_id}:{page}:{'0' if watched else '1'}",
             ),
             InlineKeyboardButton(
                 "✕ Remove",
@@ -2082,11 +2083,18 @@ async def callback_router(
             await _show_watchlist(message, user_id, source_group, page, edit=True)
             return
 
-        if action == "wt" and len(data) == 4:
+        if action == "wt" and len(data) in {4, 5}:
             movie_id, group_id, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], maximum=1_000_000))
-            new_state = await asyncio.to_thread(
-                toggle_watched, user_id, movie_id, group_id
-            )
+            if len(data) == 5:
+                if data[4] not in {"0", "1"}:
+                    raise ValueError("Invalid watched state")
+                new_state = await asyncio.to_thread(
+                    set_movie_watched, user_id, movie_id, group_id, data[4] == "1"
+                )
+            else:
+                new_state = await asyncio.to_thread(
+                    toggle_watched, user_id, movie_id, group_id
+                )
             if new_state is None:
                 await _show_watchlist(message, user_id, group_id, page, edit=True)
                 return
