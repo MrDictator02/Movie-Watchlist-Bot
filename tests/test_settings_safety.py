@@ -109,6 +109,11 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
                 query, update = callback(data)
                 await bot.callback_router(update, type("Context", (), {})())
                 self.assertIn(expected, query.message.edit_text.await_args.args[0])
+                if data == "sett:about":
+                    self.assertIn(
+                        "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                        query.message.edit_text.await_args.args[0],
+                    )
                 callbacks = [
                     button.callback_data
                     for row in query.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
