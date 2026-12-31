@@ -766,3 +766,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Callback review:** both callback routers reject oversized callback payloads before dispatch. V3 search callbacks check session ownership; selected actions use the callback sender's Telegram user ID for database operations. Numeric callback values are bounded and validated. Existing tests cover the UTF-8 byte limit, malformed numeric values, and stale Settings callback behavior.
 - **No new code defect was established by this read-only pass.** The review did not execute a live Telegram interaction or a Render deployment. Continue with deeper race-condition and database-operation checks in the next pass.
 - No merge, PR, deployment, production setting/secret/database change, or Telegram message was performed.
+
+
+### Legacy group-scope migration regression test — 2026-12-31
+
+- Added a PostgreSQL regression test to `tests/test_postgres_migrations.py` that simulates a pre-split database containing a tracked show in a movie-scoped group, reruns initialization without the one-time split marker, and verifies the migration retains the movie group, creates a separate show group, and remaps the existing show.
+- Commit: `a88523c4ab768f22eb5b008dcf48ac6e8f4b397f`.
+- **Verified CI:** GitHub Actions run [52896230135](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52896230135) completed successfully. Compilation passed and all 113 unit/PostgreSQL integration tests passed.
+- No production database or deployment was accessed.
