@@ -759,6 +759,10 @@ async def v3_callback_router(
                 for group_id, name, count in groups
             ]
             keyboard.extend([
+                [InlineKeyboardButton(
+                    f"➕ Create New {state['content_type'].title()} Group",
+                    callback_data=f"v3ngsave:{state['content_type']}:{token}",
+                )],
                 [InlineKeyboardButton("⬅️ Back to Details", callback_data=f"v3detail:{token}")],
                 [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
             ])
@@ -946,6 +950,23 @@ async def v3_callback_router(
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
                 content_type = "all"
             await _show_library_group_picker(query.message, user_id, content_type)
+            return
+
+        if action == "v3ngsave" and len(data) == 3:
+            content_type, token = data[1], data[2]
+            state = _sessions(context).get(token)
+            if content_type not in {"series", "anime"} or not state or state.get("user_id") != user_id or not state.get("selected"):
+                await query.edit_message_text("This selection expired. Please search again.")
+                return
+            prompt = await query.message.reply_text(
+                f"➕ Enter a name for your new {content_type} group:",
+                reply_markup=ForceReply(selective=True),
+            )
+            context.user_data["pending_category_group_create"] = {
+                "content_type": content_type,
+                "token": token,
+                "prompt_message_id": prompt.message_id,
+            }
             return
 
         if action == "v3ng" and len(data) == 2:
