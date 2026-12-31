@@ -369,5 +369,42 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
         self.assertEqual(remapped_group[0], show_group_after[0])
 
 
+    def test_delete_movie_group_removes_only_its_entries_and_preserves_favourites(self):
+        database.init_db()
+        user_id = 7331
+        general = database.find_group(user_id, "General", "movie")
+        custom = database.create_group(user_id, "Temporary", "movie")
+        self.assertIsNotNone(general)
+        self.assertIsNotNone(custom)
+        group_id = custom[0]
+        self.assertEqual(
+            database.add_movie(user_id, 8001, "Test Movie", 2024, None, group_id)[0],
+            "added",
+        )
+        self.assertTrue(
+            database.set_movie_favourite(user_id, 8001, "Test Movie", 2024, None, True)
+        )
+
+        success, removed_count, name = database.delete_movie_group(user_id, group_id)
+
+        self.assertTrue(success)
+        self.assertEqual(removed_count, 1)
+        self.assertEqual(name, "Temporary")
+        self.assertIsNone(database.get_group(user_id, group_id, "movie"))
+        self.assertIsNotNone(database.get_group(user_id, general[0], "movie"))
+        self.assertEqual(database.get_movie_preference(user_id, 8001)[0], True)
+        self.assertEqual(database.get_watchlist_page(user_id, general[0])[2], 0)
+
+    def test_delete_movie_group_cannot_delete_general(self):
+        database.init_db()
+        user_id = 7332
+        general = database.find_group(user_id, "General", "movie")
+        success, removed_count, name = database.delete_movie_group(user_id, general[0])
+        self.assertFalse(success)
+        self.assertEqual(removed_count, 0)
+        self.assertEqual(name, "General")
+        self.assertIsNotNone(database.get_group(user_id, general[0], "movie"))
+
+
 if __name__ == "__main__":
     unittest.main()
