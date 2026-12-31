@@ -30,9 +30,17 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         })()
         results = [{"id": i, "name": f"Series {i}"} for i in range(9)]
 
-        with patch.object(
-            v3_handlers, "search_series",
-            new=AsyncMock(return_value={"results": results}),
+        with (
+            patch.object(
+                v3_handlers, "search_series",
+                new=AsyncMock(return_value={"results": results}),
+            ),
+            patch.object(
+                v3_handlers, "get_series_details",
+                new=AsyncMock(side_effect=lambda item_id, session=None: {
+                    "number_of_seasons": 3, "number_of_episodes": 24,
+                }),
+            ),
         ):
             await v3_handlers.series_command(update, context)
 
