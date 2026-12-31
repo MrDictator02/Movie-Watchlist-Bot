@@ -7,7 +7,7 @@ import bot
 
 
 class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
-    async def test_start_menu_has_clear_overview_and_preserves_six_actions(self):
+    async def test_start_menu_is_compact_and_has_four_primary_actions(self):
         message = type("Message", (), {"reply_text": AsyncMock()})()
         update = type("Update", (), {"effective_message": message})()
 
@@ -15,11 +15,9 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
 
         message.reply_text.assert_awaited_once()
         text = message.reply_text.await_args.args[0]
-        self.assertIn("Your personal space for movies, series and anime", text)
-        self.assertIn("Build your movie watchlists", text)
-        self.assertIn("Track shows and episodes", text)
+        self.assertIn("Find something. Save it. Keep track.", text)
         markup = message.reply_text.await_args.kwargs["reply_markup"]
-        self.assertEqual(len(markup.inline_keyboard), 3)
+        self.assertEqual(len(markup.inline_keyboard), 2)
         self.assertTrue(all(len(row) == 2 for row in markup.inline_keyboard))
 
     async def _run_menu(self, callback_data):
@@ -42,14 +40,14 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
         await bot.callback_router(update, context)
 
         text = message.edit_text.await_args.args[0]
-        self.assertIn("Your personal space for movies, series and anime", text)
-        self.assertIn("Choose a section below to get started", text)
+        self.assertIn("Find something. Save it. Keep track.", text)
+        self.assertIn("Choose where to go", text)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
-        self.assertEqual(len(markup.inline_keyboard), 3)
+        self.assertEqual(len(markup.inline_keyboard), 2)
 
     async def test_submenus_explain_their_actions(self):
         cases = [
-            ("hm:mylists", "Everything you save, organised in one place"),
+            ("hm:mylists", "Your saved titles, all in one place"),
             ("hm:search", "Find a movie or show by typing its name"),
             ("hm:discover", "Need something to watch? Explore curated movie lists"),
             ("hm:settings", "Manage your bot experience"),
