@@ -14,7 +14,7 @@ from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, create_group, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, get_group, list_groups, list_watched_seasons,
-    rename_group, set_show_status, toggle_season_watched, toggle_watched,
+    rename_group, set_show_status, toggle_season_watched, toggle_watched, update_tracked_show_totals,
 )
 from tmdb import format_series, get_series_details, search_series
 from telegram_security import is_valid_callback_data
@@ -478,6 +478,13 @@ async def _show_season_page(
             for item in (details.get("seasons") or [])
             if int(item.get("season_number", -1)) >= 0
         ]
+        await asyncio.to_thread(
+            update_tracked_show_totals,
+            user_id,
+            tracked_show_id,
+            len(seasons),
+            int(details.get("number_of_episodes")) if details.get("number_of_episodes") is not None else total_episodes,
+        )
     else:
         title = "Anime"
         # AniList supplies an overall episode count, not reliable season
@@ -488,6 +495,13 @@ async def _show_season_page(
             "episodes": int(total_episodes or 0),
             "name": "Season 1",
         }] if total_episodes else [])
+        await asyncio.to_thread(
+            update_tracked_show_totals,
+            user_id,
+            tracked_show_id,
+            1 if total_episodes is not None else None,
+            total_episodes,
+        )
 
     watched = await asyncio.to_thread(list_watched_seasons, user_id, tracked_show_id)
     if watched is None:
