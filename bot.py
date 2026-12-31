@@ -489,49 +489,49 @@ async def _show_watchlist(
             return
         group_name, movies, total = data
 
-    text_lines = [f"🎬 {group_name} · {total} {'movie' if total == 1 else 'movies'}", ""]
+    text_lines = [
+        f"🎬 {group_name} · {total} {'movie' if total == 1 else 'movies'}",
+        f"Page {page + 1} of {total_pages}",
+        "",
+        "Select a movie to manage it:",
+    ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
 
     if not movies:
-        text_lines.append("🍿 No movies in this group yet.")
-        text_lines.append("Use /search to find a movie and add it here.")
+        text_lines.extend([
+            "",
+            "🍿 This Group Is Empty.",
+            "Use /search to find a movie and add it here.",
+        ])
     else:
         for movie_id, title, year, watched in movies:
             year_text = f" ({year})" if year else ""
-            status_icon = "✅" if watched else "🍿"
-            text_lines.append(f"{status_icon} {title[:180]}{year_text}")
-            toggle_label = "↶ Unwatch" if watched else "✓ Watched"
-            keyboard_rows.append(
-                [
-                    InlineKeyboardButton(
-                        toggle_label,
-                        callback_data=f"wt:{movie_id}:{group_id}:{page}",
-                    ),
-                    InlineKeyboardButton(
-                        "✕ Remove",
-                        callback_data=f"rm:{movie_id}:{group_id}:{page}",
-                    ),
-                ]
-            )
+            status = "✅ Watched" if watched else "🍿 Unwatched"
+            text_lines.append(f"• {title[:150]}{year_text} — {status}")
+            label = f"{'✅' if watched else '🍿'} {title}{year_text}"
+            if len(label) > 60:
+                label = label[:57] + "..."
             keyboard_rows.append([
-                InlineKeyboardButton("↔ Move", callback_data=f"mv:{movie_id}:{group_id}:{page}")
+                InlineKeyboardButton(
+                    label,
+                    callback_data=f"wi:{movie_id}:{group_id}:{page}",
+                )
             ])
 
     nav: list[InlineKeyboardButton] = []
     if page > 0:
-        nav.append(
-            InlineKeyboardButton("⬅️ Previous", callback_data=f"pg:{group_id}:{page - 1}")
-        )
+        nav.append(InlineKeyboardButton(
+            "⬅️ Previous", callback_data=f"pg:{group_id}:{page - 1}"
+        ))
     if page + 1 < total_pages:
-        nav.append(
-            InlineKeyboardButton("Next ➡️", callback_data=f"pg:{group_id}:{page + 1}")
-        )
+        nav.append(InlineKeyboardButton(
+            "Next ➡️", callback_data=f"pg:{group_id}:{page + 1}"
+        ))
     if nav:
         keyboard_rows.append(nav)
-
-    keyboard_rows.append(
-        [InlineKeyboardButton("⬅️ Back to groups", callback_data="gl")]
-    )
+    keyboard_rows.append([
+        InlineKeyboardButton("⬅️ Back to groups", callback_data="gl")
+    ])
     markup = InlineKeyboardMarkup(keyboard_rows)
     text = "\n".join(text_lines)
 
@@ -547,6 +547,70 @@ async def _show_watchlist(
             reply_markup=markup,
             disable_web_page_preview=True,
         )
+
+
+async def _show_movie_actions(
+    message: Any,
+    user_id: int,
+    movie_id: int,
+    group_id: int,
+    page: int,
+) -> None:
+    data = await asyncio.to_thread(
+        get_watchlist_page,
+        user_id,
+        group_id,
+        WATCHLIST_PAGE_SIZE,
+        page * WATCHLIST_PAGE_SIZE,
+    )
+    if data is None:
+        await message.edit_text(
+            "❌ This watchlist group is unavailable.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("⬅️ Back to groups", callback_data="gl")]
+            ]),
+        )
+        return
+    group_name, movies, total = data
+    selected = next((item for item in movies if int(item[0]) == movie_id), None)
+    if selected is None:
+        await _show_watchlist(message, user_id, group_id, page, edit=True)
+        return
+
+    _movie_id, title, year, watched = selected
+    year_text = f" ({year})" if year else ""
+    status_text = "✅ Watched" if watched else "🍿 Unwatched"
+    toggle_label = "↶ Unwatch" if watched else "✓ Mark Watched"
+    text = (
+        f"🎬 {title}{year_text}\n"
+        f"━━━━━━━━━━━━━━━━━━\n"
+        f"Group: {group_name}\n"
+        f"Status: {status_text}\n\n"
+        "Choose an action:"
+    )
+    markup = InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton(
+                toggle_label,
+                callback_data=f"wt:{movie_id}:{group_id}:{page}",
+            ),
+            InlineKeyboardButton(
+                "✕ Remove",
+                callback_data=f"rm:{movie_id}:{group_id}:{page}",
+            ),
+        ],
+        [InlineKeyboardButton(
+            "↔ Move to Another Group",
+            callback_data=f"mv:{movie_id}:{group_id}:{page}",
+        )],
+        [InlineKeyboardButton(
+            "⬅️ Back to Movie List",
+            callback_data=f"rn:{group_id}:{page}",
+        )],
+    ])
+    await message.edit_text(text, reply_markup=markup)
+
+
 
 
 async def _edit_remove_confirmation(
@@ -1461,6 +1525,15 @@ async def callback_router(
             await _show_watchlist(message, user_id, _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[2], maximum=1_000_000), edit=True)
             return
 
+        if action == "wi" and len(data) == 4:
+            movie_id, group_id, page = (
+                _callback_int(data[1], minimum=1, maximum=2_147_483_647),
+                _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807),
+                _callback_int(data[3], maximum=1_000_000),
+            )
+            await _show_movie_actions(message, user_id, movie_id, group_id, page)
+            return
+
         if action == "gl" and len(data) == 1:
             await _show_group_menu(message, user_id, edit=True)
             return
@@ -1497,7 +1570,7 @@ async def callback_router(
             if new_state is None:
                 await _show_watchlist(message, user_id, group_id, page, edit=True)
                 return
-            await _show_watchlist(message, user_id, group_id, page, edit=True)
+            await _show_movie_actions(message, user_id, movie_id, group_id, page)
             return
 
         if action == "rm" and len(data) == 4:
