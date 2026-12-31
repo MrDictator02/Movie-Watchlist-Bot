@@ -254,6 +254,7 @@ def _movie_details_keyboard(
             InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
             InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
         ],
+        [InlineKeyboardButton("⬅️ Back to Results", callback_data=f"sback:{token}")],
     ]
     return InlineKeyboardMarkup(rows)
 
@@ -1751,6 +1752,29 @@ async def callback_router(
             except BadRequest:
                 pass
             await _send_movie_details(message, movie, token, session=context.application.bot_data.get("tmdb_session"), user_id=user_id)
+            return
+
+        if action == "sback" and len(data) == 2:
+            token = data[1]
+            state = _get_search_session(context, token)
+            if not state:
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This search expired. Please run /search again.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+                    ]),
+                )
+                return
+            try:
+                await message.delete()
+            except TelegramError:
+                pass
+            await message.reply_text(
+                _search_results_text(state),
+                reply_markup=_search_results_keyboard(token, state),
+                disable_web_page_preview=True,
+            )
             return
 
         if action == "sp" and len(data) == 3:
