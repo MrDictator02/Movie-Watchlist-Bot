@@ -2145,7 +2145,7 @@ def get_library_page(
     limit: int = 10,
     offset: int = 0,
     status_filter: str = "all",
-) -> tuple[list[tuple[str, int, str, int | None, str, int, int | None, str, int]], int]:
+) -> tuple[list[tuple[str, int, str, int | None, str, int, int | None, int | None, str, int]], int]:
     """Return a combined, newest-first page of movies, series and anime.
 
     content_type accepts None/'all', 'movie', 'series', 'anime', or 'shows'.
