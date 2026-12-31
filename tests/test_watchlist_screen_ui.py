@@ -69,7 +69,7 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             [button.text for button in rows[0]],
             ["✓ Mark Watched", "✕ Remove"],
         )
-        self.assertEqual(rows[0][0].callback_data, "wt:101:12:0")
+        self.assertEqual(rows[0][0].callback_data, "wt:101:12:0:1")
         self.assertEqual(rows[0][1].callback_data, "rm:101:12:0")
         self.assertEqual(rows[1][0].callback_data, "mv:101:12:0")
         self.assertEqual(rows[2][0].callback_data, "rn:12:0")
