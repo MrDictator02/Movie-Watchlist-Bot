@@ -937,3 +937,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - **Verified CI:** GitHub Actions run [52998534407](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52998534407) completed successfully. Python compilation passed and all **177 unit and PostgreSQL integration tests** passed.
 - Backup/restore rehearsal remains blocked pending a disposable third database. The connected Render workspace contains no Render-managed Postgres instances; the two bot services' database URLs may point to an external provider. No database URL values were read and no database or service was changed.
 - No deployment, merge, production configuration change, database mutation, or Telegram message was performed.
+
+
+### Series and Anime search input validation — 2026-12-31
+
+- The Telegram Series/Anime command handler now rejects search strings longer than the providers' shared 100-character limit before allocating a search session or making provider calls. The user receives a clear validation message and Home navigation instead of a misleading temporary-provider-outage message.
+- Added regression coverage for both Series and Anime, asserting overlong input is rejected before either provider is called and no session is created.
+- **Verified CI:** GitHub Actions run [53000166322](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53000166322) completed successfully. Python compilation passed and all **178 unit and PostgreSQL integration tests** passed.
+- No deployment, merge, database mutation, production configuration change, or Telegram message was performed.
