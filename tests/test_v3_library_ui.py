@@ -33,7 +33,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Drama", text)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertIn("📺 Example Series (2024)", labels)
+        self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
 
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         callbacks = [
@@ -428,7 +428,6 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_library(message, 7, "series", 0, 0)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("Watching · 5 Seasons · 62 Episodes · 2/5 Seasons Watched", rendered)
         self.assertNotIn("episodes watched", rendered)
         self.assertNotIn("[ID:", rendered)
 
@@ -437,7 +436,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
         self.assertEqual(labels.count("↔ Move"), 1)
-        self.assertIn("📺 Example Series (2024)", labels)
+        self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
+        self.assertTrue(any("Watching" in label and "5S/62E" in label for label in labels))
         self.assertIn("v3item:42:series:0:0", callbacks)
         self.assertNotIn("📚 View Seasons", labels)
         self.assertNotIn("🗑 Remove", labels)
@@ -545,14 +545,14 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("1 tracked season(s)* · 24 Episodes · 0/1 Seasons Watched", rendered)
         self.assertIn("AniList doesn't provide reliable season splits", rendered)
         labels = [
             button.text
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertIn("🎌 Example Anime (2025)", labels)
+        self.assertTrue(any(label.startswith("🎌 Example Anime (2025)") for label in labels))
+        self.assertTrue(any("1S*/24E" in label for label in labels))
         self.assertNotIn("📖 Episodes", labels)
 
 
