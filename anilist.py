@@ -9,6 +9,8 @@ import aiohttp
 
 from api_http import request_json
 
+TENRAI_API_URL = "https://api.tenrai.org/v1"
+
 ANILIST_URL = "https://graphql.anilist.co"
 MAX_QUERY_LENGTH = 100
 
@@ -117,6 +119,87 @@ async def search_anime(
         "has_next_page": bool(page_info.get("hasNextPage")),
         "total_results": _safe_int(page_info.get("total"), len(results)),
     }
+
+
+async def enrich_anime_results(
+    results: list[dict[str, Any]],
+    session: aiohttp.ClientSession | None = None,
+) -> list[dict[str, Any]]:
+    """Fill missing AniList episode totals from Tenrai's MyAnimeList catalogue.
+
+    Matching is by AniList's official MyAnimeList (idMal) cross-reference,
+    never by fuzzy title. Tenrai's public API is read-only and needs no key.
+    It does not provide dependable season boundaries, so this only enriches
+    episode totals and leaves the one-season tracking convention unchanged.
+    """
+    normalized = [dict(item) for item in results if isinstance(item, dict)]
+    ids: list[int] = []
+    for item in normalized:
+        try:
+            mal_id = int(item.get("idMal") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if mal_id > 0 and (item.get("episodes") is None or int(item.get("episodes") or 0) <= 0):
+            ids.append(mal_id)
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        return normalized
+
+    # Tenrai supports a batch of up to 25 MAL IDs on the full-details endpoint.
+    # Search results are capped at five in the bot, but keep this helper bounded.
+    batch = ids[:25]
+    try:
+        payload = await request_json(
+            session,
+            "GET",
+            f"{TENRAI_API_URL}/anime/{batch[0]}/full",
+            provider="Tenrai",
+            timeout=15,
+            params={"ids": ",".join(str(value) for value in batch[1:])} if len(batch) > 1 else None,
+        )
+    except Exception:
+        # AniList remains the primary provider; a Tenrai outage must not break search.
+        return normalized
+
+    entries: dict[int, dict[str, Any]] = {}
+    if isinstance(payload, dict):
+        first = payload.get("data")
+        if isinstance(first, dict):
+            try:
+                entries[int(first.get("mal_id") or 0)] = first
+            except (TypeError, ValueError, OverflowError):
+                pass
+        included = payload.get("included")
+        if isinstance(included, list):
+            for entry in included:
+                if not isinstance(entry, dict):
+                    continue
+                try:
+                    entries[int(entry.get("mal_id") or 0)] = entry
+                except (TypeError, ValueError, OverflowError):
+                    continue
+
+    for item in normalized:
+        try:
+            mal_id = int(item.get("idMal") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        extra = entries.get(mal_id)
+        if not extra:
+            continue
+        try:
+            episodes = int(extra.get("episodes") or 0)
+        except (TypeError, ValueError, OverflowError):
+            episodes = 0
+        if episodes > 0 and (item.get("episodes") is None or int(item.get("episodes") or 0) <= 0):
+            item["episodes"] = episodes
+            item["episode_source"] = "MyAnimeList via Tenrai"
+        item["mal_id"] = mal_id
+        # Preserve useful fallback metadata without replacing AniList's title/art.
+        if not item.get("description") and extra.get("synopsis"):
+            item["description"] = extra["synopsis"]
+        item["tenrai_status"] = extra.get("status")
+    return normalized
 
 
 async def get_anime_airing_schedule(
