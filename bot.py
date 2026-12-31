@@ -462,7 +462,7 @@ async def _show_group_menu(
     markup = InlineKeyboardMarkup(keyboard_rows)
     help_text = intro + "\nSelect a group to open its watchlist."
     if edit:
-        await message.edit_text(help_text, reply_markup=markup)
+        await _edit_text_or_caption(message, help_text, reply_markup=markup)
     else:
         await message.reply_text(help_text, reply_markup=markup)
 
@@ -481,7 +481,8 @@ async def _show_manage_movie_groups(message: Any, user_id: int) -> None:
         [InlineKeyboardButton("⬅️ Back to Movie Groups", callback_data="hm:moviegroups")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
-    await message.edit_text(
+    await _edit_text_or_caption(
+        message,
         "⚙️ MANAGE MOVIE GROUPS\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "Select a group to rename or delete it.",
@@ -508,7 +509,8 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
     protected_note = "\n\nThis is the protected General group." if protected else ""
-    await message.edit_text(
+    await _edit_text_or_caption(
+        message,
         f"📁 {name}{protected_note}\n\nMovies: {count}\n\nChoose a group action:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
@@ -712,7 +714,7 @@ async def _show_watchlist(
     if data is None:
         text = "❌ This watchlist group is unavailable. Use /groups to see your groups."
         if edit:
-            await message.edit_text(text)
+            await _edit_text_or_caption(message, text)
         else:
             await message.reply_text(text)
         return
@@ -779,11 +781,7 @@ async def _show_watchlist(
     text = "\n".join(text_lines)
 
     if edit:
-        await message.edit_text(
-            text[:MAX_TELEGRAM_TEXT_LENGTH],
-            reply_markup=markup,
-            disable_web_page_preview=True,
-        )
+        await _edit_text_or_caption(message, text[:MAX_TELEGRAM_TEXT_LENGTH], markup)
     else:
         await message.reply_text(
             text[:MAX_TELEGRAM_TEXT_LENGTH],
@@ -851,7 +849,7 @@ async def _show_movie_actions(
             callback_data=f"rn:{group_id}:{page}",
         )],
     ])
-    await message.edit_text(text, reply_markup=markup)
+    await _edit_text_or_caption(message, text, reply_markup=markup)
 
 
 
