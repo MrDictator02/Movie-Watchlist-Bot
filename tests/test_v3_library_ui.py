@@ -73,9 +73,15 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "Choose a group to view your series and anime.\n"
-            "Manage groups with /newgroup, /renamegroup or /deletegroup.",
+            "Series and Anime have separate groups. Choose a category:",
         )
+        callbacks = [
+            button.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("v3groups:series", callbacks)
+        self.assertIn("v3groups:anime", callbacks)
 
     async def test_missing_show_group_points_to_show_group_picker(self):
         update = type("Update", (), {
@@ -90,7 +96,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers.shows_command(update, context)
 
         reply = update.effective_message.reply_text.await_args.args[0]
-        self.assertIn("My Lists → Series & Anime", reply)
+        self.assertIn("Series or Anime", reply)
         self.assertNotIn("Use /groups", reply)
 
     async def test_movie_group_filters_never_offer_series_or_anime(self):
@@ -123,16 +129,13 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(
             v3_handlers.asyncio,
             "to_thread",
-            new=AsyncMock(side_effect=[
-                ([], 0),
-                None,
-                None,
-            ]),
-        ):
+            new=AsyncMock(return_value=([], 0)),
+        ) as run_in_thread:
             await v3_handlers._show_library(message, 7, "all", 12, 0)
 
+        run_in_thread.assert_awaited_once()
         message.edit_text.assert_awaited_once_with(
-            "That group is no longer available. Open My Lists and choose a group again."
+            "Choose Series or Anime to open its separate groups."
         )
 
     async def test_episode_page_does_not_fetch_provider_data_for_unowned_show(self):
