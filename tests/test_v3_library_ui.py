@@ -545,7 +545,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("1 Seasons · 24 Episodes · 0/1 Seasons Watched", rendered)
+        self.assertIn("1 tracked season(s)* · 24 Episodes · 0/1 Seasons Watched", rendered)
+        self.assertIn("AniList doesn't provide reliable season splits", rendered)
         labels = [
             button.text
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
