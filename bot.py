@@ -505,13 +505,20 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
 
 
 async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    pending = context.user_data.get("pending_movie_group_rename")
+    pending_key = None
+    pending = None
+    for key in ("pending_movie_group_rename", "pending_category_group_rename"):
+        candidate = context.user_data.get(key)
+        if candidate:
+            pending_key, pending = key, candidate
+            break
     if not pending or update.effective_message is None or update.effective_user is None:
         return
     reply = update.effective_message.reply_to_message
     if not reply or reply.message_id != pending.get("prompt_message_id"):
         return
-    context.user_data.pop("pending_movie_group_rename", None)
+    context.user_data.pop(pending_key, None)
+    group_type = str(pending.get("content_type") or "movie")
     try:
         new_name = validate_group_name(update.effective_message.text or "")
     except ValueError as exc:
@@ -521,17 +528,19 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
         return
     group_id = int(pending["group_id"])
     result = await asyncio.to_thread(
-        rename_group, update.effective_user.id, group_id, new_name, "movie"
+        rename_group, update.effective_user.id, group_id, new_name, group_type
     )
+    label = "Movie" if group_type == "movie" else group_type.title()
     messages = {
-        "renamed": f"✅ Movie group renamed to '{new_name}'.",
-        "duplicate": f"ℹ️ A movie group named '{new_name}' already exists.",
+        "renamed": f"✅ {label} group renamed to '{new_name}'.",
+        "duplicate": f"ℹ️ A {group_type} group named '{new_name}' already exists.",
         "protected": "❌ The General group cannot be renamed.",
-        "missing": "❌ That movie group no longer exists.",
+        "missing": f"❌ That {group_type} group no longer exists.",
     }
     await update.effective_message.reply_text(
-        messages.get(result, "❌ Could not rename that group.")
+        messages.get(result, f"❌ Could not rename that {group_type} group.")
     )
+
 
 async def _show_watchlist(
     message: Any,
