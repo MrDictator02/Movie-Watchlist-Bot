@@ -2100,7 +2100,7 @@ def get_watched_history_page(
 
                 SELECT content_type, provider, external_id, MAX(title), MAX(release_year),
                        COUNT(*)::INTEGER, MAX(watched_at)
-                FROM episode_watch_history
+                FROM season_watch_history
                 WHERE user_id = %s
                 GROUP BY content_type, provider, external_id
             )
@@ -2119,7 +2119,7 @@ def get_watched_history_page(
                 +
                 (SELECT COUNT(*) FROM (
                     SELECT provider, content_type, external_id
-                    FROM episode_watch_history
+                    FROM season_watch_history
                     WHERE user_id = %s
                     GROUP BY provider, content_type, external_id
                 ) AS watched_shows)
