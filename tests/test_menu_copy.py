@@ -17,8 +17,8 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
         text = message.reply_text.await_args.args[0]
         self.assertIn("Find something. Save it. Keep track.", text)
         markup = message.reply_text.await_args.kwargs["reply_markup"]
-        self.assertEqual(len(markup.inline_keyboard), 2)
-        self.assertTrue(all(len(row) == 2 for row in markup.inline_keyboard))
+        self.assertEqual(len(markup.inline_keyboard), 3)
+        self.assertEqual([len(row) for row in markup.inline_keyboard], [2, 1, 1])
 
     async def _run_menu(self, callback_data):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -43,7 +43,8 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Find something. Save it. Keep track.", text)
         self.assertIn("Choose where to go", text)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
-        self.assertEqual(len(markup.inline_keyboard), 2)
+        self.assertEqual(len(markup.inline_keyboard), 3)
+        self.assertEqual([len(row) for row in markup.inline_keyboard], [2, 1, 1])
 
     async def test_my_library_has_separate_movie_series_and_anime_entries(self):
         message, query, update, context = await self._run_menu("hm:mylists")
