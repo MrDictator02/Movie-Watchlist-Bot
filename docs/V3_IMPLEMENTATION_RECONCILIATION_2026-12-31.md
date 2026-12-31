@@ -2,58 +2,52 @@
 
 Branch: `feature/v3-series-anime`
 
-This note records verified implementation gaps before changing user data or deployed services.
+This note records verified implementation status on the feature branch. It does not authorize a production merge or deployment.
 
-## Verified current behaviour
+## Implemented and verified on the feature branch
 
-- The legacy movie watchlist renderer `bot.py::_show_watchlist` puts all movie titles/statuses in one message and all inline keyboard rows below that message. Watched/Unwatch and Remove are side-by-side per movie, but their rows are not visually attached to each title.
-- Telegram inline keyboards belong to a message, not to individual paragraphs. The approved title/action layout therefore requires one Telegram message per movie, each with its own inline keyboard. A separate list header/footer message can hold group name, count, pagination and navigation.
-- The movie group picker currently exposes group selection and command hints only. It has no visible Manage Groups button or interactive group action screen.
-- Movie group rename/delete commands exist. Delete moves entries to the section's General group; General is protected.
-- `v3_handlers.py::_show_library_group_picker` scopes Series and Anime together as `shows`.
-- `database.py` validates group types as movie/shows and stores Series and Anime entries in the shared shows group namespace. This does not meet the approved separate Series and Anime group requirement.
-- Series and Anime progress is stored in `episode_progress` with episode-level toggle/set/read helpers. `v3_handlers.py` exposes episode list pages and per-episode callbacks. This conflicts with the approved season-only progress model.
-- The test branch's last observed CI run compiled successfully but failed five tests out of 124. The test service's most recent observed live deploy was behind the feature branch.
+### Movies watchlist
+- The Movie Watchlist uses one message containing a selectable list of movies. Selecting a movie opens its own action screen; it does not stack all movie action buttons beneath the complete list.
+- Each selectable row shows the movie title, release year when available, and Watched/Unwatched state.
+- The selected movie's action screen has Watched/Unwatch and Remove side by side, with Move below, plus Back to Movie List.
+- Five movies per page and pagination are preserved.
+- Remove confirmation and move confirmation remain separate; successful actions return to the relevant list/action screen.
 
-## Required implementation sequence
+### Movie groups
+- The Movie Groups screen visibly exposes Create New Movie Group and Manage Movie Groups.
+- Manage lists groups and movie counts. Selecting a group opens Rename Group and Delete Group.
+- Rename uses a Force Reply prompt tied to its exact message ID and rejects duplicate names.
+- General is protected.
+- Delete requires confirmation and deletes only that group's movie entries. It does not move them to General; other groups, Favourites and History remain unchanged.
+- Add to Watchlist offers existing groups, Create New Group and Home. Creating a group from this flow also adds the selected movie.
 
-1. **Movie watchlist message layout**
-   - Render each movie as its own message with title/year and watched status.
-   - Attach that movie's Watched/Unwatch and Remove buttons directly beneath its own title.
-   - Keep Move available as an action for that same movie.
-   - Preserve five movies per page, remove confirmation, move behaviour and group isolation.
-   - Keep a compact header/footer message with group name/count, page navigation, Back to Movie Groups, and a visible Manage Groups button.
-   - Handle stale pages and message cleanup without deleting unrelated chat messages.
+### Separate Series and Anime groups
+- Database group types now include independent `series` and `anime` scopes.
+- The migration clones each legacy `shows` group into a Series group and an Anime group with the same name, then remaps each tracked title according to its stored `content_type`. Movie groups remain separate. Legacy shared groups are removed only after their entries have been remapped.
+- Series and Anime group pickers, Create New Group, Manage Groups, rename, delete and Add to Watchlist flows use their own category scope.
+- Deleting a Series or Anime group requires confirmation and removes only that category's entries from that group. General remains protected.
 
-2. **Movie group management UI**
-   - Add Manage Groups to the Movie Groups screen.
-   - List each movie group and its item count.
-   - Selecting a group opens Rename Group and Delete Group.
-   - Rename uses a safe user text-input flow, rejects duplicates, and protects General.
-   - Delete shows confirmation before moving that group's entries to General; success appears only after the database operation succeeds.
+### Season-only Series and Anime progress
+- The user-facing episode list and per-episode toggle callbacks have been replaced with a season list.
+- Five seasons per page; each row shows its total episode count and a one-tap Mark Season Watched / Mark Unwatched action. The same page is refreshed after a toggle; no confirmation or success screen is shown.
+- Series and Anime progress are stored independently in `season_progress`.
+- Series/Anime library rows show total seasons, total episodes and watched-season progress when available. Provider totals are refreshed when the season screen is opened.
+- Continue Watching is category-specific and uses season progress.
+- Watched History uses watched-season records, not episode counts. Season history survives removal and restores progress if the same title is added again.
+- The old `/episode` command is unregistered. Legacy episode tables/data remain in the database for compatibility but are no longer exposed as the progress system and are not silently converted into watched seasons.
+- **AniList limitation:** AniList provides an overall episode count but not reliable season boundaries. Anime is therefore represented as one provider-defined season with the total episode count, and the UI explains this limitation rather than inventing season splits.
 
-3. **Separate Series and Anime group namespaces**
-   - Introduce explicit `series` and `anime` group types with a database migration.
-   - Preserve existing movie groups and all tracked-show rows.
-   - Migrate legacy `shows` groups without cross-category leakage. Because the old namespace does not identify which legacy group was intended for Series versus Anime, migration must preserve old groups and deterministically place existing rows into category-specific groups without overwriting or merging user data; document the mapping.
-   - Update create/list/find/get/rename/delete/move/add operations, callback validation and tests.
-   - Keep Movie groups fully separate.
+## Verification
 
-4. **Season-only progress**
-   - Replace user-facing per-episode tracking with season-level watched state.
-   - Show all available seasons and each season's total episode count.
-   - Toggle a whole season watched/unwatched in one tap, with no confirmation or success message.
-   - Show total episode count in the Series/Anime overview when available.
-   - Keep Series and Anime progress independent.
-   - Preserve old episode data for a deliberate, tested migration decision; do not silently reinterpret partial episode progress as a fully watched season.
+- The latest observed CI run on this branch: commit `fe9db25a`, 137 tests, successful.
+- Earlier failures during this work were corrected by updating the library row schema fixtures, season-history tests and callback assertions.
+- No production database, production bot, or deployed service was changed.
+- No Render test deployment was performed. A test deployment still requires checking database and Telegram credential isolation, and explicit user approval.
 
-5. **Regression and release gates**
-   - Update unit and PostgreSQL migration tests for all three independent group types.
-   - Test message-per-movie rendering, callbacks, removal, pagination, stale-page handling and visible Manage Groups.
-   - Test season toggle idempotency, counts, ownership and category isolation.
-   - Require a green CI run before considering a test deployment.
-   - Verify the Render test service has isolated database and Telegram credentials before any deployment. Do not deploy or alter production without explicit approval.
+## Remaining work
 
-## Safety note
-
-No production database, production bot, or deployed service was changed as part of this audit.
+1. Finish the remaining approved My Library navigation, favourites/history category screens and Settings notification preferences.
+2. Add focused regression tests for all new Series/Anime group-create and Add to Watchlist reply flows, and for the Movie Create New Group button.
+3. Reconcile old episode reminder scheduling code with the approved decision to keep TV-series and Anime reminders postponed; do not expose or enable those reminders.
+4. Run the full CI suite again after the next batch of changes.
+5. Verify test-service isolation before requesting approval for a test deployment. Never merge or deploy to production without explicit approval.
