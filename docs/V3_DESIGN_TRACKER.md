@@ -774,3 +774,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Commit: `a88523c4ab768f22eb5b008dcf48ac6e8f4b397f`.
 - **Verified CI:** GitHub Actions run [52896230135](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52896230135) completed successfully. Compilation passed and all 113 unit/PostgreSQL integration tests passed.
 - No production database or deployment was accessed.
+
+
+### V3 search-session token collision guard — 2026-12-31
+
+- Code review found that V3 search-session tokens were generated randomly but not checked against currently active tokens before storing. A collision, however unlikely, could overwrite another active search session.
+- Updated token generation to retry when the generated token is empty or already active, and added a regression test that forces a collision before returning a unique token.
+- Code commit: `7fe62264113424e6b7396a5337e15328f5c1b585`.
+- Test commit: `5be385f1c72e16add1d19f981f510018a1c20822`.
+- CI run [52897214054](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897214054) is pending at the time of this tracker update. Do not treat this change as verified until CI completes.
+- No production or live Telegram changes were made.
