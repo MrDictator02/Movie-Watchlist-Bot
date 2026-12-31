@@ -1025,6 +1025,7 @@ def add_tracked_show(
     release_year: int | None = None,
     poster_path: str | None = None,
     total_episodes: int | None = None,
+    total_seasons: int | None = None,
 ) -> tuple[str, str | None]:
     """Add a series/anime to a user-owned group.
 
@@ -1040,6 +1041,7 @@ def add_tracked_show(
         or int(external_id) <= 0
         or not clean_title
         or (total_episodes is not None and int(total_episodes) < 0)
+        or (total_seasons is not None and int(total_seasons) < 0)
     ):
         return "invalid_type", None
 
@@ -1058,8 +1060,8 @@ def add_tracked_show(
             """
             INSERT INTO tracked_shows
                 (user_id, group_id, provider, content_type, external_id,
-                 title, release_year, poster_path, total_episodes)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                 title, release_year, poster_path, total_episodes, total_seasons)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (user_id, provider, content_type, external_id)
             DO NOTHING
             RETURNING id
@@ -1074,6 +1076,7 @@ def add_tracked_show(
                 release_year,
                 poster_path,
                 total_episodes,
+                total_seasons,
             ),
         ).fetchone()
         if inserted:
@@ -2146,8 +2149,8 @@ def get_library_page(
     """Return a combined, newest-first page of movies, series and anime.
 
     content_type accepts None/'all', 'movie', 'series', 'anime', or 'shows'.
-    Each row is (type, item_id, title, year, status, watched_count,
-    total_episodes, group_name, group_id). For movies, watched_count is 0 or 1.
+    Each row is (type, item_id, title, year, status, watched_seasons,
+    total_seasons, total_episodes, group_name, group_id). For movies, watched_count is 0 or 1.
     """
     if content_type == "all":
         content_type = None
@@ -2174,6 +2177,7 @@ def get_library_page(
                     w.release_year,
                     CASE WHEN w.watched THEN 'watched' ELSE 'unwatched' END::TEXT AS status,
                     CASE WHEN w.watched THEN 1 ELSE 0 END::INTEGER AS watched_count,
+                    NULL::INTEGER AS total_seasons,
                     NULL::INTEGER AS total_episodes,
                     g.name AS group_name,
                     w.group_id AS group_id,
@@ -2199,6 +2203,7 @@ def get_library_page(
                           AND sp.tracked_show_id = s.id
                           AND sp.watched = TRUE
                     ) AS watched_count,
+                    s.total_seasons,
                     s.total_episodes,
                     g.name AS group_name,
                     s.group_id AS group_id,
@@ -2210,7 +2215,7 @@ def get_library_page(
                   AND (%s::BIGINT IS NULL OR s.group_id = %s)
             )
             SELECT content_type, item_id, title, release_year, status,
-                   watched_count, total_episodes, group_name, group_id
+                   watched_count, total_seasons, total_episodes, group_name, group_id
             FROM library_items
             WHERE (
                 %s::TEXT IS NULL
