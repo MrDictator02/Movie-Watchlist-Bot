@@ -1,6 +1,6 @@
 # Movie Watchlist Bot V3 — Design Tracker
 
-Last updated: 2026-12-31
+Last updated: 2026-12-31 — CI and safety review checkpoint
 
 ## Issue #1 — Anime provider permission and compatibility
 
@@ -56,9 +56,9 @@ Keep a provider-neutral anime interface. Do not couple V3's user progress/histor
 - Search opens simple command instructions for movies, TV series and anime.
 - My Lists now opens one combined library with All Items, Movies, Series & Anime, Series and Anime filters, plus separate Favourites and Watched History views.
 - Discover opens Popular, Top Rated, Upcoming and Now Playing movie collections with five results per page, inline movie details and pagination. Upcoming and Now Playing use India (IN) as the initial region default.
-- **Legacy reminder controls/code remain on the V3 branch, but reminders are postponed:** anime and TV-series reminders are outside the active V3 scope. Do not enable scheduled workflows or treat the old anime reminder setting/worker as an approved feature. The user's postponement does not itself authorize deleting or changing existing code, settings, database structures, or production behaviour.
+- **Legacy reminder code and database structures remain on the V3 branch, but reminders are postponed:** anime and TV-series reminders are outside the active V3 scope. The current Settings screen no longer offers the old reminder toggle, and its stale callback is non-operative. Do not enable scheduled workflows or treat legacy workers as approved features. Do not remove or alter legacy structures without a separate explicit decision.
 - Unified-library episode and status actions now preserve the All Items filter, and movie watched toggles preserve the selected group filter. Series/anime search results, details and group selection now include Back/Home navigation.
-- CI is required before treating the menu changes as verified.
+- CI verification is recorded in the dated verification checkpoints below.
 
 ### Movie Discover and filters
 
@@ -753,6 +753,16 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 
 ### Branch divergence refresh — 2026-12-31
 
-- Latest GitHub comparison: `main` is 1 commit ahead of the feature branch and `feature/v3-series-anime` is 343 commits ahead; status remains diverged.
+- Latest GitHub comparison at the 2026-12-31 reconciliation audit: `main` is 1 commit ahead of the feature branch and `feature/v3-series-anime` is 344 commits ahead; status remains diverged.
 - The same-path workflow difference is confirmed: `main` embeds an inline urllib Telegram sender, while the feature branch checks out the repository and runs the separately tested `telegram_delivery_test.py`. Keep the feature implementation unless a future deliberate reconciliation chooses otherwise; do not merge or synchronize branches without approval.
-- The callback photo/text fix and regression test are committed on the feature branch. CI runs 52892748198 and 52892752205 were still initializing their runner containers at the latest check; results are pending and must not be reported as passing.
+- The callback photo/text fix and regression test are committed on the feature branch. CI run 52892752205 passed all 111 tests. The later workflow-permissions commit `06ca692e3247a8d464ed00395df14d3994fcc5a0` also passed GitHub Actions run [52895076690](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52895076690), including compilation and the unit/PostgreSQL integration test step. No status checks were separately published, but the workflow run and job both concluded successfully.
+
+
+### CI permission hardening and database/callback audit — 2026-12-31
+
+- Added explicit `permissions: contents: read` to `.github/workflows/ci.yml` so the CI job's GitHub token is not granted unnecessary write access. Commit: `06ca692e3247a8d464ed00395df14d3994fcc5a0`.
+- **Verified CI:** GitHub Actions run [52895076690](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52895076690) completed with conclusion `success`. Its compile job and all listed steps, including the unit and PostgreSQL integration test step, completed successfully.
+- **Database migration review:** `database.py` performs schema creation, group-scope splitting, legacy data backfills, constraints and indexes through the same psycopg connection context. The migration safety suite creates a unique disposable schema per test and covers fresh install, V2 data preservation, idempotency, cross-user foreign-key isolation and rollback after a forced failure. No production database was accessed.
+- **Callback review:** both callback routers reject oversized callback payloads before dispatch. V3 search callbacks check session ownership; selected actions use the callback sender's Telegram user ID for database operations. Numeric callback values are bounded and validated. Existing tests cover the UTF-8 byte limit, malformed numeric values, and stale Settings callback behavior.
+- **No new code defect was established by this read-only pass.** The review did not execute a live Telegram interaction or a Render deployment. Continue with deeper race-condition and database-operation checks in the next pass.
+- No merge, PR, deployment, production setting/secret/database change, or Telegram message was performed.
