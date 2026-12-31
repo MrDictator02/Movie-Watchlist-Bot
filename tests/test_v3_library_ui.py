@@ -10,7 +10,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
     async def test_stale_group_page_clamps_and_keeps_group_filters(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         remaining_row = (
-            "series", 42, "Example Series", 2024, "watching", 3, 12,
+            "series", 42, "Example Series", 2024, "watching", 3, 5, 62,
             "Drama", 3,
         )
 
