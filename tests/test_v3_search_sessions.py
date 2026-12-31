@@ -80,5 +80,18 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
                 get_details.assert_not_awaited()
 
 
+    def test_session_token_retries_when_token_is_already_active(self):
+        sessions = {"collision": {"user_id": 7}}
+        with patch.object(
+            v3_handlers.secrets,
+            "token_urlsafe",
+            side_effect=["collision", "unique"],
+        ) as token_factory:
+            token = v3_handlers._session_token(sessions)
+
+        self.assertEqual(token, "unique")
+        self.assertEqual(token_factory.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
