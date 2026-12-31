@@ -484,114 +484,102 @@ async def _get_owned_show(user_id: int, tracked_show_id: int):
     return str(row[0]), int(row[1]), str(row[2]), int(row[3]) if row[3] is not None else None
 
 
-async def _show_episode_page(
+async def _show_season_page(
     message: Any,
     user_id: int,
     tracked_show_id: int,
-    season_number: int,
     offset: int = 0,
-    return_type: str = "shows",
+    return_type: str = "series",
     return_group_id: int = 0,
     return_offset: int = 0,
     session: Any = None,
 ) -> None:
+    """Render season-only progress; no individual episode controls."""
     show = await _get_owned_show(user_id, tracked_show_id)
     if not show:
         await message.edit_text("This series/anime is no longer in your library.")
         return
     provider, external_id, content_type, total_episodes = show
     if content_type == "series":
-        season = await get_series_season(external_id, season_number, session)
-        episode_rows = [
-            (
-                int(ep.get("episode_number") or 0),
-                str(ep.get("name") or "Episode"),
-            )
-            for ep in (season.get("episodes") or [])
-            if int(ep.get("episode_number") or 0) > 0
+        details = await get_series_details(external_id, session)
+        title = str(details.get("name") or "Series")
+        seasons = [
+            {
+                "number": int(item.get("season_number", -1)),
+                "episodes": int(item.get("episode_count") or 0),
+                "name": str(item.get("name") or f"Season {item.get('season_number')}"),
+            }
+            for item in (details.get("seasons") or [])
+            if int(item.get("season_number", -1)) >= 0
         ]
-        season_name = str(season.get("name") or f"Season {season_number}")
     else:
-        episode_rows = [
-            (n, f"Episode {n}")
-            for n in range(1, max(0, int(total_episodes or 0)) + 1)
-        ]
-        season_name = "Anime episodes"
+        title = "Anime"
+        # AniList supplies an overall episode count, not reliable season
+        # boundaries. Represent it as one provider-defined season rather
+        # than inventing season splits.
+        seasons = ([{
+            "number": 1,
+            "episodes": int(total_episodes or 0),
+            "name": "Season 1",
+        }] if total_episodes else [])
 
-    watched = await asyncio.to_thread(
-        list_watched_episodes, user_id, tracked_show_id, season_number
-    )
+    watched = await asyncio.to_thread(list_watched_seasons, user_id, tracked_show_id)
     if watched is None:
         await message.edit_text("This series/anime is no longer in your library.")
         return
     watched_set = set(watched)
-    size = 8
-    total = len(episode_rows)
-    page = min(max(0, offset // size), max(0, (total - 1) // size))
+    size = 5
+    total = len(seasons)
+    page = min(max(0, int(offset) // size), max(0, (total - 1) // size))
     start = page * size
-    progress_line = (
-        f"{len(watched_set)}/{total} episodes watched"
-        if content_type == "anime"
-        else f"Season {season_number} · {len(watched_set)} watched · {total} listed"
-    )
-    lines = [f"📖 {season_name}", progress_line, ""]
+    page_seasons = seasons[start:start + size]
+    completed = sum(1 for item in seasons if item["number"] in watched_set)
+    lines = [
+        f"📺 {title}",
+        f"Season progress: {completed}/{total} watched",
+        "",
+    ]
     buttons: list[list[InlineKeyboardButton]] = []
-    for number, name in episode_rows[start : start + size]:
+    for item in page_seasons:
+        number = item["number"]
         done = number in watched_set
-        lines.append(f"{'✅' if done else '⬜'} Episode {number}: {name[:70]}")
-        buttons.append(
-            [
-                InlineKeyboardButton(
-                    ("↩️ Unwatch " if done else "✅ Watched ") + f"E{number}",
-                    callback_data=(
-                        f"v3toggle:{tracked_show_id}:{season_number}:{number}:{start}:"
-                        f"{return_type}:{return_group_id}:{return_offset}"
-                    ),
-                )
-            ]
+        lines.append(
+            f"{'✅' if done else '⬜'} {item['name']} · {item['episodes']} episodes"
         )
-
-    if not episode_rows:
-        if content_type == "anime" and not total_episodes:
-            lines.append(
-                "AniList has not provided the episode count for this anime.\n"
-                f"To track an episode manually, use:\n"
-                f"/episode {tracked_show_id} 0 EPISODE_NUMBER watched"
-            )
-        else:
-            lines.append("No episodes are listed by the provider yet.")
-
-    nav: list[InlineKeyboardButton] = []
+        buttons.append([InlineKeyboardButton(
+            "↩️ Mark Unwatched" if done else "✅ Mark Season Watched",
+            callback_data=(
+                f"v3toggle:{tracked_show_id}:{number}:{start}:"
+                f"{return_type}:{return_group_id}:{return_offset}"
+            ),
+        )])
+    if not seasons:
+        lines.append(
+            "Season information is not available from the provider yet."
+        )
+    nav = []
     if start > 0:
-        nav.append(
-            InlineKeyboardButton(
-                "⬅️ Previous",
-                callback_data=(
-                    f"v3page:{tracked_show_id}:{season_number}:{start-size}:"
-                    f"{return_type}:{return_group_id}:{return_offset}"
-                ),
-            )
-        )
+        nav.append(InlineKeyboardButton(
+            "⬅️ Previous",
+            callback_data=(
+                f"v3page:{tracked_show_id}:{start-size}:"
+                f"{return_type}:{return_group_id}:{return_offset}"
+            ),
+        ))
     if start + size < total:
-        nav.append(
-            InlineKeyboardButton(
-                "Next ➡️",
-                callback_data=(
-                    f"v3page:{tracked_show_id}:{season_number}:{start+size}:"
-                    f"{return_type}:{return_group_id}:{return_offset}"
-                ),
-            )
-        )
+        nav.append(InlineKeyboardButton(
+            "Next ➡️",
+            callback_data=(
+                f"v3page:{tracked_show_id}:{start+size}:"
+                f"{return_type}:{return_group_id}:{return_offset}"
+            ),
+        ))
     if nav:
         buttons.append(nav)
-    buttons.append(
-        [
-            InlineKeyboardButton(
-                "⬅️ Back to Shows",
-                callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
-            )
-        ]
-    )
+    buttons.append([InlineKeyboardButton(
+        f"⬅️ Back to {content_type.title()} Watchlist",
+        callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
+    )])
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 
