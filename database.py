@@ -621,6 +621,12 @@ def delete_group(user_id: int, group_id: int, group_type: str = "movie") -> tupl
     return True, len(deleted), name
 
 
+def delete_movie_group(user_id: int, group_id: int) -> tuple[bool, int, str | None]:
+    """Compatibility wrapper for the dedicated movie-group deletion flow."""
+    return delete_group(user_id, group_id, "movie")
+
+
+
 def move_movie(user_id: int, movie_id: int, target_group_id: int) -> bool:
     with get_connection() as conn:
         row = conn.execute("""
