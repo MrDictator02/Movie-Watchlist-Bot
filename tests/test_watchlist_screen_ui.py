@@ -74,6 +74,34 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[1][0].callback_data, "mv:101:12:0")
         self.assertEqual(rows[2][0].callback_data, "rn:12:0")
 
+    async def test_manage_movie_groups_screen_lists_counts_and_navigation(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(1, "General", 2), (2, "Sci-Fi", 4)]),
+        ):
+            await bot._show_manage_movie_groups(message, 7)
+        self.assertIn("MANAGE MOVIE GROUPS", message.edit_text.await_args.args[0])
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(rows[0][0].callback_data, "mgs:1")
+        self.assertIn("General · 2 movies", rows[0][0].text)
+        self.assertEqual(rows[1][0].callback_data, "mgs:2")
+        self.assertEqual(rows[-2][0].callback_data, "hm:moviegroups")
+        self.assertEqual(rows[-1][0].callback_data, "hm:home")
+
+    async def test_general_group_is_protected_from_manage_actions(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(1, "General", 2)]),
+        ):
+            await bot._show_movie_group_actions(message, 7, 1)
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in rows for button in row]
+        self.assertNotIn("mgr:1", callbacks)
+        self.assertNotIn("mgd:1", callbacks)
+        self.assertIn("mgs:1", callbacks)
+
     async def test_empty_group_has_clear_search_instruction(self):
         message = type("Message", (), {"reply_text": AsyncMock()})()
         with patch.object(
