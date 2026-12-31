@@ -881,9 +881,9 @@ async def _parse_group_scope(args: list[str]) -> tuple[str, str]:
     group_type = "movie"
     if values and values[0].lower() in {"movie", "movies", "show", "shows", "series", "anime"}:
         scope = values.pop(0).lower()
-        if scope in {"show", "shows"}:
-            raise ValueError("Use series or anime; those groups are separate.")
-        group_type = "movie" if scope in {"movie", "movies"} else scope
+        group_type = "shows" if scope in {"show", "shows"} else (
+            "movie" if scope in {"movie", "movies"} else scope
+        )
     return group_type, " ".join(values).strip()
 
 
@@ -891,6 +891,9 @@ async def newgroup_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     group_type, raw_name = await _parse_group_scope(context.args or [])
+    if group_type == "shows":
+        await update.effective_message.reply_text("Specify either 'series' or 'anime'; their groups are separate.")
+        return
     try:
         name = validate_group_name(raw_name)
     except ValueError as exc:
@@ -928,6 +931,9 @@ async def renamegroup_command(
         return
     left, new_name = (part.strip() for part in raw.split("|", 1))
     group_type, old_name = await _parse_group_scope(left.split())
+    if group_type == "shows":
+        await update.effective_message.reply_text("Specify either 'series' or 'anime'; their groups are separate.")
+        return
     try:
         new_name = validate_group_name(new_name)
     except ValueError as exc:
@@ -953,6 +959,9 @@ async def deletegroup_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     group_type, raw_name = await _parse_group_scope(context.args or [])
+    if group_type == "shows":
+        await update.effective_message.reply_text("Specify either 'series' or 'anime'; their groups are separate.")
+        return
     if not raw_name:
         await update.effective_message.reply_text(
             "Usage: /deletegroup [movies|series|anime] group name\nItems move to that section's General group."
@@ -991,7 +1000,8 @@ async def deletegroup_command(
         ]
     ])
     await update.effective_message.reply_text(
-        f"Delete the '{group[1]}' group? Its series and anime will move to the General group.",
+        f"Delete the '{group[1]}' {label} group? Its {label} titles will be removed from that group. "
+        "Other categories, Favourites, and History remain unchanged.",
         reply_markup=markup,
     )
 
@@ -1790,8 +1800,14 @@ async def callback_router(
                 delete_group, user_id, group_id, group_type
             )
             if success:
+                category = group_type.title()
                 await message.edit_text(
-                    f"✅ Deleted '{group_name}'. {moved_count} item(s) moved to General."
+                    f"✅ Deleted '{group_name}'. Removed {moved_count} {category} title(s) from that group.\n\n"
+                    "Other categories, Favourites, and History are unchanged.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("Back to My Library", callback_data="hm:mylists")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    ]),
                 )
             elif group_name and group_name.casefold() == "general":
                 await message.edit_text("❌ The General group cannot be deleted.")
