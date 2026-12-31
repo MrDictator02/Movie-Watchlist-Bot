@@ -559,9 +559,13 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
     async def test_anime_with_unknown_episode_total_still_uses_one_tracking_season(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         row = ("anime", 43, "ONE PIECE", 1999, "plan_to_watch", 0, None, None, "Anime", 4)
-        with patch.object(
-            v3_handlers.asyncio, "to_thread",
-            new=AsyncMock(side_effect=[([row], 1), True]),
+        saved = (43, 7, "anilist", "anime", 42, "ONE PIECE", 1999, None, "plan_to_watch", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, True]),
+            ),
+            patch.object(v3_handlers, "get_anime_details", new=AsyncMock(return_value=None)),
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
         labels = [
@@ -572,6 +576,31 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("1S*/?E" in label for label in labels))
         self.assertIn("🏠 Home", labels)
         self.assertIn("S = seasons/tracked seasons · E = total episodes.", message.edit_text.await_args.args[0])
+
+    async def test_anime_library_shows_approximate_aired_count_without_saving_as_final_total(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "ONE PIECE", 1999, "plan_to_watch", 0, 1, None, "Anime", 4)
+        saved = (43, 7, "anilist", "anime", 42, "ONE PIECE", 1999, None, "plan_to_watch", 1)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved]),
+            ) as to_thread,
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={"episodes": None, "aired_episodes": 1180}),
+            ),
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertTrue(any("1S*/~1180E" in label for label in labels))
+        self.assertEqual(to_thread.await_count, 2)
+
 
     async def test_series_with_missing_season_total_is_hydrated_from_tmdb(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
