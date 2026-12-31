@@ -782,7 +782,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Updated token generation to retry when the generated token is empty or already active, and added a regression test that forces a collision before returning a unique token.
 - Code commit: `7fe62264113424e6b7396a5337e15328f5c1b585`.
 - Test commit: `5be385f1c72e16add1d19f981f510018a1c20822`.
-- CI run [52897214054](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897214054) exposed a test-fixture mistake: the generated token is truncated to eight characters, while the fixture used the untruncated string as the occupied key. The implementation behaved correctly; the fixture was corrected to use the actual eight-character token in commit `549fad1f4c4da111ed6e63381f691d5dbcf91960`. CI for the correction is pending; do not treat this change as verified until it passes.
+- CI run [52897214054](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897214054) exposed a test-fixture mistake: the generated token is truncated to eight characters, while the fixture used the untruncated string as the occupied key. The implementation behaved correctly; the fixture was corrected to use the actual eight-character token in commit `549fad1f4c4da111ed6e63381f691d5dbcf91960`. **Verified:** CI run [52897341432](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897341432) passed compilation and all 114 unit/PostgreSQL integration tests.
 - No production or live Telegram changes were made.
 
 
@@ -791,3 +791,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - GitHub comparison reports `feature/v3-series-anime` is **357 commits ahead and 1 commit behind** `main`; status remains `diverged`.
 - The one main-only commit remains `501377841efecb720bebf2ff535080f111ad8c0e`. No merge base or branch history was changed.
 - This is a read-only comparison. No PR, merge, rebase, cherry-pick, force-push or production change was performed.
+
+
+### Search-session collision guard verification — 2026-12-31
+
+- Corrected collision-test fixture commit: `549fad1f4c4da111ed6e63381f691d5dbcf91960`.
+- GitHub Actions run [52897341432](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897341432) completed successfully. Compilation passed and all **114 tests passed**, including the forced active-token collision regression test.
+- Updated README release guidance to point to the active release gates and explicitly state that postponed episode reminders are not an active release requirement (commit `25a6c57c2c20a5d199007faccc76db16a752b586`).
+- Updated the tracker with the latest read-only branch comparison: 357 commits ahead, 1 behind (commit `eb58d373b09c7607d9a2e6d6374967c4000be9a4`).
+- Both GitHub Actions workflows now use Node 24-compatible action releases; the CI runs for both workflow commits completed successfully without the prior Node 20 deprecation warning.
