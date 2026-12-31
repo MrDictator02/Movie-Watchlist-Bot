@@ -172,34 +172,9 @@ async def _show_library(
         )
 
     lines = [title, f"{total} title(s)", ""]
-    if not group_id:
-        keyboard: list[list[InlineKeyboardButton]] = [
-            [
-                InlineKeyboardButton("All", callback_data="lib:all:0:0"),
-                InlineKeyboardButton("Movies", callback_data="lib:movie:0:0"),
-                InlineKeyboardButton("Shows", callback_data="lib:shows:0:0"),
-            ],
-            [
-                InlineKeyboardButton("Series", callback_data="lib:series:0:0"),
-                InlineKeyboardButton("Anime", callback_data="lib:anime:0:0"),
-            ]
-        ]
-    elif group_scope == "movie":
-        keyboard = [[
-            InlineKeyboardButton("All", callback_data=f"lib:all:{group_id}:0"),
-            InlineKeyboardButton("Movies", callback_data=f"lib:movie:{group_id}:0"),
-        ]]
-    else:
-        keyboard = [
-            [
-                InlineKeyboardButton("All", callback_data=f"lib:all:{group_id}:0"),
-                InlineKeyboardButton("Shows", callback_data=f"lib:shows:{group_id}:0"),
-            ],
-            [
-                InlineKeyboardButton("Series", callback_data=f"lib:series:{group_id}:0"),
-                InlineKeyboardButton("Anime", callback_data=f"lib:anime:{group_id}:0"),
-            ],
-        ]
+    # Category selection happens in My Library. Keep each opened list focused
+    # on its chosen category instead of repeating cross-category filter buttons.
+    keyboard: list[list[InlineKeyboardButton]] = []
 
     if not rows:
         empty_messages = {
