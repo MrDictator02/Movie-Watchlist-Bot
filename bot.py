@@ -485,17 +485,18 @@ async def _show_watchlist(
             return
         group_name, movies, total = data
 
-    text_lines = [f"🎬 {group_name} — Watchlist", f"{total} movie(s)", ""]
+    text_lines = [f"🎬 {group_name} · {total} {'movie' if total == 1 else 'movies'}", ""]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
 
     if not movies:
-        text_lines.append("🍿 This group is empty. Search for a movie and add it here.")
+        text_lines.append("🍿 No movies in this group yet.")
+        text_lines.append("Use /search to find a movie and add it here.")
     else:
         for movie_id, title, year, watched in movies:
             year_text = f" ({year})" if year else ""
-            status = "✅ Watched" if watched else "🍿 Not watched"
-            text_lines.append(f"• {title[:180]}{year_text} — {status}")
-            toggle_label = "↩️ Unwatch" if watched else "✅ Watched"
+            status_icon = "✅" if watched else "🍿"
+            text_lines.append(f"{status_icon} {title[:180]}{year_text}")
+            toggle_label = "↶ Unwatch" if watched else "✓ Watched"
             keyboard_rows.append(
                 [
                     InlineKeyboardButton(
@@ -503,13 +504,13 @@ async def _show_watchlist(
                         callback_data=f"wt:{movie_id}:{group_id}:{page}",
                     ),
                     InlineKeyboardButton(
-                        "🗑 Remove",
+                        "✕ Remove",
                         callback_data=f"rm:{movie_id}:{group_id}:{page}",
                     ),
                 ]
             )
             keyboard_rows.append([
-                InlineKeyboardButton("📁 Move to another group", callback_data=f"mv:{movie_id}:{group_id}:{page}")
+                InlineKeyboardButton("↔ Move", callback_data=f"mv:{movie_id}:{group_id}:{page}")
             ])
 
     nav: list[InlineKeyboardButton] = []
