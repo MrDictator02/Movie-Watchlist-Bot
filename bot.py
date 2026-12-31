@@ -366,17 +366,20 @@ def _add_to_group_keyboard(
     token: str,
     groups: list[tuple[int, str, int]],
 ) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
+    rows = [
         [
-            [
-                InlineKeyboardButton(
-                    f"📁 {name} ({count})",
-                    callback_data=f"ag:{token}:{group_id}",
-                )
-            ]
-            for group_id, name, count in groups
+            InlineKeyboardButton(
+                f"📁 {name} ({count})",
+                callback_data=f"ag:{token}:{group_id}",
+            )
         ]
-    )
+        for group_id, name, count in groups
+    ]
+    rows.extend([
+        [InlineKeyboardButton("➕ Create New Group", callback_data=f"agnew:{token}")],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _send_movie_details(
@@ -1615,6 +1618,23 @@ async def callback_router(
                 reply_markup=_search_results_keyboard(token, state),
                 disable_web_page_preview=True,
             )
+            return
+
+        if action == "agnew" and len(data) == 2:
+            token = data[1]
+            state = _get_search_session(context, token)
+            movie = state.get("selected_movie") if state else None
+            if not movie:
+                await _edit_text_or_caption(message, "⌛ This selection expired. Please search again.")
+                return
+            prompt = await message.reply_text(
+                "➕ Enter a name for your new Movie group:",
+                reply_markup=ForceReply(selective=True),
+            )
+            context.user_data["pending_movie_group_create"] = {
+                "token": token,
+                "prompt_message_id": prompt.message_id,
+            }
             return
 
         if action == "ag" and len(data) == 3:
