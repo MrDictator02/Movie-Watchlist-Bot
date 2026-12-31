@@ -74,7 +74,8 @@ async def _render_search_results(
     state["offset"] = offset
     page = results[offset:offset + SEARCH_LIMIT]
     content_type = state["content_type"]
-    session = context.application.bot_data.get("tmdb_session")
+    application = getattr(context, "application", None)
+    session = getattr(application, "bot_data", {}).get("tmdb_session")
 
     if content_type == "series":
         async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
@@ -134,7 +135,13 @@ async def _render_search_results(
         await message.delete()
         await message.reply_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
     else:
-        await message.edit_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
+        edit_text = getattr(message, "edit_text", None)
+        if edit_text is not None:
+            await edit_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
+        else:
+            await message.edit_message_text(
+                results_text, reply_markup=InlineKeyboardMarkup(rows)
+            )
 
 
 async def _search_content(
@@ -930,7 +937,8 @@ async def v3_callback_router(
             if not state or state.get("user_id") != user_id:
                 await query.edit_message_text("This search expired. Please search again.")
                 return
-            await _render_search_results(query.message, context, state, token, offset)
+            callback_message = getattr(query, "message", None) or query
+            await _render_search_results(callback_message, context, state, token, offset)
             return
 
         if action == "v3results" and len(data) == 2:
@@ -939,8 +947,9 @@ async def v3_callback_router(
             if not state or state.get("user_id") != user_id:
                 await query.edit_message_text("This search expired. Please search again.")
                 return
+            callback_message = getattr(query, "message", None) or query
             await _render_search_results(
-                query.message, context, state, token, state.get("offset", 0)
+                callback_message, context, state, token, state.get("offset", 0)
             )
             return
 
