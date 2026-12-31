@@ -15,6 +15,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies, TV Series and Ani
 - My Library keeps Movies, Series and Anime separate, with no All category. Favourites and Watched History have their own screens; each opened list stays focused on its selected category.
 - Movie, Series and Anime groups are fully separate. A group created in one category never appears in another.
 - Series/Anime tracking statuses and season-level progress are supported. Each season is marked watched or unwatched as a whole; individual episode progress is not part of V3. AniList currently supplies an overall episode count but no reliable season breakdown, so an Anime title is shown as one provider-defined season rather than inventing season boundaries.
+- Series and Anime library entries provide View Seasons, Remove (with category-specific confirmation and success screens), Status and Move actions. Removal is confirmed, applies only to the selected title, and preserves watched-season history and other library data.
 - **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
 - Older reminder-worker code and related settings/database structures may still exist on this development branch. Their presence is historical/unfinished code, not approval to run them or change production behaviour.
 - Existing movie watchlist flows and records are retained.
