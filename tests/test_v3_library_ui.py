@@ -50,6 +50,36 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_movie_group_picker_uses_compact_management_hint(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(12, "Tollywood", 4)]),
+        ):
+            await v3_handlers._show_library_group_picker(message, 7, "movie")
+
+        text = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            text,
+            "Choose a group to view your movies.\\n"
+            "Manage groups with /newgroup, /renamegroup or /deletegroup.",
+        )
+
+    async def test_show_group_picker_uses_compact_management_hint(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(21, "K-Drama", 3)]),
+        ):
+            await v3_handlers._show_library_group_picker(message, 7, "shows")
+
+        text = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            text,
+            "Choose a group to view your series and anime.\\n"
+            "Manage groups with /newgroup, /renamegroup or /deletegroup.",
+        )
+
     async def test_missing_show_group_points_to_show_group_picker(self):
         update = type("Update", (), {
             "effective_user": type("User", (), {"id": 7})(),
