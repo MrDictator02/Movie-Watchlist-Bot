@@ -637,7 +637,7 @@ async def _show_season_page(
         seasons = [{
             "number": 1,
             "episodes": int(total_episodes) if total_episodes is not None else None,
-            "name": "Tracking Season",
+            "name": "Season 1",
         }]
         await asyncio.to_thread(
             update_tracked_show_totals,
