@@ -147,11 +147,11 @@ async def _show_library(
     if group_id:
         if content_type == "movie":
             group_scope = "movie"
-        elif content_type in {"shows", "series", "anime"}:
-            group_scope = "shows"
+        elif content_type in {"series", "anime"}:
+            group_scope = content_type
         else:
-            movie_group = await asyncio.to_thread(get_group, user_id, group_id, "movie")
-            group_scope = "movie" if movie_group else "shows"
+            await message.edit_text("Choose Series or Anime to open its separate groups.")
+            return
         group = await asyncio.to_thread(get_group, user_id, group_id, group_scope)
         if group is None:
             await message.edit_text("That group is no longer available. Open My Lists and choose a group again.")
@@ -253,18 +253,31 @@ async def _show_library_group_picker(
     }.get(content_type, "all items")
     if content_type == "all":
         keyboard = [
-            [InlineKeyboardButton("📚 All groups", callback_data="lib:all:0:0")],
             [InlineKeyboardButton("🎬 Movie Groups", callback_data="v3groups:movie")],
-            [InlineKeyboardButton("📺 Series & Anime Groups", callback_data="v3groups:shows")],
+            [
+                InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series"),
+                InlineKeyboardButton("🎌 Anime Groups", callback_data="v3groups:anime"),
+            ],
             [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
         ]
         await message.edit_text(
-            "Choose which section's groups to browse:",
+            "Choose which category's groups to manage:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
         return
 
-    group_scope = "movie" if content_type == "movie" else "shows"
+    if content_type == "shows":
+        await message.edit_text(
+            "Series and Anime have separate groups. Choose a category:",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series")],
+                [InlineKeyboardButton("🎌 Anime Groups", callback_data="v3groups:anime")],
+                [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
+            ]),
+        )
+        return
+
+    group_scope = content_type
     groups = await asyncio.to_thread(list_groups, user_id, group_scope)
     keyboard = [[
         InlineKeyboardButton("📚 All groups", callback_data=f"lib:{content_type}:0:0")
@@ -334,18 +347,26 @@ async def shows_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     user_id = update.effective_user.id
     group_name = " ".join(context.args or []).strip()
     if group_name:
-        group = await asyncio.to_thread(find_group, user_id, group_name, "shows")
+        series_group = await asyncio.to_thread(find_group, user_id, group_name, "series")
+        anime_group = await asyncio.to_thread(find_group, user_id, group_name, "anime")
+        if series_group and anime_group:
+            await update.effective_message.reply_text(
+                f"'{group_name}' exists in both Series and Anime. Use My Library to choose the category."
+            )
+            return
+        group = series_group or anime_group
+        content_type = "series" if series_group else "anime"
         if not group:
             await update.effective_message.reply_text(
-                f"Group '{group_name}' was not found. Open My Lists → Series & Anime to see your groups."
+                f"Group '{group_name}' was not found in Series or Anime."
             )
             return
         loading = await update.effective_message.reply_text("📺 Loading shows...")
-        await _show_library(loading, user_id, "shows", group[0], 0)
+        await _show_library(loading, user_id, content_type, group[0], 0)
         return
 
     loading = await update.effective_message.reply_text("📺 Loading shows...")
-    await _show_library_group_picker(loading, user_id, "shows")
+    await _show_library(loading, user_id, "shows", 0, 0)
 
 
 async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -719,7 +740,7 @@ async def v3_callback_router(
             if not state or state.get("user_id") != user_id or not state.get("selected"):
                 await query.edit_message_text("This selection expired. Please search again.")
                 return
-            groups = await asyncio.to_thread(list_groups, user_id, "shows")
+            groups = await asyncio.to_thread(list_groups, user_id, state["content_type"])
             keyboard = [
                 [
                     InlineKeyboardButton(
@@ -971,13 +992,13 @@ async def v3_callback_router(
             offset = _callback_int(data[4], maximum=1_000_000)
             if content_type not in {"series", "anime"}:
                 raise ValueError("Invalid show type")
-            groups = await asyncio.to_thread(list_groups, user_id, "shows")
+            groups = await asyncio.to_thread(list_groups, user_id, content_type)
             choices = [
                 [InlineKeyboardButton(f"📁 {name} ({count})", callback_data=f"v3moveto:{tracked_show_id}:{target}:{content_type}:{source_group}:{offset}")]
                 for target, name, count in groups if target != source_group
             ]
             choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"lib:{content_type}:{source_group}:{offset}")])
-            await query.edit_message_text("Move this title to which Series & Anime group?", reply_markup=InlineKeyboardMarkup(choices))
+            await query.edit_message_text(f"Move this title to which {content_type.title()} group?", reply_markup=InlineKeyboardMarkup(choices))
             return
 
         if action == "v3moveto" and len(data) == 6:
