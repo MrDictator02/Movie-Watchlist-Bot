@@ -589,76 +589,35 @@ def rename_group(user_id: int, group_id: int, name: str, group_type: str = "movi
 
 
 def delete_group(user_id: int, group_id: int, group_type: str = "movie") -> tuple[bool, int, str | None]:
+    """Delete a non-General category group and its entries atomically."""
     group_type = _validate_group_type(group_type)
     with get_connection() as conn:
         group = conn.execute("""
             SELECT id, name FROM watchlist_groups
             WHERE user_id = %s AND id = %s AND group_type = %s
+            FOR UPDATE
         """, (user_id, group_id, group_type)).fetchone()
         if not group:
             return False, 0, None
         name = str(group[1])
         if name.casefold() == "general":
             return False, 0, name
-        general = conn.execute("""
-            SELECT id FROM watchlist_groups
-            WHERE user_id = %s AND group_type = %s AND LOWER(name) = 'general'
-        """, (user_id, group_type)).fetchone()
-        if not general:
-            raise RuntimeError("The General group is missing.")
         if group_type == "movie":
-            moved = conn.execute("""
-                UPDATE watchlist SET group_id = %s
-                WHERE user_id = %s AND group_id = %s RETURNING movie_id
-            """, (int(general[0]), user_id, group_id)).fetchall()
+            deleted = conn.execute("""
+                DELETE FROM watchlist
+                WHERE user_id = %s AND group_id = %s
+                RETURNING movie_id
+            """, (user_id, group_id)).fetchall()
         else:
-            moved = conn.execute("""
-                UPDATE tracked_shows SET group_id = %s, updated_at = CURRENT_TIMESTAMP
-                WHERE user_id = %s AND group_id = %s RETURNING id
-            """, (int(general[0]), user_id, group_id)).fetchall()
+            deleted = conn.execute("""
+                DELETE FROM tracked_shows
+                WHERE user_id = %s AND group_id = %s AND content_type = %s
+                RETURNING id
+            """, (user_id, group_id, group_type)).fetchall()
         conn.execute("""
             DELETE FROM watchlist_groups
             WHERE user_id = %s AND id = %s AND group_type = %s
         """, (user_id, group_id, group_type))
-    return True, len(moved), name
-
-
-
-def delete_movie_group(user_id: int, group_id: int) -> tuple[bool, int, str | None]:
-    """Delete a non-General movie group and only its watchlist entries.
-
-    Movie history and favourites are stored independently and are intentionally
-    left untouched. The operation is atomic.
-    """
-    with get_connection() as conn:
-        group = conn.execute(
-            """
-            SELECT name FROM watchlist_groups
-            WHERE user_id = %s AND id = %s AND group_type = 'movie'
-            FOR UPDATE
-            """,
-            (user_id, group_id),
-        ).fetchone()
-        if not group:
-            return False, 0, None
-        name = str(group[0])
-        if name.casefold() == "general":
-            return False, 0, name
-        deleted = conn.execute(
-            """
-            DELETE FROM watchlist
-            WHERE user_id = %s AND group_id = %s
-            RETURNING movie_id
-            """,
-            (user_id, group_id),
-        ).fetchall()
-        conn.execute(
-            """
-            DELETE FROM watchlist_groups
-            WHERE user_id = %s AND id = %s AND group_type = 'movie'
-            """,
-            (user_id, group_id),
-        )
     return True, len(deleted), name
 
 
@@ -1034,7 +993,7 @@ def add_tracked_show(
             SELECT name FROM watchlist_groups
             WHERE user_id = %s AND id = %s AND group_type = %s
             """,
-            (user_id, group_id),
+            (user_id, group_id, content_type),
         ).fetchone()
         if not group:
             return "invalid_group", None
