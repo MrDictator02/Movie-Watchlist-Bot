@@ -677,9 +677,20 @@ def delete_group(user_id: int, group_id: int, group_type: str = "movie") -> tupl
             general = conn.execute("""
                 INSERT INTO watchlist_groups (user_id, name, group_type)
                 VALUES (%s, 'General', %s)
-                ON CONFLICT DO UPDATE SET name = EXCLUDED.name
+                ON CONFLICT DO NOTHING
                 RETURNING id
             """, (user_id, group_type)).fetchone()
+            if not general:
+                # Another request may have created General concurrently. Read
+                # the winning row after ON CONFLICT has waited for its commit.
+                general = conn.execute("""
+                    SELECT id FROM watchlist_groups
+                    WHERE user_id = %s AND group_type = %s
+                      AND LOWER(name) = 'general'
+                    FOR UPDATE
+                """, (user_id, group_type)).fetchone()
+            if not general:
+                raise RuntimeError("Could not create or find the General group.")
             general_group_id = int(general[0])
 
         if group_type == "movie":
