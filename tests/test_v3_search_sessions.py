@@ -270,7 +270,7 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         search.assert_has_awaits([
-            call("Example", page=1, session=None),
+            call("Example", session=None),
             call("Example", page=2, session=None),
         ])
         self.assertEqual(search.await_count, 2)
@@ -335,7 +335,7 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
             )
 
         search.assert_has_awaits([
-            call("Example Anime", page=1, session=None),
+            call("Example Anime", session=None),
             call("Example Anime", page=2, session=None),
         ])
         self.assertEqual(search.await_count, 2)
