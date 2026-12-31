@@ -79,7 +79,7 @@ def init_db() -> None:
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL,
                 name TEXT NOT NULL,
-                group_type TEXT NOT NULL DEFAULT 'movie' CHECK (group_type IN ('movie', 'shows')),
+                group_type TEXT NOT NULL DEFAULT 'movie' CHECK (group_type IN ('movie', 'shows', 'series', 'anime')),
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 CONSTRAINT watchlist_groups_name_length
                     CHECK (length(name) BETWEEN 1 AND 40)
@@ -89,6 +89,12 @@ def init_db() -> None:
         conn.execute("""
             ALTER TABLE watchlist_groups ADD COLUMN IF NOT EXISTS group_type TEXT NOT NULL DEFAULT 'movie'
             CHECK (group_type IN ('movie', 'shows'))
+        """)
+        conn.execute("ALTER TABLE watchlist_groups DROP CONSTRAINT IF EXISTS watchlist_groups_group_type_check")
+        conn.execute("""
+            ALTER TABLE watchlist_groups
+            ADD CONSTRAINT watchlist_groups_group_type_check
+            CHECK (group_type IN ('movie', 'shows', 'series', 'anime'))
         """)
         conn.execute("DROP INDEX IF EXISTS watchlist_groups_user_lower_name_idx")
         conn.execute("""
@@ -176,6 +182,45 @@ def init_db() -> None:
               AND s.group_id = old_group.id
               AND old_group.group_type = 'movie'
         """)
+        # Split the legacy shared Series & Anime group catalogue into
+        # independent category scopes. Keep the old groups as a migration
+        # source until every tracked title has been remapped by content_type.
+        conn.execute("""
+            INSERT INTO watchlist_groups (user_id, name, group_type)
+            SELECT user_id, name, 'series'
+            FROM watchlist_groups
+            WHERE group_type = 'shows'
+            ON CONFLICT DO NOTHING
+        """)
+        conn.execute("""
+            INSERT INTO watchlist_groups (user_id, name, group_type)
+            SELECT user_id, name, 'anime'
+            FROM watchlist_groups
+            WHERE group_type = 'shows'
+            ON CONFLICT DO NOTHING
+        """)
+        conn.execute("""
+            UPDATE tracked_shows AS s
+            SET group_id = category_group.id
+            FROM watchlist_groups AS legacy_group
+            JOIN watchlist_groups AS category_group
+              ON category_group.user_id = legacy_group.user_id
+             AND LOWER(category_group.name) = LOWER(legacy_group.name)
+            WHERE s.user_id = legacy_group.user_id
+              AND s.group_id = legacy_group.id
+              AND legacy_group.group_type = 'shows'
+              AND category_group.group_type = s.content_type
+        """)
+        conn.execute("""
+            DELETE FROM watchlist_groups AS legacy_group
+            WHERE legacy_group.group_type = 'shows'
+              AND NOT EXISTS (
+                  SELECT 1 FROM tracked_shows AS s
+                  WHERE s.user_id = legacy_group.user_id
+                    AND s.group_id = legacy_group.id
+              )
+        """)
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS episode_progress (
@@ -438,8 +483,8 @@ def init_db() -> None:
 
 def _validate_group_type(group_type: str) -> str:
     value = str(group_type or "movie").strip().lower()
-    if value not in {"movie", "shows"}:
-        raise ValueError("group_type must be 'movie' or 'shows'.")
+    if value not in {"movie", "shows", "series", "anime"}:
+        raise ValueError("group_type must be 'movie', 'series', or 'anime'.")
     return value
 
 
@@ -479,10 +524,11 @@ def list_groups(user_id: int, group_type: str = "movie") -> list[tuple[int, str,
                 SELECT g.id, g.name, COUNT(DISTINCT s.id)::int
                 FROM watchlist_groups g LEFT JOIN tracked_shows s
                   ON s.user_id = g.user_id AND s.group_id = g.id
+                 AND s.content_type = %s
                 WHERE g.user_id = %s AND g.group_type = %s
                 GROUP BY g.id, g.name
                 ORDER BY CASE WHEN LOWER(g.name) = 'general' THEN 0 ELSE 1 END, LOWER(g.name)
-            """, (user_id, group_type)).fetchall()
+            """, (group_type, user_id, group_type)).fetchall()
     return [(int(r[0]), str(r[1]), int(r[2])) for r in rows]
 
 
@@ -647,7 +693,7 @@ def add_movie(
             SELECT name FROM watchlist_groups
             WHERE user_id = %s AND id = %s AND group_type = 'movie'
             """,
-            (user_id, group_id),
+            (user_id, group_id, content_type),
         ).fetchone()
         if not group:
             return "invalid_group", None
@@ -986,7 +1032,7 @@ def add_tracked_show(
         group = conn.execute(
             """
             SELECT name FROM watchlist_groups
-            WHERE user_id = %s AND id = %s AND group_type = 'shows'
+            WHERE user_id = %s AND id = %s AND group_type = %s
             """,
             (user_id, group_id),
         ).fetchone()
@@ -1394,7 +1440,7 @@ def move_tracked_show(
               AND s.id = %s
               AND g.user_id = s.user_id
               AND g.id = %s
-              AND g.group_type = 'shows'
+              AND g.group_type = s.content_type
             RETURNING s.id
             """,
             (user_id, tracked_show_id, target_group_id),
