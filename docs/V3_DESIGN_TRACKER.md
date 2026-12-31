@@ -832,3 +832,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Latest comparison: feature branch is **364 commits ahead and 1 commit behind** `main`; branches remain diverged.
 - No open pull requests were found.
 - No PR, merge, rebase, cherry-pick, force-push, deployment, production setting change or production database operation was performed.
+
+
+### Telegram library UI polish — 2026-12-31
+
+- **Implemented on V3 branch:** Movie watchlist rows now use compact watched-status icons and shorter action labels; empty groups provide a direct /search instruction. Existing tap-target layout, pagination and callbacks are preserved.
+- **Implemented on V3 branch:** Series & Anime library rows no longer expose internal database IDs; episode progress is shortened to compact watched/total eps text (or watched eps when the total is unknown), and the move action uses a shorter label. Existing ownership checks, group routing, filters and callbacks are unchanged.
+- Added screen regression coverage for the movie watchlist and Series & Anime library row presentation and actions.
+- **Verification:** GitHub Actions Python CI run [52905702246](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52905702246) completed successfully; compilation passed and all 119 tests passed.
+- No merge, deployment, production configuration change, or reminder scheduling change was made.
