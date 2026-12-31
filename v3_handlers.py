@@ -115,11 +115,15 @@ async def _search_content(
                 year = start_date.get("year") if isinstance(start_date, dict) else None
                 episodes = item.get("episodes")
                 episode_text = f"{episodes} eps" if episodes is not None else "eps unknown"
-                label = f"{title} ({year or 'Year unknown'}) · seasons n/a · {episode_text}"
+                tracked_season_text = "1 tracked season*" if episodes is not None else "season info n/a"
+                label = f"{title} ({year or 'Year unknown'}) · {tracked_season_text} · {episode_text}"
             rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
         rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
         await status.edit_text(
-            f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:",
+            (
+                f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:"
+                + ("\n* AniList doesn't provide reliable season splits; one provider-defined tracking season is used." if content_type == "anime" else "")
+            ),
             reply_markup=InlineKeyboardMarkup(rows),
         )
     except Exception:
@@ -205,6 +209,11 @@ async def _show_library(
     # on its chosen category instead of repeating cross-category filter buttons.
     keyboard: list[list[InlineKeyboardButton]] = []
 
+    if content_type == "anime" and rows:
+        lines.extend([
+            "",
+            "* AniList doesn't provide reliable season splits; one provider-defined tracking season is used.",
+        ])
     if not rows:
         empty_messages = {
             "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
@@ -224,7 +233,10 @@ async def _show_library(
         if item_type == "movie":
             progress = status_text
         else:
-            season_total = f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown"
+            season_total = (
+                f"{total_seasons} tracked season(s)*" if item_type == "anime" and total_seasons is not None
+                else (f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown")
+            )
             episode_total = f"{total_eps} Episodes" if total_eps is not None else "Episodes unknown"
             season_progress = (
                 f"{watched}/{total_seasons} Seasons Watched"
