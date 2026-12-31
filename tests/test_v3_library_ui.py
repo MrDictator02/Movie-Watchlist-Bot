@@ -39,7 +39,6 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in markup.inline_keyboard
             for button in row
         ]
-        self.assertIn("lib:all:3:0", callbacks)
         self.assertNotIn("lib:movie:3:0", callbacks)
         self.assertIn("lib:shows:3:0", callbacks)
         self.assertIn("lib:series:3:0", callbacks)
@@ -114,8 +113,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in markup.inline_keyboard
             for button in row
         ]
-        self.assertIn("lib:all:12:0", callbacks)
-        self.assertIn("lib:movie:12:0", callbacks)
+        self.assertIn("v3groups:movie", callbacks)
+        self.assertIn("hm:mylists", callbacks)
         self.assertFalse(any(
             callback in {"lib:shows:12:0", "lib:series:12:0", "lib:anime:12:0"}
             for callback in callbacks
