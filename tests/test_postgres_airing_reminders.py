@@ -239,9 +239,9 @@ class PostgresAiringReminderTests(unittest.TestCase):
         history, _ = database.get_watched_history_page(self.user_id, 20, 0)
         self.assertFalse(any(row[0] == "movie" and row[2] == movie_id for row in history))
 
-    def test_episode_history_survives_removal_and_restores_on_readd(self):
-        self.assertTrue(database.set_episode_watched(self.user_id, self.show_id, 0, 2, True))
-        self.assertTrue(database.set_episode_watched(self.user_id, self.show_id, 0, 4, True))
+    def test_season_history_survives_removal_and_restores_on_readd(self):
+        self.assertTrue(database.toggle_season_watched(self.user_id, self.show_id, 1))
+        self.assertTrue(database.toggle_season_watched(self.user_id, self.show_id, 2))
         self.assertTrue(database.remove_tracked_show(self.user_id, self.show_id))
 
         history, total = database.get_watched_history_page(self.user_id, 20, 0)
@@ -254,7 +254,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
 
         result, _ = database.add_tracked_show(
             self.user_id, self.show_group_id, "anilist", "anime",
-            self.external_id, "CI Test Anime", 2026, None, 12,
+            self.external_id, "CI Test Anime", 2026, None, 12, 1,
         )
         self.assertEqual(result, "added")
         with database.get_connection() as conn:
@@ -267,18 +267,10 @@ class PostgresAiringReminderTests(unittest.TestCase):
             ).fetchone()
         restored_show_id = int(row[0])
         self.assertEqual(
-            database.get_episode_progress(self.user_id, restored_show_id),
-            (2, 12),
+            database.list_watched_seasons(self.user_id, restored_show_id),
+            [1, 2],
         )
-        self.assertEqual(
-            database.list_watched_episodes(self.user_id, restored_show_id, 0),
-            [2, 4],
-        )
-        self.assertFalse(
-            database.set_episode_watched(
-                self.user_id, restored_show_id, 0, 2, False
-            )
-        )
+        self.assertFalse(database.toggle_season_watched(self.user_id, restored_show_id, 1))
         history, _ = database.get_watched_history_page(self.user_id, 20, 0)
         show = next(
             row for row in history
