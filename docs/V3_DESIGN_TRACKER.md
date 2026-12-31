@@ -1,6 +1,6 @@
 # Movie Watchlist Bot V3 — Design Tracker
 
-Last updated: 2026-12-31 — CI and safety review checkpoint
+Last updated: 2026-12-31 — Series/Anime group-flow regression checkpoint
 
 ## Issue #1 — Anime provider permission and compatibility
 
@@ -918,3 +918,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - TMDb's current official FAQ requires both the exact non-endorsement notice and an approved TMDb logo in the application's About/Credits section. The notice is present and the official logo-guidance link is now exposed, but the logo itself is **not yet embedded**. The official logo page/asset could not be retrieved through the available read/download path; no logo was redrawn or substituted. Source: https://developer.themoviedb.org/docs/faq
 - The user reports receiving AniList and Simkl approval. Exact approval messages/conditions have not yet been reviewed; the project records the user's report without inferring additional rights.
 - No production deployment, test deployment, database mutation or Telegram delivery test was performed.
+
+
+### Series and Anime group creation regression coverage — 2026-12-31
+
+- Added `tests/test_category_group_create.py` to cover the Series and Anime create-group-and-add-selected-title flows, including the correct TMDb/AniList provider IDs and metadata, success navigation, and the separate group-only creation path.
+- Added failure-path coverage confirming a newly created category group is cleaned up when adding its selected title fails. Existing groups are not deleted by this rollback path.
+- Added coverage for adding Series/Anime titles to an existing selected group and checking the success destination.
+- **Verified CI:** GitHub Actions run [52995795962](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52995795962) completed successfully for commit `f22031ccd6ee23a864ebbcae5d73a31c3d23577b`. Python compilation passed and all **175 tests** passed, including the new category group-flow cases and PostgreSQL integration tests.
+- No application behavior was changed in this task. No deployment, merge, production configuration change, database mutation, or Telegram message was performed.
