@@ -1446,7 +1446,7 @@ async def callback_router(
             )
             return
 
-        if action == "dsurprise" and len(data) in {1, 2}:
+        if action == "dsurprise" and (len(data) == 1 or (len(data) == 2 and data[1] == "n")):
             movie = await get_random_popular_movie(
                 session=context.application.bot_data.get("tmdb_session")
             )
