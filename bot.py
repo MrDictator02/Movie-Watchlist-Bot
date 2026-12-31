@@ -41,6 +41,8 @@ from database import (
     get_group,
     get_movie_title,
     get_movie_preference,
+    get_user_settings,
+    set_notification_preference,
     get_favourites_page,
     set_movie_favourite,
     set_movie_reaction,
@@ -1294,17 +1296,16 @@ async def callback_router(
                 )
                 return
             if choice == "settings":
-                await _edit_text_or_caption(message,
+                await _edit_text_or_caption(
+                    message,
                     "⚙️ SETTINGS\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Manage your bot experience.\n\n"
-                    "🔔 Notifications\n"
-                    "Notification preferences are not available yet.\n\n"
-                    "⏸️ Reminders\n"
-                    "Anime and TV-series reminders are postponed and cannot be enabled here.\n\n"
-                    "Your watchlists and viewing progress are safe and unaffected.",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                    "Manage your bot experience.",
+                    InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🔔 Notifications", callback_data="sett:notifications")],
+                        [InlineKeyboardButton("📚 Watchlist Preferences", callback_data="sett:watchlist")],
+                        [InlineKeyboardButton("ℹ️ About & Help", callback_data="sett:about")],
+                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
                     ]),
                 )
                 return
@@ -1324,6 +1325,93 @@ async def callback_router(
                     ]),
                 )
                 return
+
+        if action == "sett" and len(data) == 2 and data[1] == "notifications":
+            settings = await asyncio.to_thread(get_user_settings, user_id)
+            movie_enabled = settings["movie_reminders_enabled"]
+            updates_enabled = settings["bot_updates_enabled"]
+            await _edit_text_or_caption(
+                message,
+                "🔔 NOTIFICATIONS\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Manage each notification preference independently.\n\n"
+                f"🎬 Movie Reminders: {'ON' if movie_enabled else 'OFF'}\n"
+                f"📣 General Bot Updates: {'ON' if updates_enabled else 'OFF'}\n\n"
+                "TV-series and Anime reminders are postponed.",
+                InlineKeyboardMarkup([
+                    [InlineKeyboardButton(
+                        f"{'🔕 Turn Off' if movie_enabled else '🔔 Turn On'} Movie Reminders",
+                        callback_data=f"sett:movie:{0 if movie_enabled else 1}",
+                    )],
+                    [InlineKeyboardButton(
+                        f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
+                        callback_data=f"sett:updates:{0 if updates_enabled else 1}",
+                    )],
+                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
+
+        if action == "sett" and len(data) == 3 and data[1] in {"movie", "updates"}:
+            enabled = bool(_callback_int(data[2], maximum=1))
+            await asyncio.to_thread(set_notification_preference, user_id, data[1], enabled)
+            settings = await asyncio.to_thread(get_user_settings, user_id)
+            movie_enabled = settings["movie_reminders_enabled"]
+            updates_enabled = settings["bot_updates_enabled"]
+            await _edit_text_or_caption(
+                message,
+                "🔔 NOTIFICATIONS\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Manage each notification preference independently.\n\n"
+                f"🎬 Movie Reminders: {'ON' if movie_enabled else 'OFF'}\n"
+                f"📣 General Bot Updates: {'ON' if updates_enabled else 'OFF'}\n\n"
+                "TV-series and Anime reminders are postponed.",
+                InlineKeyboardMarkup([
+                    [InlineKeyboardButton(
+                        f"{'🔕 Turn Off' if movie_enabled else '🔔 Turn On'} Movie Reminders",
+                        callback_data=f"sett:movie:{0 if movie_enabled else 1}",
+                    )],
+                    [InlineKeyboardButton(
+                        f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
+                        callback_data=f"sett:updates:{0 if updates_enabled else 1}",
+                    )],
+                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
+
+        if action == "sett" and len(data) == 2 and data[1] == "watchlist":
+            await _edit_text_or_caption(
+                message,
+                "📚 WATCHLIST PREFERENCES\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "• 5 titles per page\n"
+                "• Movies, Series and Anime use separate groups.\n"
+                "• Series and Anime progress is tracked by season, not episode.\n"
+                "• Favourites and History stay separate from watchlists.",
+                InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
+
+        if action == "sett" and len(data) == 2 and data[1] == "about":
+            await _edit_text_or_caption(
+                message,
+                "ℹ️ MOVIE WATCHLIST BOT V3\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Save movies, TV series and anime in separate watchlists. Track movie watches and season-level Series/Anime progress.\n\n"
+                "Features: Search, Discover, Groups, Favourites, History and Notifications.\n\n"
+                "Help: Use the Home menu to open Search, Discover, My Library or Settings.",
+                InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
 
         if action == "sett" and len(data) == 3 and data[1] == "reminders":
             # Old Telegram messages may still contain this callback. Never let
