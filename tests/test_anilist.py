@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import anilist
 
@@ -146,7 +146,7 @@ class AniListDetailsTests(unittest.IsolatedAsyncioTestCase):
         session = Session({})
         with patch.object(
             anilist, "enrich_anime_results",
-            new=unittest.mock.AsyncMock(return_value=[
+            new=AsyncMock(return_value=[
                 {"id": 42, "episodes": None, "aired_episodes": 1180}
             ]),
         ) as enrich:
