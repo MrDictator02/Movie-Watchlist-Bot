@@ -507,7 +507,11 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
 async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     pending_key = None
     pending = None
-    for key in ("pending_movie_group_rename", "pending_category_group_rename"):
+    for key in (
+        "pending_movie_group_rename",
+        "pending_category_group_rename",
+        "pending_category_group_create",
+    ):
         candidate = context.user_data.get(key)
         if candidate:
             pending_key, pending = key, candidate
@@ -525,6 +529,19 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
         await update.effective_message.reply_text(
             f"{exc}\nPlease select Rename Group again to retry."
         )
+        return
+    if pending_key == "pending_category_group_create":
+        created = await asyncio.to_thread(
+            create_group, update.effective_user.id, new_name, group_type
+        )
+        if created:
+            await update.effective_message.reply_text(
+                f"✅ Created {group_type.title()} group '{new_name}'."
+            )
+        else:
+            await update.effective_message.reply_text(
+                f"ℹ️ A {group_type} group named '{new_name}' already exists."
+            )
         return
     group_id = int(pending["group_id"])
     result = await asyncio.to_thread(
@@ -1939,7 +1956,7 @@ def main() -> None:
     application.add_handler(CommandHandler("shows", shows_command))
     application.add_handler(CommandHandler("library", library_command))
     application.add_handler(CommandHandler("history", history_command))
-    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
+    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3ng|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
     application.add_handler(CommandHandler("watchlist", watchlist_command))
