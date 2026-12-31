@@ -80,7 +80,7 @@ async def _search_content(
     while len(sessions) > 8:
         sessions.pop(next(iter(sessions)))
     status = await update.effective_message.reply_text(
-        "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList + Tenrai fallback") + "..."
+        "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList + episode sources") + "..."
     )
     session = context.application.bot_data.get("tmdb_session")
     try:
@@ -127,6 +127,10 @@ async def _search_content(
                 year = start_date.get("year") if isinstance(start_date, dict) else None
                 episodes = item.get("episodes")
                 episode_text = f"{int(episodes)}E" if episodes is not None and str(episodes).isdigit() and int(episodes) > 0 else "?E"
+                if episode_text == "?E":
+                    aired_episodes = item.get("aired_episodes")
+                    if aired_episodes is not None and str(aired_episodes).isdigit() and int(aired_episodes) > 0:
+                        episode_text = f"~{int(aired_episodes)}E"
                 # AniList gives an overall episode total, not dependable season boundaries.
                 # Keep the single provider-defined tracking bucket explicit as 1S*.
                 tracked_season_text = "1S*"
@@ -136,7 +140,8 @@ async def _search_content(
         await status.edit_text(
             (
                 f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:"
-                + ("\nS = tracked season, E = episodes. Tenrai (MyAnimeList) fills missing episode totals when AniList links the title; season splits remain unreliable, so 1S* is one tracking bucket." if content_type == "anime" else "\nS = seasons · E = episodes.")
+                + ("\nS = tracked season, E = episodes. ~E means latest verified aired episode, not the final total. AniList totals are preferred; Simkl (if configured) or Tenrai episode history fills missing ongoing counts. 1S* is one tracking bucket." if content_type == "anime" else "\nS = seasons · E = episodes.")
+                + ("\n" + "\n".join(f"Simkl source: {item['episode_source_url']}" for item in visible_results if item.get("episode_source_url")) if content_type == "anime" and any(item.get("episode_source_url") for item in visible_results) else "")
             ),
             reply_markup=InlineKeyboardMarkup(rows),
         )
