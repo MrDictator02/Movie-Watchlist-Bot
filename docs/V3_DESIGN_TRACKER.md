@@ -927,3 +927,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added coverage for adding Series/Anime titles to an existing selected group and checking the success destination.
 - **Verified CI:** GitHub Actions run [52995795962](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52995795962) completed successfully for commit `f22031ccd6ee23a864ebbcae5d73a31c3d23577b`. Python compilation passed and all **175 tests** passed, including the new category group-flow cases and PostgreSQL integration tests.
 - No application behavior was changed in this task. No deployment, merge, production configuration change, database mutation, or Telegram message was performed.
+
+
+### Series and Anime group-management pagination — 2026-12-31
+
+- Added five-group pages to Manage Series Groups and Manage Anime Groups. Each page retains the title count for every group, shows its page number, and provides Previous/Next navigation as applicable.
+- Existing group action callbacks, category scoping, protected General behavior, and Back/Home navigation are preserved.
+- Added regression tests for first-page next navigation, second-page previous navigation, displayed group counts, and page boundaries.
+- **Verified CI:** GitHub Actions run [52998534407](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52998534407) completed successfully. Python compilation passed and all **177 unit and PostgreSQL integration tests** passed.
+- Backup/restore rehearsal remains blocked pending a disposable third database. The connected Render workspace contains no Render-managed Postgres instances; the two bot services' database URLs may point to an external provider. No database URL values were read and no database or service was changed.
+- No deployment, merge, production configuration change, database mutation, or Telegram message was performed.
