@@ -621,9 +621,11 @@ async def _edit_remove_confirmation(
     page: int,
 ) -> None:
     title = await asyncio.to_thread(get_movie_title, user_id, movie_id, group_id)
-    if title is None:
+    group = await asyncio.to_thread(get_group, user_id, group_id)
+    if title is None or group is None:
         await _show_watchlist(query.message, user_id, group_id, page, edit=True)
         return
+    group_name = group[1]
     markup = InlineKeyboardMarkup(
         [
             [
@@ -633,13 +635,14 @@ async def _edit_remove_confirmation(
                 ),
                 InlineKeyboardButton(
                     "Cancel",
-                    callback_data=f"rn:{group_id}:{page}",
+                    callback_data=f"wi:{movie_id}:{group_id}:{page}",
                 ),
             ]
         ]
     )
-    await _edit_text_or_caption(message,
-        f"Remove {title} from this watchlist?",
+    await _edit_text_or_caption(
+        query.message,
+        f"Remove {title} from '{group_name}'?\n\nCopies in other groups, Favourites, and History will remain unchanged.",
         reply_markup=markup,
     )
 
@@ -1580,12 +1583,24 @@ async def callback_router(
 
         if action == "rc" and len(data) == 4:
             movie_id, group_id, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], maximum=1_000_000))
+            title = await asyncio.to_thread(get_movie_title, user_id, movie_id, group_id)
+            group = await asyncio.to_thread(get_group, user_id, group_id)
             removed = await asyncio.to_thread(
                 remove_movie, user_id, movie_id, group_id
             )
             if not removed:
                 logger.info("Remove action found no owned movie for user %s", user_id)
-            await _show_watchlist(message, user_id, group_id, page, edit=True)
+                await _show_watchlist(message, user_id, group_id, page, edit=True)
+                return
+            group_name = group[1] if group else "this group"
+            await message.edit_text(
+                f"✅ Removed {title or 'the movie'} from '{group_name}'.\n\n"
+                "Copies in other groups, Favourites, and History are unchanged.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⬅️ Back to Movie List", callback_data=f"rn:{group_id}:{page}")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
             return
 
         if action == "rn" and len(data) == 3:
