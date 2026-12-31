@@ -120,13 +120,25 @@ class PostgresAiringReminderTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM watchlist WHERE user_id = %s AND movie_id = %s",
                 (self.user_id, movie_id),
             ).fetchone()[0]
-        self.assertEqual(movie_count, 0)
+        movie_general_id = database.ensure_general_group(self.user_id, "movie")
+        self.assertEqual(movie_count, 1)
+        with database.get_connection() as conn:
+            moved_movie_group = conn.execute(
+                "SELECT group_id FROM watchlist WHERE user_id = %s AND movie_id = %s",
+                (self.user_id, movie_id),
+            ).fetchone()[0]
+        self.assertEqual(moved_movie_group, movie_general_id)
         self.assertEqual(database.get_tracked_show(self.user_id, self.show_id)[1], self.show_group_id)
 
         deleted, removed, _ = database.delete_group(self.user_id, anime_group[0], "anime")
         self.assertTrue(deleted)
         self.assertEqual(removed, 1)
-        self.assertIsNone(database.get_tracked_show(self.user_id, scoped_show_id))
+        self.assertIsNotNone(database.get_tracked_show(self.user_id, scoped_show_id))
+        anime_general_id = database.ensure_general_group(self.user_id, "anime")
+        self.assertEqual(
+            database.get_tracked_show(self.user_id, scoped_show_id)[1],
+            anime_general_id,
+        )
         self.assertIsNotNone(database.get_tracked_show(self.user_id, int(
             database.get_library_page(self.user_id, series_group[0], "series", 5, 0)[0][0][1]
         )))
