@@ -370,9 +370,14 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             })(),
         })()
         update = type("Update", (), {"callback_query": query})()
-        with patch.object(
-            v3_handlers, "toggle_season_watched", new=AsyncMock(return_value=None)
-        ) as toggle:
+        with (
+            patch.object(v3_handlers, "toggle_season_watched", return_value=None) as toggle,
+            patch.object(
+                v3_handlers.asyncio,
+                "to_thread",
+                new=AsyncMock(side_effect=lambda fn, *args: fn(*args)),
+            ),
+        ):
             await v3_handlers.v3_callback_router(update, context)
         toggle.assert_called_once_with(8, 42, 1)
         query.message.edit_text.assert_awaited_once_with(
