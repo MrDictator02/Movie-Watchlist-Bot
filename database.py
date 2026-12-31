@@ -658,7 +658,7 @@ def add_movie(
             SELECT name FROM watchlist_groups
             WHERE user_id = %s AND id = %s AND group_type = 'movie'
             """,
-            (user_id, group_id, content_type),
+            (user_id, group_id),
         ).fetchone()
         if not group:
             return "invalid_group", None
