@@ -23,11 +23,11 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
                 ([remaining_row], 6),
             ]),
         ) as run_in_thread:
-            await v3_handlers._show_library(message, 7, "shows", 3, 100)
+            await v3_handlers._show_library(message, 7, "series", 3, 100)
 
         calls = run_in_thread.await_args_list
-        self.assertEqual(calls[0].args[1:], (7, 3, "shows", 5, 100))
-        self.assertEqual(calls[2].args[1:], (7, 3, "shows", 5, 5))
+        self.assertEqual(calls[0].args[1:], (7, 3, "series", 5, 100))
+        self.assertEqual(calls[2].args[1:], (7, 3, "series", 5, 5))
 
         text = message.edit_text.await_args.args[0]
         self.assertIn("Example Series (2024)", text)
@@ -40,9 +40,9 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertNotIn("lib:movie:3:0", callbacks)
+        self.assertIn("lib:series:3:0", callbacks)
         self.assertIn("lib:shows:3:0", callbacks)
-        self.assertIn("lib:shows:3:0", callbacks)
-        self.assertNotIn("lib:shows:3:10", callbacks)
+        self.assertNotIn("lib:series:3:10", callbacks)
 
 
 
