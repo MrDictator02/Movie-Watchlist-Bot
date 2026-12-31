@@ -571,7 +571,7 @@ async def _edit_remove_confirmation(
             ]
         ]
     )
-    await query.edit_message_text(
+    await _edit_text_or_caption(message,
         f"Remove {title} from this watchlist?",
         reply_markup=markup,
     )
@@ -893,7 +893,7 @@ async def callback_router(
                 )
                 return
             if choice == "mylists":
-                await query.edit_message_text(
+                await _edit_text_or_caption(message,
                     "📚 My Lists\nChoose which list to open:",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -916,7 +916,7 @@ async def callback_router(
                 )
                 return
             if choice == "search":
-                await query.edit_message_text(
+                await _edit_text_or_caption(message,
                     "🔎 Search\n\n"
                     "Movies: /search title\n"
                     "TV series: /series title\n"
@@ -928,7 +928,7 @@ async def callback_router(
                 )
                 return
             if choice == "discover":
-                await query.edit_message_text(
+                await _edit_text_or_caption(message,
                     "🧭 Discover Movies\nChoose a collection:",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -952,7 +952,7 @@ async def callback_router(
                 )
                 return
             if choice == "settings":
-                await query.edit_message_text(
+                await _edit_text_or_caption(message,
                     "⚙️ Settings\n\n"
                     "Notification preferences are not available yet.\n"
                     "Anime and TV-series reminders are postponed and cannot be enabled here.\n"
@@ -963,7 +963,7 @@ async def callback_router(
                 )
                 return
             if choice == "home":
-                await query.edit_message_text(
+                await _edit_text_or_caption(message,
                     "🎬 Movie Watchlist Bot\nChoose what you want to do:",
                     reply_markup=InlineKeyboardMarkup([
                         [
