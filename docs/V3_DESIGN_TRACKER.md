@@ -724,7 +724,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 2. **Live Telegram smoke test — user-controlled credential/action.** Configure the dedicated test bot token and private chat ID as GitHub Actions secrets, then manually run the existing Telegram delivery workflow. Never paste tokens into chat. The workflow sends one fixed test message only.
 3. **Render test-service isolation — private operational verification.** The user previously confirmed that the test bot token, webhook secret and PostgreSQL database are separate. Their values were not read or exposed in this review. Before any further test deployment, privately re-check those three values and confirm the test service's deployed commit; do not modify production.
 4. **Database backup/restore rehearsal — external operational blocker.** Rehearse the documented migration and restore procedure against a disposable PostgreSQL database. No production migration, backup, or restore is authorized.
-5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (338 commits ahead, 1 behind at the latest comparison), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
+5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (343 commits ahead, 1 behind at the latest comparison), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
 6. **Notification preferences — product decision required.** If reopened, specify which non-reminder notifications should exist and their default state. Anime and TV-series reminders remain postponed.
 7. **Render monitoring workspace — completed.** User confirmed `MrDictator's Workspace`. Read-only inspection of `movie-watchlist-v3-test` completed; production service was not touched. The test service is live on older commit `41f1a177`, auto-deploy is off, and the latest log window had no new errors.
 
@@ -749,3 +749,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Historical logs included Telegram's "there is no text in the message to edit" failure. The feature branch's Home/Settings callback edits have now been routed through the existing text-or-caption helper, with a photo-message regression test.
 - No Render setting, environment variable, deployment, Telegram credential, production service, or production resource was changed. The new branch commit is not deployed.
 - The user had previously confirmed privately that the test bot token, webhook secret and PostgreSQL database are separate; no secret values were read. Reconfirm isolation before any future test deployment.
+
+
+### Branch divergence refresh — 2026-12-31
+
+- Latest GitHub comparison: `main` is 1 commit ahead of the feature branch and `feature/v3-series-anime` is 343 commits ahead; status remains diverged.
+- The same-path workflow difference is confirmed: `main` embeds an inline urllib Telegram sender, while the feature branch checks out the repository and runs the separately tested `telegram_delivery_test.py`. Keep the feature implementation unless a future deliberate reconciliation chooses otherwise; do not merge or synchronize branches without approval.
+- The callback photo/text fix and regression test are committed on the feature branch. CI runs 52892748198 and 52892752205 were still initializing their runner containers at the latest check; results are pending and must not be reported as passing.
