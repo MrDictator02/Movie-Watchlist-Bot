@@ -62,6 +62,7 @@ async def _render_search_results(
     state: dict[str, Any],
     token: str,
     offset: int,
+    enrich: bool = True,
 ) -> None:
     """Render one five-result page while retaining the complete provider result set."""
     results = state.get("results") or []
@@ -77,17 +78,18 @@ async def _render_search_results(
     application = getattr(context, "application", None)
     session = getattr(application, "bot_data", {}).get("tmdb_session")
 
-    if content_type == "series":
-        async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
-            try:
-                details = await get_series_details(int(item.get("id") or 0), session)
-                return {**item, **details}
-            except Exception:
-                return item
-        page = await asyncio.gather(*(enrich_series(item) for item in page))
-    else:
-        page = await enrich_anime_results(page, session=session)
-    state["results"][offset:offset + len(page)] = page
+    if enrich:
+        if content_type == "series":
+            async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
+                try:
+                    details = await get_series_details(int(item.get("id") or 0), session)
+                    return {**item, **details}
+                except Exception:
+                    return item
+            page = await asyncio.gather(*(enrich_series(item) for item in page))
+        else:
+            page = await enrich_anime_results(page, session=session)
+        state["results"][offset:offset + len(page)] = page
 
     rows = []
     for index, item in enumerate(page, start=offset):
@@ -949,7 +951,8 @@ async def v3_callback_router(
                 return
             callback_message = getattr(query, "message", None) or query
             await _render_search_results(
-                callback_message, context, state, token, state.get("offset", 0)
+                callback_message, context, state, token, state.get("offset", 0),
+                enrich=False,
             )
             return
 
