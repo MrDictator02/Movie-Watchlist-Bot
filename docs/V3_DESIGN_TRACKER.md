@@ -880,3 +880,11 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - README and About & Help now point to the current V3 usage guide and describe the season-only model and category-specific group behavior.
 - **Verification:** GitHub Actions run [52937675100](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52937675100) completed successfully. Python compilation passed and all **142 unit and PostgreSQL integration tests** passed.
 - No merge, PR, deployment, Render setting/secret change, production database change, or Telegram message was performed. The feature branch remains separate from main.
+
+
+### Series and Anime removal completion — 2026-12-31
+
+- Added a Remove action to Series and Anime library entries alongside View Seasons, with Status and Move retained as separate actions.
+- Added separate Series and Anime confirmation and success screens. Confirmation names the title and group and requires an explicit Yes, Remove action; Cancel returns to the same category/group list without changing data.
+- The confirmation re-checks item ownership, category, and group membership before deleting, so a stale confirmation cannot remove a title after it has moved.
+- Successful removal displays the matching Back to Series Watchlist or Back to Anime Watchlist action and Home. Watched-season history is stored separately and remains available after the active library entry is removed.
