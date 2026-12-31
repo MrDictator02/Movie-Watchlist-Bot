@@ -124,5 +124,54 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("<br>", rendered)
 
 
+class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_enriches_missing_episode_count_by_mal_cross_reference(self):
+        class GetSession:
+            closed = False
+            def __init__(self):
+                self.calls = []
+            def get(self, url, params=None):
+                self.calls.append((url, params))
+                return FakeResponse({
+                    "data": {"mal_id": 21, "episodes": 24, "synopsis": "Tenrai synopsis"},
+                    "included": [{"mal_id": 22, "episodes": 12, "status": "Finished Airing"}],
+                })
+
+        session = GetSession()
+        results = await anilist.enrich_anime_results([
+            {"id": 1, "idMal": 21, "episodes": None, "title": {"english": "A"}},
+            {"id": 2, "idMal": 22, "episodes": 0, "title": {"english": "B"}},
+            {"id": 3, "idMal": 23, "episodes": 13, "title": {"english": "C"}},
+        ], session=session)
+
+        self.assertEqual(results[0]["episodes"], 24)
+        self.assertEqual(results[0]["episode_source"], "MyAnimeList via Tenrai")
+        self.assertEqual(results[0]["description"], "Tenrai synopsis")
+        self.assertEqual(results[1]["episodes"], 12)
+        self.assertEqual(results[2]["episodes"], 13)
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(session.calls[0][1], {"ids": "22,23"})
+
+    async def test_tenrai_failure_keeps_anilist_results_usable(self):
+        class BrokenSession:
+            closed = False
+            def get(self, url, params=None):
+                raise RuntimeError("offline")
+
+        original = [{"id": 1, "idMal": 21, "episodes": None}]
+        result = await anilist.enrich_anime_results(original, session=BrokenSession())
+        self.assertEqual(result, original)
+
+    async def test_skips_tenrai_when_anilist_episode_count_is_known(self):
+        class NeverCalled:
+            closed = False
+            def get(self, url, params=None):
+                raise AssertionError("Tenrai should not be called")
+        result = await anilist.enrich_anime_results(
+            [{"id": 1, "idMal": 21, "episodes": 12}], session=NeverCalled()
+        )
+        self.assertEqual(result[0]["episodes"], 12)
+
+
 if __name__ == "__main__":
     unittest.main()
