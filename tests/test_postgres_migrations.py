@@ -521,5 +521,98 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
         self.assertEqual(history, 1)
 
 
+    def test_explicit_watched_state_updates_are_idempotent(self):
+        database.init_db()
+        user_id = 7551
+        movie_group = database.create_group(user_id, "Watched Movie", "movie")
+        series_group = database.create_group(user_id, "Watched Series", "series")
+        self.assertIsNotNone(movie_group)
+        self.assertIsNotNone(series_group)
+        self.assertEqual(
+            database.add_movie(user_id, 8201, "Idempotent Movie", 2024, None, movie_group[0])[0],
+            "added",
+        )
+        self.assertTrue(database.set_movie_watched(user_id, 8201, movie_group[0], True))
+        with database.get_connection() as conn:
+            first_movie_time = conn.execute(
+                "SELECT watched_at FROM movie_watch_history WHERE user_id = %s AND movie_id = 8201",
+                (user_id,),
+            ).fetchone()[0]
+        self.assertTrue(database.set_movie_watched(user_id, 8201, movie_group[0], True))
+        with database.get_connection() as conn:
+            second_movie_time = conn.execute(
+                "SELECT watched_at FROM movie_watch_history WHERE user_id = %s AND movie_id = 8201",
+                (user_id,),
+            ).fetchone()[0]
+        self.assertEqual(first_movie_time, second_movie_time)
+        self.assertFalse(database.set_movie_watched(user_id, 8201, movie_group[0], False))
+        self.assertFalse(database.set_movie_watched(user_id, 8201, movie_group[0], False))
+        with database.get_connection() as conn:
+            movie_state = conn.execute(
+                "SELECT watched FROM watchlist WHERE user_id = %s AND movie_id = 8201",
+                (user_id,),
+            ).fetchone()[0]
+            movie_history = conn.execute(
+                "SELECT COUNT(*) FROM movie_watch_history WHERE user_id = %s AND movie_id = 8201",
+                (user_id,),
+            ).fetchone()[0]
+        self.assertFalse(movie_state)
+        self.assertEqual(movie_history, 0)
+
+        result, _ = database.add_tracked_show(
+            user_id, series_group[0], "tmdb", "series", 8202,
+            "Idempotent Series", 2024, None, 20, 2,
+        )
+        self.assertEqual(result, "added")
+        with database.get_connection() as conn:
+            tracked_show_id = conn.execute(
+                """
+                SELECT id FROM tracked_shows
+                WHERE user_id = %s AND provider = 'tmdb'
+                  AND content_type = 'series' AND external_id = 8202
+                """,
+                (user_id,),
+            ).fetchone()[0]
+        self.assertTrue(database.set_season_watched(user_id, tracked_show_id, 1, True))
+        with database.get_connection() as conn:
+            first_season_time = conn.execute(
+                """
+                SELECT watched_at FROM season_progress
+                WHERE user_id = %s AND tracked_show_id = %s AND season_number = 1
+                """,
+                (user_id, tracked_show_id),
+            ).fetchone()[0]
+        self.assertTrue(database.set_season_watched(user_id, tracked_show_id, 1, True))
+        with database.get_connection() as conn:
+            second_season_time = conn.execute(
+                """
+                SELECT watched_at FROM season_progress
+                WHERE user_id = %s AND tracked_show_id = %s AND season_number = 1
+                """,
+                (user_id, tracked_show_id),
+            ).fetchone()[0]
+        self.assertEqual(first_season_time, second_season_time)
+        self.assertFalse(database.set_season_watched(user_id, tracked_show_id, 1, False))
+        self.assertFalse(database.set_season_watched(user_id, tracked_show_id, 1, False))
+        with database.get_connection() as conn:
+            season_state = conn.execute(
+                """
+                SELECT watched FROM season_progress
+                WHERE user_id = %s AND tracked_show_id = %s AND season_number = 1
+                """,
+                (user_id, tracked_show_id),
+            ).fetchone()[0]
+            season_history = conn.execute(
+                """
+                SELECT COUNT(*) FROM season_watch_history
+                WHERE user_id = %s AND external_id = 8202 AND season_number = 1
+                """,
+                (user_id,),
+            ).fetchone()[0]
+        self.assertFalse(season_state)
+        self.assertEqual(season_history, 0)
+        self.assertIsNone(database.set_season_watched(999999, tracked_show_id, 1, True))
+
+
 if __name__ == "__main__":
     unittest.main()
