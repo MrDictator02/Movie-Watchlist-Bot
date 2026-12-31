@@ -217,10 +217,10 @@ async def _show_library(
         if total_eps is not None:
             progress = f"{watched}/{total_eps} eps"
         else:
-            progress = f"{watched} eps watched"
+            progress = f"{watched} eps"
         group_text = f" · {item_group}" if not group_id else ""
         lines.append(
-            f"{icon} {name[:100]}{year_text} [ID: {item_id}]\n"
+            f"{icon} {name[:100]}{year_text}\\n"
             f"   {status_text} · {progress}{group_text}"
         )
         if item_type == "movie":
@@ -234,7 +234,7 @@ async def _show_library(
                 InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}"),
             ])
             keyboard.append([
-                InlineKeyboardButton("📁 Move to another group", callback_data=f"v3move:{item_id}:{content_type}:{group_id}:{page_offset}")
+                InlineKeyboardButton("↔ Move", callback_data=f"v3move:{item_id}:{content_type}:{group_id}:{page_offset}")
             ])
 
     nav: list[InlineKeyboardButton] = []
