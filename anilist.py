@@ -294,6 +294,6 @@ def format_anime(anime: dict[str, Any]) -> str:
     year_text = str(year) if year else "Unknown"
     return (
         f"🎌 {title} ({year_text})\n"
-        f"⭐ Rating: {score_text} | Episodes: {episode_text}\n"
+        f"⭐ Rating: {score_text} | Episodes: {episode_text}" + (f" (MyAnimeList via Tenrai)" if anime.get("episode_source") else "") + "\\n"
         f"📡 Status: {status}\n\n{description}"
     )
