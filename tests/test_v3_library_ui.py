@@ -83,6 +83,48 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("v3groups:series", callbacks)
         self.assertIn("v3groups:anime", callbacks)
 
+    async def test_category_group_picker_has_manage_groups_action(self):
+        for category in ("series", "anime"):
+            with self.subTest(category=category):
+                message = type("Message", (), {"edit_text": AsyncMock()})()
+                with patch.object(
+                    v3_handlers.asyncio, "to_thread",
+                    new=AsyncMock(return_value=[(31, "General", 2), (32, "Custom", 4)]),
+                ):
+                    await v3_handlers._show_library_group_picker(message, 7, category)
+                rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+                callbacks = [button.callback_data for row in rows for button in row]
+                self.assertIn(f"v3mg:{category}", callbacks)
+                self.assertIn(f"lib:{category}:31:0", callbacks)
+                self.assertIn("hm:mylists", callbacks)
+
+    async def test_manage_category_groups_lists_counts_and_back_navigation(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(31, "General", 2), (32, "Drama", 4)]),
+        ):
+            await v3_handlers._show_manage_category_groups(message, 7, "series")
+        self.assertIn("MANAGE SERIES GROUPS", message.edit_text.await_args.args[0])
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(rows[0][0].callback_data, "v3mgs:series:31")
+        self.assertIn("Drama · 4 titles", rows[1][0].text)
+        self.assertEqual(rows[-2][0].callback_data, "v3groups:series")
+        self.assertEqual(rows[-1][0].callback_data, "hm:home")
+
+    async def test_general_series_group_is_protected(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(31, "General", 2)]),
+        ):
+            await v3_handlers._show_category_group_actions(message, 7, "series", 31)
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in rows for button in row]
+        self.assertNotIn("v3mgr:series:31", callbacks)
+        self.assertNotIn("v3mgd:series:31", callbacks)
+        self.assertIn("v3mg:series", callbacks)
+
     async def test_missing_show_group_points_to_show_group_picker(self):
         update = type("Update", (), {
             "effective_user": type("User", (), {"id": 7})(),
