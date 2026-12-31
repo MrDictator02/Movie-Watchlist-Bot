@@ -222,6 +222,7 @@ async def _show_library(
     content_type: str,
     group_id: int,
     offset: int = 0,
+    session: Any = None,
 ) -> None:
     """Render the separate Series & Anime library."""
     if content_type not in {"all", "movie", "shows", "series", "anime"}:
@@ -251,7 +252,7 @@ async def _show_library(
             try:
                 saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
                 if saved:
-                    details = await get_anime_details(int(saved[4]))
+                    details = await get_anime_details(int(saved[4]), session=session)
                     if details:
                         candidate = details.get("episodes")
                         if candidate is not None and int(candidate or 0) > 0:
@@ -274,7 +275,7 @@ async def _show_library(
             try:
                 saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
                 if saved:
-                    details = await get_series_details(saved[4])
+                    details = await get_series_details(saved[4], session=session)
                     fetched_seasons = details.get("number_of_seasons")
                     fetched_episodes = details.get("number_of_episodes")
                     if fetched_seasons is not None and int(fetched_seasons) > 0:
@@ -650,11 +651,17 @@ async def shows_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             )
             return
         loading = await update.effective_message.reply_text("📺 Loading shows...")
-        await _show_library(loading, user_id, content_type, group[0], 0)
+        await _show_library(
+            loading, user_id, content_type, group[0], 0,
+            session=context.application.bot_data.get("tmdb_session"),
+        )
         return
 
     loading = await update.effective_message.reply_text("📺 Loading shows...")
-    await _show_library(loading, user_id, "shows", 0, 0)
+    await _show_library(
+        loading, user_id, "shows", 0, 0,
+        session=context.application.bot_data.get("tmdb_session"),
+    )
 
 
 async def library_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1256,7 +1263,8 @@ async def v3_callback_router(
             )
             if changed:
                 await _show_library(
-                    query.message, user_id, content_type, group_id, offset
+                    query.message, user_id, content_type, group_id, offset,
+                    session=context.application.bot_data.get("tmdb_session"),
                 )
             else:
                 await query.edit_message_text("That series/anime is no longer in your library.")
@@ -1506,7 +1514,10 @@ async def v3_callback_router(
             if not moved:
                 await query.edit_message_text("❌ Could not move this title. It may no longer be in your library.")
                 return
-            await _show_library(query.message, user_id, content_type, source_group, offset)
+            await _show_library(
+                query.message, user_id, content_type, source_group, offset,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
             return
 
         if action == "v3mw" and len(data) in {6, 7}:
@@ -1530,7 +1541,10 @@ async def v3_callback_router(
             if changed is None:
                 await query.edit_message_text("That movie is no longer in your list.")
                 return
-            await _show_library(query.message, user_id, content_type, group_id, offset)
+            await _show_library(
+                query.message, user_id, content_type, group_id, offset,
+                session=context.application.bot_data.get("tmdb_session"),
+            )
             return
 
         if action == "lib" and len(data) == 4:
