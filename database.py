@@ -2078,8 +2078,8 @@ def get_watched_history_page(
     """Return watched movies and shows, newest watch activity first.
 
     Each row is (content_type, provider, external_id, title, release_year,
-    watched_count, latest_watched_at). Shows appear once with their watched
-    episode count. History remains after removal from the active library.
+    watched_count, latest_watched_at). Series and Anime appear once with their
+    watched-season count. History remains after removal from the active library.
     """
     limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
