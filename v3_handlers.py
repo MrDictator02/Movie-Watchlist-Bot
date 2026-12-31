@@ -10,7 +10,7 @@ from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Upd
 from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
-from anilist import anime_title, format_anime, search_anime
+from anilist import anime_title, enrich_anime_results, format_anime, search_anime
 from database import (
     add_tracked_show, create_group, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
     get_connection, get_group, get_tracked_show, list_groups, list_watched_seasons,
@@ -80,7 +80,7 @@ async def _search_content(
     while len(sessions) > 8:
         sessions.pop(next(iter(sessions)))
     status = await update.effective_message.reply_text(
-        "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList") + "..."
+        "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList + Tenrai fallback") + "..."
     )
     session = context.application.bot_data.get("tmdb_session")
     try:
@@ -107,6 +107,8 @@ async def _search_content(
             visible_results = await asyncio.gather(
                 *(enrich_series(item) for item in visible_results)
             )
+        else:
+            visible_results = await enrich_anime_results(visible_results, session=session)
         sessions[token]["results"] = visible_results
         rows = []
         for index, item in enumerate(visible_results):
@@ -134,7 +136,7 @@ async def _search_content(
         await status.edit_text(
             (
                 f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:"
-                + ("\nS = tracked season, E = episodes. AniList doesn't provide reliable season splits; 1S* is one provider-defined tracking bucket." if content_type == "anime" else "\nS = seasons · E = episodes.")
+                + ("\nS = tracked season, E = episodes. Tenrai (MyAnimeList) fills missing episode totals when AniList links the title; season splits remain unreliable, so 1S* is one tracking bucket." if content_type == "anime" else "\nS = seasons · E = episodes.")
             ),
             reply_markup=InlineKeyboardMarkup(rows),
         )
