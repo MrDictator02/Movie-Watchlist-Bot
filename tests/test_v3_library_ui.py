@@ -373,9 +373,9 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         rendered = message.edit_text.await_args.args[0]
         self.assertIn("Example Series (2024)", rendered)
-        self.assertIn("watching · 3/12 eps", rendered)
+        self.assertIn("Watching · 3/12 eps", rendered)
         self.assertIn("Example Anime (2025)", rendered)
-        self.assertIn("plan to watch · 0 eps", rendered)
+        self.assertIn("Plan To Watch · 0 eps", rendered)
         self.assertNotIn("[ID:", rendered)
 
         markup = message.edit_text.await_args.kwargs["reply_markup"]
