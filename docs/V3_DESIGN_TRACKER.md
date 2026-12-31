@@ -800,3 +800,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Updated README release guidance to point to the active release gates and explicitly state that postponed episode reminders are not an active release requirement (commit `25a6c57c2c20a5d199007faccc76db16a752b586`).
 - Updated the tracker with the latest read-only branch comparison: 357 commits ahead, 1 behind (commit `eb58d373b09c7607d9a2e6d6374967c4000be9a4`).
 - Both GitHub Actions workflows now use Node 24-compatible action releases; the CI runs for both workflow commits completed successfully without the prior Node 20 deprecation warning.
+
+
+### GitHub Actions immutable dependency pins — 2026-12-31
+
+- Replaced movable release tags in both workflows with verified full commit SHAs:
+  - `actions/checkout`: `3d3c42e5aac5ba805825da76410c181273ba90b1` (release `v7.0.1`).
+  - `actions/setup-python`: `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` (release `v7.1.0`).
+- Updated `.github/workflows/ci.yml` in commit `d6637d90bf198bd30503ff95571da99a8de563f2` and `.github/workflows/telegram-delivery-test.yml` in commit `78e3be6c9b198fc76a40721b78a77d2c851b07f1`.
+- GitHub Actions run [52897479033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897479033) is pending at the time of this update. The exact workflow file contents and referenced release SHAs were verified through GitHub.
+- The Telegram delivery workflow remains manual-only; no test message was sent.
