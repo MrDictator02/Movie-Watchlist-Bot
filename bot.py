@@ -598,7 +598,7 @@ async def start_command(
         "🧭 DISCOVER  — Explore movies to watch\n"
         "📚 MY LISTS  — Open your saved library\n"
         "⚙️ SETTINGS  — View bot preferences\n\n"
-        "Choose a section below to get started:"
+        "Choose a section below to get started:",
         reply_markup=InlineKeyboardMarkup(
             [
                 [
@@ -914,7 +914,7 @@ async def callback_router(
                     "Series / Anime  — Browse by type\n"
                     "Favourites  — Titles you starred\n"
                     "Watched History  — What you have finished\n\n"
-                    "Choose a collection below:"
+                    "Choose a collection below:",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("📚 All Items", callback_data="lib:all:0:0"),
@@ -943,7 +943,7 @@ async def callback_router(
                     "🎬 MOVIES\n/search Interstellar\n\n"
                     "📺 TV SERIES\n/series Breaking Bad\n\n"
                     "🎌 ANIME\n/anime Naruto\n\n"
-                    "Tip: Use the command followed by the title."
+                    "Tip: Use the command followed by the title.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
                     ]),
@@ -961,7 +961,7 @@ async def callback_router(
                     "🎭 Genre / 📅 Year  — Narrow your search\n"
                     "⏱ Runtime  — Match your available time\n"
                     "🎲 Surprise Me  — Pick something at random\n\n"
-                    "Choose how you want to explore:"
+                    "Choose how you want to explore:",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
