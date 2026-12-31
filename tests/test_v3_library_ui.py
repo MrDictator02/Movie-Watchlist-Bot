@@ -113,6 +113,34 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[-2][0].callback_data, "v3groups:series")
         self.assertEqual(rows[-1][0].callback_data, "hm:home")
 
+    async def test_manage_category_groups_paginates_and_preserves_group_counts(self):
+        groups = [(i, f"Group {i}", i * 2) for i in range(1, 8)]
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=groups)):
+            await v3_handlers._show_manage_category_groups(message, 7, "anime")
+        text = message.edit_text.await_args.args[0]
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in rows for button in row]
+        self.assertIn("Page 1/2", text)
+        self.assertEqual(len(rows[:5]), 5)
+        self.assertIn("v3mg:anime:5", callbacks)
+        self.assertIn("Group 5 · 10 titles", rows[4][0].text)
+        self.assertNotIn("Group 6 · 12 titles", [button.text for row in rows for button in row])
+
+    async def test_manage_category_groups_second_page_has_previous_only(self):
+        groups = [(i, f"Group {i}", i) for i in range(1, 8)]
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=groups)):
+            await v3_handlers._show_manage_category_groups(message, 7, "series", 5)
+        text = message.edit_text.await_args.args[0]
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in rows for button in row]
+        self.assertIn("Page 2/2", text)
+        self.assertIn("Group 6 · 6 titles", rows[0][0].text)
+        self.assertIn("Group 7 · 7 titles", rows[1][0].text)
+        self.assertIn("v3mg:series:0", callbacks)
+        self.assertNotIn("v3mg:series:10", callbacks)
+
     async def test_general_series_group_is_protected(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         with patch.object(
