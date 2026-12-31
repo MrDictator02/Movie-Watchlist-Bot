@@ -992,7 +992,7 @@ async def callback_router(
                     "Notification preferences are not available yet.\n\n"
                     "⏸️ Reminders\n"
                     "Anime and TV-series reminders are postponed and cannot be enabled here.\n\n"
-                    "Your watchlists and viewing progress are safe and unaffected."
+                    "Your watchlists and viewing progress are safe and unaffected.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
                     ]),
@@ -1009,7 +1009,7 @@ async def callback_router(
                     "🧭 DISCOVER  — Explore movies to watch\n"
                     "📚 MY LISTS  — Open your saved library\n"
                     "⚙️ SETTINGS  — View bot preferences\n\n"
-                    "Choose a section below to get started:"
+                    "Choose a section below to get started:",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🎬 Movies", callback_data="hm:movies"),
