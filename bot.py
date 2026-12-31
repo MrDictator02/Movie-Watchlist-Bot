@@ -451,6 +451,10 @@ async def _show_group_menu(
     keyboard_rows = [list(row) for row in markup.inline_keyboard]
     keyboard_rows.insert(
         max(0, len(keyboard_rows) - 1),
+        [InlineKeyboardButton("➕ Create New Movie Group", callback_data="ng")],
+    )
+    keyboard_rows.insert(
+        max(0, len(keyboard_rows) - 1),
         [InlineKeyboardButton("⚙️ Manage Movie Groups", callback_data="mg")],
     )
     markup = InlineKeyboardMarkup(keyboard_rows)
@@ -539,13 +543,8 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
         return
     if pending_key == "pending_movie_group_create":
         token = str(pending.get("token") or "")
-        state = _get_search_session(context, token)
+        state = _get_search_session(context, token) if token else None
         movie = state.get("selected_movie") if state else None
-        if not movie:
-            await update.effective_message.reply_text(
-                "⌛ This movie selection expired. Please search again."
-            )
-            return
         created = await asyncio.to_thread(
             create_group, update.effective_user.id, new_name, "movie"
         )
@@ -555,6 +554,21 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
             )
             return
         group_id, group_name = created
+        if not token:
+            await update.effective_message.reply_text(
+                f"✅ Created Movie group '{group_name}'.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("Back to Movie Groups", callback_data="hm:moviegroups")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
+        if not movie:
+            await asyncio.to_thread(delete_group, update.effective_user.id, group_id, "movie")
+            await update.effective_message.reply_text(
+                "⌛ This movie selection expired. Please search again."
+            )
+            return
         movie_id = int(movie.get("id") or 0)
         release_date = str(movie.get("release_date") or "")
         release_year = int(release_date[:4]) if release_date[:4].isdigit() else None
@@ -1810,6 +1824,16 @@ async def callback_router(
 
         if action == "gl" and len(data) == 1:
             await _show_group_menu(message, user_id, edit=True)
+            return
+
+        if action == "ng" and len(data) == 1:
+            prompt = await message.reply_text(
+                "➕ Enter a name for your new Movie group:",
+                reply_markup=ForceReply(selective=True),
+            )
+            context.user_data["pending_movie_group_create"] = {
+                "prompt_message_id": prompt.message_id,
+            }
             return
 
         if action == "mg" and len(data) == 1:
