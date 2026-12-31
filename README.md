@@ -14,7 +14,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies, TV Series and Ani
 - Movie Favourites are separate from watchlist/watched status; Like and Dislike are separate, mutually exclusive reactions.
 - My Library keeps Movies, Series and Anime separate, with no All category. Favourites and Watched History have their own screens; each opened list stays focused on its selected category.
 - Movie, Series and Anime groups are fully separate. A group created in one category never appears in another.
-- Series/Anime tracking statuses and season-level progress are supported. Each season is marked watched or unwatched as a whole; individual episode progress is not part of V3. AniList currently supplies an overall episode count but no reliable season breakdown, so an Anime title is shown as one provider-defined season rather than inventing season boundaries.
+- Series/Anime tracking statuses and season-level progress are supported. Each season is marked watched or unwatched as a whole; individual episode progress is not part of V3. AniList currently supplies an overall episode count but no reliable season breakdown, so an Anime title is shown as one provider-defined season rather than inventing season boundaries. For ongoing titles with no final total, V3 resolves the latest aired regular episode from Simkl when `SIMKL_CLIENT_ID` is configured, then falls back to Tenrai's dated MAL episode history. Such counts are shown with `~` to distinguish aired-so-far from final totals; specials are excluded from Simkl counts.
 - Series and Anime library entries provide View Seasons, Remove (with category-specific confirmation and success screens), Status and Move actions. Removal is confirmed, applies only to the selected title, and preserves watched-season history and other library data.
 - **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
 - Older reminder-worker code and related settings/database structures may still exist on this development branch. Their presence is historical/unfinished code, not approval to run them or change production behaviour.
@@ -67,6 +67,7 @@ Deleting a custom group removes only its own category's entries and group inside
 - `TELEGRAM_BOT_TOKEN` — token from BotFather.
 - `TMDB_API_KEY` — TMDb API Key (v3 auth).
 - `DATABASE_URL` — PostgreSQL connection string. For Neon, keep `sslmode=require`.
+- `SIMKL_CLIENT_ID` — optional Simkl developer application client ID. When configured, V3 uses Simkl's explicitly `aired` regular-episode records first for ongoing anime; otherwise it falls back to Tenrai's dated MyAnimeList episode history. Create an app in Simkl developer settings. Simkl-sourced counts include a per-title source link in the bot. Check Simkl's API rules and licensing terms before using it commercially.
 - `TELEGRAM_WEBHOOK_SECRET` — 1–256 characters using letters, numbers, `_` or `-` when using webhook mode.
 - `RUN_MODE` — `webhook` or `polling`; defaults to `webhook`.
 
