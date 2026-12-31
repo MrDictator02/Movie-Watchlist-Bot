@@ -512,6 +512,7 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
     pending = None
     for key in (
         "pending_movie_group_rename",
+        "pending_movie_group_create",
         "pending_category_group_rename",
         "pending_category_group_create",
     ):
@@ -533,6 +534,52 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
             f"{exc}\nPlease select Rename Group again to retry."
         )
         return
+    if pending_key == "pending_movie_group_create":
+        token = str(pending.get("token") or "")
+        state = _get_search_session(context, token)
+        movie = state.get("selected_movie") if state else None
+        if not movie:
+            await update.effective_message.reply_text(
+                "⌛ This movie selection expired. Please search again."
+            )
+            return
+        created = await asyncio.to_thread(
+            create_group, update.effective_user.id, new_name, "movie"
+        )
+        if not created:
+            await update.effective_message.reply_text(
+                f"ℹ️ A Movie group named '{new_name}' already exists. Reopen Add to Watchlist to choose it."
+            )
+            return
+        group_id, group_name = created
+        movie_id = int(movie.get("id") or 0)
+        release_date = str(movie.get("release_date") or "")
+        release_year = int(release_date[:4]) if release_date[:4].isdigit() else None
+        status, existing_group = await asyncio.to_thread(
+            add_movie,
+            update.effective_user.id,
+            movie_id,
+            str(movie.get("title") or "Unknown"),
+            release_year,
+            movie.get("poster_path"),
+            group_id,
+        )
+        if status != "added":
+            await asyncio.to_thread(delete_group, update.effective_user.id, group_id, "movie")
+            await update.effective_message.reply_text(
+                f"ℹ️ This movie could not be added to '{group_name}'. "
+                f"It may already be saved in '{existing_group or 'another group'}'."
+            )
+            return
+        await update.effective_message.reply_text(
+            f"✅ {str(movie.get('title') or 'Movie')} added to '{group_name}'.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("📂 Open Movie Group", callback_data=f"wg:{group_id}:0")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ]),
+        )
+        return
+
     if pending_key == "pending_category_group_create":
         created = await asyncio.to_thread(
             create_group, update.effective_user.id, new_name, group_type
