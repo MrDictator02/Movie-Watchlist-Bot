@@ -614,5 +614,35 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
         self.assertIsNone(database.set_season_watched(999999, tracked_show_id, 1, True))
 
 
+    def test_delete_group_recreates_missing_general_group_safely(self):
+        database.init_db()
+        user_id = 7551
+        custom_group = database.create_group(user_id, "Temporary", "movie")
+        self.assertIsNotNone(custom_group)
+        general_id = database.ensure_general_group(user_id, "movie")
+        with database.get_connection() as conn:
+            conn.execute(
+                "DELETE FROM watchlist_groups WHERE user_id = %s AND id = %s",
+                (user_id, general_id),
+            )
+        self.assertEqual(
+            database.add_movie(
+                user_id, 8301, "Recoverable Movie", 2023, None, custom_group[0]
+            )[0],
+            "added",
+        )
+
+        result = database.delete_group(user_id, custom_group[0], "movie")
+
+        self.assertEqual(result, (True, 1, "Temporary"))
+        groups = database.list_groups(user_id, "movie")
+        recreated_general = next(
+            (item for item in groups if item[1].casefold() == "general"), None
+        )
+        self.assertIsNotNone(recreated_general)
+        page = database.get_watchlist_page(user_id, recreated_general[0], 5, 0)
+        self.assertEqual(page[1][0][0], 8301)
+
+
 if __name__ == "__main__":
     unittest.main()
