@@ -1,6 +1,6 @@
 # Movie Watchlist Telegram Bot — V3 development branch
 
-A single Telegram bot for Movies, TV Series and Anime. Movies use their own user-owned groups; TV Series and Anime use a separate group collection. Series/anime support episode progress in PostgreSQL.
+A single Telegram bot for Movies, TV Series and Anime. Movies, TV Series and Anime each have independent user-owned groups. Movies use whole-title watched status; Series and Anime use season-level progress only.
 
 ## V3 features implemented on this branch
 
@@ -8,13 +8,13 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 - `/series title` searches TMDb TV series and lets the user save a selected series to a group.
 - `/anime title` searches AniList anime and lets the user save a selected title to a group.
 - `/library` is a backward-compatible alias for the Series & Anime library (`/shows`); `/library group name` opens a Series & Anime group. The combined Movies + Series + Anime library is available from My Lists.
-- `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
-- The Home menu has Search and Discover side by side, with full-width My Library and Settings buttons below. My Library separates Movies, Series and Anime; Favourites and History remain separate. Notification preferences are not available yet; anime and TV-series reminders remain postponed.
+- `/history` shows watched movies and watched seasons for Series/Anime, with pagination. History remains available after an item is removed from the active library.
+- The Home menu has Search and Discover side by side, with full-width My Library and Settings buttons below. My Library separates Movies, Series and Anime; Favourites and History remain separate. Settings provides independent Movie Reminders and General Bot Updates preferences, Watchlist Preferences, and About & Help. Notification delivery integrations are still separate work; TV-series and Anime reminders remain postponed.
 - Discover includes Popular, Top Rated, Upcoming and Now Playing collections, plus Genre, Release Year, Runtime and Surprise Me filters. Upcoming and Now Playing default to India (IN).
 - Movie Favourites are separate from watchlist/watched status; Like and Dislike are separate, mutually exclusive reactions.
 - My Library keeps Movies, Series and Anime separate, with no All category. Favourites and Watched History have their own screens; each opened list stays focused on its selected category.
 - Movie groups and Series & Anime groups are separate. A group created in one section never appears in the other.
-- Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
+- Series/Anime tracking statuses and season-level progress are supported. Each season is marked watched or unwatched as a whole; individual episode progress is not part of V3. AniList currently supplies an overall episode count but no reliable season breakdown, so an Anime title is shown as one provider-defined season rather than inventing season boundaries.
 - **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
 - Older reminder-worker code and related settings/database structures may still exist on this development branch. Their presence is historical/unfinished code, not approval to run them or change production behaviour.
 - Existing movie watchlist flows and records are retained.
@@ -25,9 +25,9 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 - `/add movie name` uses the same interactive flow. It no longer silently adds the first search result.
 - Create movie groups with `/newgroup Tollywood` and Series & Anime groups with `/newgroup shows K-Drama`.
 - `/groups` shows movie groups. The Series & Anime menu has its own separate group picker and group-management commands. `/watchlist` opens movie groups; `/watchlist Hollywood` opens a movie group directly.
-- Each movie in a watchlist has inline **Watched/Unwatch**, **Remove**, and **Move** actions. Removing asks for confirmation. Duplicate additions are detected and offer a shortcut to the existing group.
-- `/deletegroup Hollywood` asks for confirmation and moves that group's movies to Movies → General. Use `/deletegroup shows K-Drama` for Series & Anime; items are moved, not deleted.
-- Rename with `/renamegroup movies Old Name | New Name` or `/renamegroup shows Old Name | New Name`. Move individual movies, series and anime between groups using their inline **Move** buttons.
+- Movie watchlists show up to five selectable titles per page in one editable message. Selecting a movie opens its action screen with **Watched/Unwatch** and **Remove** side by side, plus **Move to Another Group**. Removing asks for confirmation. Duplicate additions are detected and offer a shortcut to the existing group.
+- Group management screens support rename and confirmed deletion. Deleting a custom group removes that group's entries only; copies in other groups, Favourites and History remain unchanged. General groups are protected.
+- Rename with `/renamegroup movies Old Name | New Name`, `/renamegroup series Old Name | New Name` or `/renamegroup anime Old Name | New Name`. Move individual movies, series and anime between groups using their inline **Move** buttons.
 - Search and watchlists are paginated. Failed movie, series and anime searches now offer a Retry button.
 - Series & Anime group browsing includes a Continue Watching view for titles marked Watching.
 - The bot reuses one asynchronous HTTP session for TMDb requests, uses a small PostgreSQL connection pool, and runs database calls off the Telegram event loop.
@@ -43,15 +43,13 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 | `/shows [group name]` | Browse Series & Anime groups or open one directly |
 | `/library [group name]` | Backward-compatible alias for `/shows` |
 | `/history` | Browse watched movies and show-episode history |
-| `/episode show_id season episode` | Toggle one episode's watched state |
-| `/episode show_id season episode watched` | Mark an episode watched (use `unwatched` to undo) |
 | `/add movie name` | Search and add using the interactive flow |
 | `/groups` | List movie watchlist groups |
-| `/newgroup [movies|shows] group name` | Create a movie or Series & Anime group (up to 40 characters) |
+| `/newgroup [movies|series|anime] group name` | Create a group for the selected category (up to 40 characters) |
 | `/watchlist` | Choose a group |
 | `/watchlist group name` | Open a group directly |
-| `/deletegroup [movies|shows] group name` | Confirm deletion; items move to that section's General group |
-| `/renamegroup [movies|shows] old name | new name` | Rename a group |
+| `/deletegroup [movies|series|anime] group name` | Confirm deletion; removes entries from that group only |
+| `/renamegroup [movies|series|anime] old name | new name` | Rename a group |
 | `/watched` | Show how to use inline watched actions |
 | `/remove` | Show how to use inline remove actions |
 
@@ -59,7 +57,7 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 
 On startup, `init_db()` creates `watchlist_groups` and adds `group_id` to the existing `watchlist` table when needed. Every pre-existing movie is assigned to its owner's `General` group. The migration is idempotent, preserves movie rows and their watched states, and adds a composite foreign key so a movie cannot reference another user's group. A movie remains unique per Telegram user across all groups.
 
-Deleting a custom group moves only its own section's items to that section's General group inside one database transaction. Movie and show group names can be identical without crossing sections. The General group cannot be deleted.
+Deleting a custom group removes only its own category's entries and group inside one database transaction; copies in other groups, Favourites and History are preserved. Movie and show group names can be identical without crossing sections. The General group cannot be deleted.
 
 **Back up your Neon database before deploying any schema migration.** The startup migration is transactional: a failed migration rolls back its schema and data changes as a unit. This does not replace a backup. For a production rollback, restore a pre-migration Neon snapshot/backup using the provider's documented restore process; do not try to reverse the migration by manually dropping columns, constraints, or tables. Rehearse the snapshot/restore procedure against a disposable database before any production release. No production migration or restore is authorized by this development work.
 
