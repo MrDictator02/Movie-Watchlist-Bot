@@ -805,7 +805,8 @@ async def _show_movie_actions(
         page * WATCHLIST_PAGE_SIZE,
     )
     if data is None:
-        await message.edit_text(
+        await _edit_text_or_caption(
+            message,
             "❌ This watchlist group is unavailable.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("⬅️ Back to groups", callback_data="gl")]
