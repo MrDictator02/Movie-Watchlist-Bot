@@ -185,14 +185,23 @@ async def _show_library(
             "anime": "No anime yet. Use /anime title to add one.",
         }
         lines.append(empty_messages[content_type])
-    for item_type, item_id, name, year, status, watched, total_eps, item_group, item_group_id in rows:
+    for (
+        item_type, item_id, name, year, status, watched,
+        total_seasons, total_eps, item_group, item_group_id,
+    ) in rows:
         icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🎌")
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
-        if total_eps is not None:
-            progress = f"{watched}/{total_eps} eps"
+        if item_type == "movie":
+            progress = status_text
         else:
-            progress = f"{watched} eps"
+            season_total = f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown"
+            episode_total = f"{total_eps} Episodes" if total_eps is not None else "Episodes unknown"
+            season_progress = (
+                f"{watched}/{total_seasons} Seasons Watched"
+                if total_seasons is not None else f"{watched} Seasons Watched"
+            )
+            progress = f"{season_total} · {episode_total} · {season_progress}"
         group_text = f" · {item_group}" if not group_id else ""
         lines.append(
             f"{icon} {name[:100]}{year_text}\n"
@@ -205,7 +214,7 @@ async def _show_library(
             )])
         else:
             keyboard.append([
-                InlineKeyboardButton("📖 Episodes", callback_data=f"v3ep:{item_id}:{item_type}:{group_id}:{page_offset}"),
+                InlineKeyboardButton("📚 View Seasons", callback_data=f"v3ep:{item_id}:{item_type}:{group_id}:{page_offset}"),
                 InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}"),
             ])
             keyboard.append([
