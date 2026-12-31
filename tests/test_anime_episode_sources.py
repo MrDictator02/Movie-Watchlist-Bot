@@ -97,10 +97,8 @@ class AnimeEpisodeSourceTests(unittest.IsolatedAsyncioTestCase):
             "source": "MyAnimeList via Tenrai",
         })
         self.assertEqual(session.calls[0][1], {
-            "order_by": "aired",
+            "order_by": "mal_id",
             "sort": "desc",
-            "nulls": "exclude",
-            "limit": 100,
             "page": 1,
         })
 
