@@ -18,11 +18,11 @@ Branch: `feature/v3-series-anime`
 
 The deployed commit is a documentation-only descendant of the feature code checkpoint; no application-code changes were introduced by the audit document commit.
 
-## Important database boundary to verify
+## Database boundary — user-confirmed isolation
 
-The application log confirms that startup migration code ran using the test service's configured `DATABASE_URL`. The Render connector exposes the variable name but not its value, and no Render-managed Postgres instance exists in the workspace. Therefore the actual database host and whether the test service points to an isolated test database or a database shared with production are **not verified**.
+The user subsequently confirmed that the test service's `DATABASE_URL` points to a separate non-production database, not the production database. The user also confirmed that the test Telegram bot token and webhook secret are separate from production. The three-setting isolation gate is therefore **cleared for test-environment work**.
 
-Do not run any further migration, destructive SQL, backup/restore, or data-changing tests until the test service's database target is confirmed to be isolated. The startup migration was the app's existing idempotent migration path; this deployment did not intentionally run a manual SQL operation or backup/restore.
+The Render connector did not expose the actual values, and this audit did not independently inspect them. Keep credentials private. The startup migration described above was the app's existing idempotent migration path; this deployment did not intentionally run a manual SQL operation or backup/restore. Destructive database operations still require explicit authorization and a recovery plan.
 
 ## Production boundary
 
@@ -30,7 +30,7 @@ The separate `Movie-Watchlist-Bot` service remains configured on `main`. No prod
 
 ## Next safe checks
 
-1. Confirm in Render Dashboard that the test service's `DATABASE_URL` points to a dedicated disposable/test database and is not shared with production. Do not paste its secret value into chat.
-2. After isolation is confirmed, perform read-only application/endpoint checks and a controlled test flow.
+1. Treat the three-setting isolation gate as user-confirmed and cleared; do not expose any credential values.
+2. Before further data-changing tests, complete the disposable-database backup/restore rehearsal and use only the isolated test database.
 3. Run a private Telegram delivery smoke test only after GitHub Actions secrets are configured and the user manually triggers the workflow.
 4. Keep production untouched; anime and TV-series reminders remain postponed.
