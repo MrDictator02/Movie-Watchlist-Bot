@@ -394,7 +394,7 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
         self.assertIsNone(database.get_group(user_id, group_id, "movie"))
         self.assertIsNotNone(database.get_group(user_id, general[0], "movie"))
         self.assertEqual(database.get_movie_preference(user_id, 8001)[0], True)
-        self.assertEqual(database.get_watchlist_page(user_id, general[0])[2], 0)
+        self.assertEqual(database.get_watchlist_page(user_id, general[0], 5, 0)[2], 0)
 
     def test_delete_movie_group_cannot_delete_general(self):
         database.init_db()
