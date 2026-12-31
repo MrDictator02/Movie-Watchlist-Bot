@@ -359,5 +359,39 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         )
 
 
+    async def test_library_rows_hide_internal_ids_and_use_compact_actions(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        rows = [
+            ("series", 42, "Example Series", 2024, "watching", 3, 12, "Drama", 3),
+            ("anime", 43, "Example Anime", 2025, "plan_to_watch", 0, None, "Anime", 4),
+        ]
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=(rows, 2)),
+        ):
+            await v3_handlers._show_library(message, 7, "shows", 0, 0)
+
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("Example Series (2024)", rendered)
+        self.assertIn("watching · 3/12 eps", rendered)
+        self.assertIn("Example Anime (2025)", rendered)
+        self.assertIn("plan to watch · 0 eps", rendered)
+        self.assertNotIn("[ID:", rendered)
+
+        markup = message.edit_text.await_args.kwargs["reply_markup"]
+        buttons = [
+            button
+            for row in markup.inline_keyboard
+            for button in row
+        ]
+        labels = [button.text for button in buttons]
+        callbacks = [button.callback_data for button in buttons]
+        self.assertEqual(labels.count("↔ Move"), 2)
+        self.assertIn("📖 Episodes", labels)
+        self.assertIn("⚙️ Status", labels)
+        self.assertIn("v3move:42:shows:0:0", callbacks)
+        self.assertIn("v3move:43:shows:0:0", callbacks)
+
+
 if __name__ == "__main__":
     unittest.main()
