@@ -301,20 +301,10 @@ async def _show_library_group_picker(
     if content_type in {"shows", "series", "anime"}:
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data="v3continue:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
-    if group_scope == "movie":
-        instructions = (
-            f"Choose a group to view your {label}.\n"
-            "Create: /newgroup Tollywood\n"
-            "Rename: /renamegroup movies Old Name | New Name\n"
-            "Delete: /deletegroup Tollywood"
-        )
-    else:
-        instructions = (
-            f"Choose a group to view your {label}.\n"
-            "Create: /newgroup shows K-Drama\n"
-            "Rename: /renamegroup shows Old Name | New Name\n"
-            "Delete: /deletegroup shows K-Drama"
-        )
+    instructions = (
+        f"Choose a group to view your {label}.\n"
+        "Manage groups with /newgroup, /renamegroup or /deletegroup."
+    )
     await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def _show_status_menu(
