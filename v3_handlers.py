@@ -87,8 +87,8 @@ async def _render_search_results(
                 try:
                     details = await get_series_details(int(item.get("id") or 0), session)
                     return {**item, **details}
-                except Exception:
-                    logger.exception("Series metadata enrichment failed for TMDb ID %s", item.get("id"))
+                except Exception as exc:
+                    logger.warning("Series metadata enrichment failed for TMDb ID %s (%s)", item.get("id"), type(exc).__name__)
                     return item
             page = await asyncio.gather(*(enrich_series(item) for item in page))
         else:
@@ -193,8 +193,8 @@ async def _search_content(
         sessions[token]["results"] = results
         sessions[token]["offset"] = 0
         await _render_search_results(status, context, sessions[token], token, 0)
-    except Exception:
-        logger.exception("%s search failed", content_type)
+    except Exception as exc:
+        logger.warning("%s search failed (%s)", content_type, type(exc).__name__)
         # Keep provider details out of Telegram; retain the query for a safe retry.
         await status.edit_text(
             f"❌ {content_type.title()} search is temporarily unavailable.",
@@ -266,8 +266,8 @@ async def _show_library(
                             aired = details.get("aired_episodes")
                             if aired is not None and int(aired or 0) > 0:
                                 aired_episode_counts[item_id] = int(aired)
-            except Exception:
-                logger.exception("Anime metadata refresh failed for tracked_show_id=%s", item_id)
+            except Exception as exc:
+                logger.warning("Anime metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
                 # Library browsing remains available if an external metadata source fails.
                 pass
             if fetched_total is not None or row[6] is None or int(row[6] or 0) <= 0:
@@ -293,8 +293,8 @@ async def _show_library(
                         total_seasons = int(fetched_seasons)
                         if fetched_episodes is not None:
                             total_eps = int(fetched_episodes)
-            except Exception:
-                logger.exception("Series metadata refresh failed for tracked_show_id=%s", item_id)
+            except Exception as exc:
+                logger.warning("Series metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
         refreshed_rows.append((
             item_type, item_id, name, year, status, watched,
             total_seasons, total_eps, item_group, item_group_id,
@@ -1569,6 +1569,6 @@ async def v3_callback_router(
         await query.edit_message_text("This button is invalid or expired. Please try again.")
     except TelegramError:
         raise
-    except Exception:
-        logger.exception("V3 callback failed for action=%s", action)
+    except Exception as exc:
+        logger.error("V3 callback failed for action=%s (%s)", action, type(exc).__name__)
         await query.edit_message_text("❌ Something went wrong. Please try again.")
