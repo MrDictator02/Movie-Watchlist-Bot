@@ -731,3 +731,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 ### Release-readiness decision
 
 **Not ready for production release.** The branch is substantially implemented and its latest CI is green, but provider authorization, live Telegram validation, private Render isolation confirmation, and a disposable backup/restore rehearsal remain open. Production must remain on `main`; no deployment or merge is implied by this tracker.
+
+
+### Render log follow-up — callback message editing (2026-12-31)
+
+- Read-only Render log review surfaced Telegram's "there is no text in the message to edit" failure on the older deployed build.
+- The current feature branch already had a shared `_edit_text_or_caption` helper, but the top-level Home/Settings callback branches still used Telegram's text-only `query.edit_message_text` shortcut.
+- Routed those callback edits through the helper so photo-backed messages update their caption and text-backed messages update their text.
+- Added a regression test exercising Settings from a photo message, alongside the existing settings safety coverage.
+- Branch-only change; no deployment, Telegram message, production change, merge, or reminder scheduling was performed.
