@@ -319,7 +319,7 @@ def format_anime(anime: dict[str, Any]) -> str:
         score_text = "N/A"
     episode_text = str(episodes) if episodes is not None else "Unknown"
     if episodes is None and _safe_int(anime.get("aired_episodes"), 0) > 0:
-        episode_text = f"~{_safe_int(anime.get('aired_episodes'), 0)} (aired so far)"
+        episode_text = f"~{_safe_int(anime.get('aired_episodes'), 0)} (aired so far; {anime.get('aired_episode_source') or 'source unknown'})"
     status = str(anime.get("status") or "Unknown").replace("_", " ").title()
     description = str(anime.get("description") or "No synopsis available.")
     description = re.sub(r"<[^>]*>", " ", description)
@@ -329,7 +329,7 @@ def format_anime(anime: dict[str, Any]) -> str:
     year_text = str(year) if year else "Unknown"
     return (
         f"🎌 {title} ({year_text})\n"
-        f"⭐ Rating: {score_text} | Episodes: {episode_text}" + (f" (MyAnimeList via Tenrai)" if anime.get("episode_source") else "") + "\n"
+        f"⭐ Rating: {score_text} | Episodes: {episode_text}" + (f" ({anime.get('episode_source')})" if anime.get("episode_source") else "") + "\n"
         f"📡 Status: {status}\n\n{description}"
         + (f"\n\nEpisode data: {anime.get('episode_source_url')}" if anime.get("episode_source_url") else "")
     )
