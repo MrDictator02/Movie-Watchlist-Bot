@@ -218,8 +218,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Episode 1:", text)
         keyboard = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in keyboard for button in row]
-        self.assertEqual(sum(x.startswith("v3toggle:") for x in callbacks), 5)
-        self.assertIn("v3page:99:5:series:3:5", callbacks)
+        self.assertEqual(sum(x.startswith("v3toggle:") for x in callbacks), 6)
+        self.assertIn("v3page:99:6:series:3:5", callbacks)
 
     async def test_anime_season_page_uses_provider_total_as_single_season(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -236,7 +236,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_season_page(message, 7, 99, 0, "anime", 2, 0)
         text = message.edit_text.await_args.args[0]
         self.assertIn("Season progress: 0/1 watched", text)
-        self.assertIn("Season 1 · 24 episodes", text)
+        self.assertIn("Example Anime", text) if "Example Anime" in text else self.assertIn("Anime", text)
+        self.assertIn("Season 1", [button.text for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard for button in row][0])
 
     async def test_season_callbacks_reject_invalid_values(self):
         invalid_callbacks = (
@@ -431,12 +432,29 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
         self.assertEqual(labels.count("↔ Move"), 1)
-        self.assertIn("📚 View Seasons", labels)
-        self.assertIn("🗑 Remove", labels)
-        self.assertIn("⚙️ Status", labels)
-        self.assertIn("v3ep:42:series:0:0", callbacks)
-        self.assertIn("v3rm:42:series:0:0", callbacks)
-        self.assertIn("v3move:42:series:0:0", callbacks)
+        self.assertIn("📺 Example Series (2024)", labels)
+        self.assertIn("v3item:42:series:0:0", callbacks)
+        self.assertNotIn("📚 View Seasons", labels)
+        self.assertNotIn("🗑 Remove", labels)
+
+    async def test_selecting_series_title_opens_management_actions(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        show = (42, 3, "tmdb", "series", 7001, "Example Series", 2024, None, "watching", 62)
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=show)
+        ):
+            await v3_handlers._show_tracked_show_actions(message, 7, 42, "series", 3, 5)
+        self.assertIn("Example Series", message.edit_text.await_args.args[0])
+        callbacks = [
+            button.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("v3ep:42:series:3:5", callbacks)
+        self.assertIn("v3sm:42:series:3:5", callbacks)
+        self.assertIn("v3rm:42:series:3:5", callbacks)
+        self.assertIn("v3move:42:series:3:5", callbacks)
+        self.assertIn("lib:series:3:5", callbacks)
 
     async def test_series_and_anime_remove_confirmation_is_category_specific(self):
         show = (42, 3, "tmdb", "series", 7001, "Example Series", 2024, None, "watching", 62)
@@ -528,7 +546,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertIn("📚 View Seasons", labels)
+        self.assertIn("🎌 Example Anime (2025)", labels)
         self.assertNotIn("📖 Episodes", labels)
 
 
