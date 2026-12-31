@@ -726,7 +726,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 4. **Database backup/restore rehearsal — external operational blocker.** Rehearse the documented migration and restore procedure against a disposable PostgreSQL database. No production migration, backup, or restore is authorized.
 5. **Merge readiness — approval required.** The feature branch is still diverged from `main` (338 commits ahead, 1 behind at the latest comparison), with no open PR. The two branches contain different implementations of `.github/workflows/telegram-delivery-test.yml`. Reconcile that same-path workflow difference and review the one main-only commit before proposing a PR. Do not merge or update main without explicit approval.
 6. **Notification preferences — product decision required.** If reopened, specify which non-reminder notifications should exist and their default state. Anime and TV-series reminders remain postponed.
-7. **Render monitoring workspace — user confirmation required.** The current Render connector session has no workspace selected. One workspace is available: `MrDictator's Workspace`. Confirm that this is the intended workspace before read-only service/deploy inspection. No Render resources were read or changed in this pass.
+7. **Render monitoring workspace — completed.** User confirmed `MrDictator's Workspace`. Read-only inspection of `movie-watchlist-v3-test` completed; production service was not touched. The test service is live on older commit `41f1a177`, auto-deploy is off, and the latest log window had no new errors.
 
 ### Release-readiness decision
 
@@ -740,3 +740,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Routed those callback edits through the helper so photo-backed messages update their caption and text-backed messages update their text.
 - Added a regression test exercising Settings from a photo message, alongside the existing settings safety coverage.
 - Branch-only change; no deployment, Telegram message, production change, merge, or reminder scheduling was performed.
+
+
+### Render workspace audit — 2026-12-31
+
+- User confirmed the Render workspace `MrDictator's Workspace`; read-only access was used.
+- Inspected the V3 test service `movie-watchlist-v3-test`, recent deployment metadata, logs and available metrics. Service was live, auto-deploy was off, and the currently deployed build was older than the latest feature branch.
+- Historical logs included Telegram's "there is no text in the message to edit" failure. The feature branch's Home/Settings callback edits have now been routed through the existing text-or-caption helper, with a photo-message regression test.
+- No Render setting, environment variable, deployment, Telegram credential, production service, or production resource was changed. The new branch commit is not deployed.
+- The user had previously confirmed privately that the test bot token, webhook secret and PostgreSQL database are separate; no secret values were read. Reconfirm isolation before any future test deployment.
