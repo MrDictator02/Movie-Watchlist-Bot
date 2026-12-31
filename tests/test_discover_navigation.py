@@ -58,6 +58,22 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertIn("hm:home", callbacks)
 
+    def test_surprise_movie_card_has_next_surprise_and_discover_buttons(self):
+        markup = bot._movie_details_keyboard(
+            "token",
+            {"id": 101},
+            (False, None),
+            surprise=True,
+        )
+        callbacks = [
+            button.callback_data
+            for row in markup.inline_keyboard
+            for button in row
+        ]
+        self.assertIn("dsurprise:n", callbacks)
+        self.assertIn("hm:discover", callbacks)
+        self.assertNotIn("sback:token", callbacks)
+
 
     async def test_expired_discover_page_button_shows_recovery_message(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
