@@ -122,7 +122,7 @@ async def _render_search_results(
     navigation = []
     if offset > 0:
         navigation.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3sresults:{token}:{offset - SEARCH_LIMIT}"))
-    if offset + len(page) < len(results):
+    if offset + len(page) < len(results) or state.get("has_more"):
         navigation.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3sresults:{token}:{offset + SEARCH_LIMIT}"))
     if navigation:
         rows.append(navigation)
@@ -192,6 +192,12 @@ async def _search_content(
             return
         sessions[token]["results"] = results
         sessions[token]["offset"] = 0
+        sessions[token]["provider_page"] = int(payload.get("page") or 1)
+        sessions[token]["has_more"] = (
+            bool(payload.get("has_next_page"))
+            if content_type == "anime"
+            else int(payload.get("page") or 1) < int(payload.get("total_pages") or 1)
+        )
         await _render_search_results(status, context, sessions[token], token, 0)
     except Exception as exc:
         logger.warning("%s search failed (%s)", content_type, type(exc).__name__)
@@ -943,6 +949,12 @@ async def v3_callback_router(
                 return
             state["results"] = results
             state["offset"] = 0
+            state["provider_page"] = int(payload.get("page") or 1)
+            state["has_more"] = (
+                bool(payload.get("has_next_page"))
+                if content_type == "anime"
+                else int(payload.get("page") or 1) < int(payload.get("total_pages") or 1)
+            )
             await _render_search_results(query.message, context, state, token, 0)
             return
 
@@ -953,6 +965,33 @@ async def v3_callback_router(
             if not state or state.get("user_id") != user_id:
                 await query.edit_message_text("This search expired. Please search again.")
                 return
+            if offset >= len(state.get("results") or []) and state.get("has_more"):
+                next_page = int(state.get("provider_page") or 1) + 1
+                session = context.application.bot_data.get("tmdb_session")
+                payload = (
+                    await search_series(state["query"], page=next_page, session=session)
+                    if state["content_type"] == "series"
+                    else await search_anime(state["query"], page=next_page, session=session)
+                )
+                new_results = payload.get("results") or []
+                existing_ids = {
+                    str(item.get("id")) for item in state["results"]
+                    if isinstance(item, dict) and item.get("id") is not None
+                }
+                state["results"].extend(
+                    item for item in new_results
+                    if not isinstance(item, dict)
+                    or item.get("id") is None
+                    or str(item.get("id")) not in existing_ids
+                )
+                state["provider_page"] = int(payload.get("page") or next_page)
+                state["has_more"] = (
+                    bool(payload.get("has_next_page"))
+                    if state["content_type"] == "anime"
+                    else int(payload.get("page") or next_page) < int(payload.get("total_pages") or next_page)
+                )
+                if not new_results:
+                    state["has_more"] = False
             callback_message = getattr(query, "message", None) or query
             await _render_search_results(callback_message, context, state, token, offset)
             return
