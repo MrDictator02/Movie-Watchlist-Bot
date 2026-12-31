@@ -302,6 +302,31 @@ class PostgresAiringReminderTests(unittest.TestCase):
         anime = next(row for row in history if row[0] == "anime" and row[2] == self.external_id)
         self.assertEqual(anime[5], 1)
 
+    def test_movie_and_bot_update_preferences_are_independent(self):
+        defaults = database.get_user_settings(self.user_id)
+        self.assertTrue(defaults["movie_reminders_enabled"])
+        self.assertTrue(defaults["bot_updates_enabled"])
+        self.assertTrue(database.set_notification_preference(
+            self.user_id, "movie", False
+        ))
+        settings = database.get_user_settings(self.user_id)
+        self.assertFalse(settings["movie_reminders_enabled"])
+        self.assertTrue(settings["bot_updates_enabled"])
+        self.assertFalse(database.set_notification_preference(
+            self.user_id, "updates", False
+        ))
+        settings = database.get_user_settings(self.user_id)
+        self.assertFalse(settings["movie_reminders_enabled"])
+        self.assertFalse(settings["bot_updates_enabled"])
+        self.assertTrue(database.set_notification_preference(
+            self.user_id, "movie", True
+        ))
+        settings = database.get_user_settings(self.user_id)
+        self.assertTrue(settings["movie_reminders_enabled"])
+        self.assertFalse(settings["bot_updates_enabled"])
+        with self.assertRaises(ValueError):
+            database.set_notification_preference(self.user_id, "anime", False)
+
     def test_reminder_preferences_toggle_and_prevent_scheduling(self):
         self.assertTrue(database.get_user_settings(self.user_id)["episode_reminders_enabled"])
         airing_at = datetime.now(timezone.utc) + timedelta(hours=2)
