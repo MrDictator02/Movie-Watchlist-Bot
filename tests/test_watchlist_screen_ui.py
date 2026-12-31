@@ -74,6 +74,36 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[1][0].callback_data, "mv:101:12:0")
         self.assertEqual(rows[2][0].callback_data, "rn:12:0")
 
+    async def test_movie_watchlist_edits_poster_message_caption(self):
+        message = type("Message", (), {
+            "photo": [object()],
+            "edit_caption": AsyncMock(),
+            "edit_text": AsyncMock(),
+        })()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=("Tollywood", [(101, "New Movie", 2025, False)], 1)),
+        ):
+            await bot._show_watchlist(message, 7, 12, edit=True)
+        message.edit_caption.assert_awaited_once()
+        message.edit_text.assert_not_awaited()
+        self.assertIn("Tollywood", message.edit_caption.await_args.kwargs["caption"])
+
+    async def test_selected_movie_edits_poster_message_caption(self):
+        message = type("Message", (), {
+            "photo": [object()],
+            "edit_caption": AsyncMock(),
+            "edit_text": AsyncMock(),
+        })()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=("Tollywood", [(101, "New Movie", 2025, False)], 1)),
+        ):
+            await bot._show_movie_actions(message, 7, 101, 12, 0)
+        message.edit_caption.assert_awaited_once()
+        message.edit_text.assert_not_awaited()
+        self.assertIn("New Movie", message.edit_caption.await_args.kwargs["caption"])
+
     async def test_manage_movie_groups_screen_lists_counts_and_navigation(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         with patch.object(
