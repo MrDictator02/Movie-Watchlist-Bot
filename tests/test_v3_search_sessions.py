@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import call, AsyncMock, patch
 
 import v3_handlers
 
@@ -269,7 +269,11 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
                 type("Update", (), {"callback_query": page_query})(), context
             )
 
-        search.assert_awaited_once_with("Example", page=2, session=None)
+        search.assert_has_awaits([
+            call("Example", page=1, session=None),
+            call("Example", page=2, session=None),
+        ])
+        self.assertEqual(search.await_count, 2)
         self.assertEqual(len(state["results"]), 20)
         self.assertEqual(state["provider_page"], 2)
         self.assertFalse(state["has_more"])
@@ -330,7 +334,11 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
                 type("Update", (), {"callback_query": page_query})(), context
             )
 
-        search.assert_awaited_once_with("Example Anime", page=2, session=None)
+        search.assert_has_awaits([
+            call("Example Anime", page=1, session=None),
+            call("Example Anime", page=2, session=None),
+        ])
+        self.assertEqual(search.await_count, 2)
         self.assertEqual(len(state["results"]), 20)
         self.assertEqual(state["provider_page"], 2)
         self.assertFalse(state["has_more"])
