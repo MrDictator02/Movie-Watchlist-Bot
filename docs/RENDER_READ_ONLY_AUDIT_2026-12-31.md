@@ -66,3 +66,14 @@ Only names were listed. Values were not read. Render's service-level listing doe
 ## Release boundary
 
 No merge to `main`, deployment, production configuration change, production database operation, or reminder scheduling change was performed. Anime and TV-series reminders remain postponed.
+
+
+## Follow-up — test-service isolation confirmation (2026-12-31)
+
+The user explicitly confirmed that all three test-service settings are separate from production:
+
+- `TELEGRAM_BOT_TOKEN`: dedicated test bot token.
+- `TELEGRAM_WEBHOOK_SECRET`: unique test webhook secret.
+- `DATABASE_URL`: separate non-production database.
+
+**Status: the three-setting test isolation gate is cleared for test-environment work.** This status is based on the user's confirmation; the Render connector did not expose secret values and no values were read or recorded. Do not paste credentials into chat. This does not authorize production deployment/configuration changes or destructive database operations. Complete the disposable-database backup/restore rehearsal before destructive or data-changing test scenarios.
