@@ -179,34 +179,71 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             "Choose Series or Anime to open its separate groups."
         )
 
-    async def test_episode_page_does_not_fetch_provider_data_for_unowned_show(self):
+    async def test_season_page_does_not_fetch_provider_data_for_unowned_show(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
-
         with (
-            patch.object(
-                v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)
-            ),
-            patch.object(
-                v3_handlers, "get_series_season", new=AsyncMock()
-            ) as get_season,
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)),
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock()) as get_details,
         ):
-            await v3_handlers._show_episode_page(
-                message, 8, 42, 1, 0, "shows", 0, 0
-            )
-
+            await v3_handlers._show_season_page(message, 8, 42, 0, "series", 0, 0)
         message.edit_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
         )
-        get_season.assert_not_awaited()
+        get_details.assert_not_awaited()
 
-    async def test_episode_callbacks_reject_negative_or_out_of_range_values(self):
+    async def test_season_page_shows_five_seasons_and_toggles_whole_seasons(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        details = {"name": "Example Series", "seasons": [
+            {"season_number": n, "episode_count": n * 10, "name": f"Season {n}"}
+            for n in range(1, 8)
+        ]}
+        with (
+            patch.object(
+                v3_handlers, "_get_owned_show",
+                new=AsyncMock(return_value=("tmdb", 42, "series", 70)),
+            ),
+            patch.object(
+                v3_handlers, "get_series_details",
+                new=AsyncMock(return_value=details),
+            ),
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(return_value=[1, 2]),
+            ),
+        ):
+            await v3_handlers._show_season_page(message, 7, 99, 0, "series", 3, 5)
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("Season progress: 2/7 watched", text)
+        self.assertIn("Season 5 · 50 episodes", text)
+        self.assertNotIn("Episode 1:", text)
+        keyboard = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [button.callback_data for row in keyboard for button in row]
+        self.assertEqual(sum(x.startswith("v3toggle:") for x in callbacks), 5)
+        self.assertIn("v3page:99:5:series:3:5", callbacks)
+
+    async def test_anime_season_page_uses_provider_total_as_single_season(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with (
+            patch.object(
+                v3_handlers, "_get_owned_show",
+                new=AsyncMock(return_value=("anilist", 42, "anime", 24)),
+            ),
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(return_value=[]),
+            ),
+        ):
+            await v3_handlers._show_season_page(message, 7, 99, 0, "anime", 2, 0)
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("Season progress: 0/1 watched", text)
+        self.assertIn("Season 1 · 24 episodes", text)
+
+    async def test_season_callbacks_reject_invalid_values(self):
         invalid_callbacks = (
-            "v3pick:private-token:-1",
-            "v3grp:private-token:-2",
-            "v3page:42:1:-8",
-            "v3page:42:1000:0",
-            "v3toggle:42:1:0:0",
-            "v3toggle:42:1:3:-1",
+            "v3page:42:-5:series:0:0",
+            "v3page:42:5:shows:0:0",
+            "v3toggle:42:1000:0:series:0:0",
+            "v3toggle:42:1:-5:series:0:0",
         )
         for callback_data in invalid_callbacks:
             with self.subTest(callback_data=callback_data):
@@ -224,44 +261,16 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
                     })(),
                 })()
                 with (
-                    patch.object(v3_handlers, "_show_episode_page", new=AsyncMock()) as show_page,
-                    patch.object(v3_handlers, "toggle_episode_watched", new=AsyncMock()) as toggle,
+                    patch.object(v3_handlers, "_show_season_page", new=AsyncMock()) as show_page,
+                    patch.object(v3_handlers, "toggle_season_watched", new=AsyncMock()) as toggle,
                 ):
                     await v3_handlers.v3_callback_router(update, context)
-
                 query.answer.assert_awaited_once()
                 query.edit_message_text.assert_awaited_once_with(
                     "This button is invalid or expired. Please try again."
                 )
                 show_page.assert_not_awaited()
                 toggle.assert_not_awaited()
-
-
-    async def test_episode_page_reuses_shared_tmdb_session(self):
-        message = type("Message", (), {"edit_text": AsyncMock()})()
-        shared_session = object()
-        season = {"name": "Season 1", "episodes": [{"episode_number": 1, "name": "Pilot"}]}
-
-        with (
-            patch.object(
-                v3_handlers, "_get_owned_show",
-                new=AsyncMock(return_value=("tmdb", 42, "series", 1)),
-            ),
-            patch.object(
-                v3_handlers, "get_series_season",
-                new=AsyncMock(return_value=season),
-            ) as get_season,
-            patch.object(
-                v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=[])
-            ),
-        ):
-            await v3_handlers._show_episode_page(
-                message, 7, 99, 1, session=shared_session
-            )
-
-        get_season.assert_awaited_once_with(42, 1, shared_session)
-        self.assertIn("Pilot", message.edit_text.await_args.args[0])
-
 
     async def test_group_selection_rejects_another_users_search_session(self):
         query = type("CallbackQuery", (), {
@@ -295,9 +304,9 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         )
         add_show.assert_not_awaited()
 
-    async def test_episode_callback_rejects_another_users_show(self):
+    async def test_season_callback_rejects_another_users_show(self):
         query = type("CallbackQuery", (), {
-            "data": "v3ep:42:shows:0:0",
+            "data": "v3ep:42:series:0:0",
             "from_user": type("User", (), {"id": 8})(),
             "answer": AsyncMock(),
             "edit_message_text": AsyncMock(),
@@ -309,17 +318,11 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             })(),
         })()
         update = type("Update", (), {"callback_query": query})()
-
         with (
-            patch.object(
-                v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)
-            ),
-            patch.object(
-                v3_handlers, "get_series_details", new=AsyncMock()
-            ) as get_details,
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(return_value=None)),
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock()) as get_details,
         ):
             await v3_handlers.v3_callback_router(update, context)
-
         query.answer.assert_awaited_once()
         query.edit_message_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
@@ -353,24 +356,25 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         show_status.assert_not_awaited()
 
 
-    async def test_episode_toggle_cannot_change_another_users_show(self):
+    async def test_season_toggle_cannot_change_another_users_show(self):
         query = type("CallbackQuery", (), {
-            "data": "v3toggle:42:1:3:0",
+            "data": "v3toggle:42:1:0:series:3:0",
             "from_user": type("User", (), {"id": 8})(),
             "answer": AsyncMock(),
             "edit_message_text": AsyncMock(),
             "message": type("Message", (), {"edit_text": AsyncMock()})(),
         })()
-        context = type("Context", (), {})()
+        context = type("Context", (), {
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
         update = type("Update", (), {"callback_query": query})()
-
         with patch.object(
-            v3_handlers, "toggle_episode_watched",
-            return_value=None,
-        ) as toggle_episode:
+            v3_handlers, "toggle_season_watched", new=AsyncMock(return_value=None)
+        ) as toggle:
             await v3_handlers.v3_callback_router(update, context)
-
-        toggle_episode.assert_called_once_with(8, 42, 1, 3)
+        toggle.assert_awaited_once_with(8, 42, 1)
         query.edit_message_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
         )
