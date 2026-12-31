@@ -144,7 +144,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.assertEqual(result, "added")
 
         rows, total = database.get_library_page(
-            self.user_id, None, "shows", 20, 0
+            self.user_id, None, "anime", 20, 0
         )
         self.assertEqual(total, 1)
         self.assertEqual([row[0] for row in rows], ["anime"])
@@ -201,8 +201,8 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(set(by_type), {"movie", "anime"})
         self.assertEqual(by_type["movie"][1], movie_id)
-        self.assertEqual(by_type["movie"][8], self.group_id)
-        self.assertEqual(by_type["anime"][8], self.show_group_id)
+        self.assertEqual(by_type["movie"][9], self.group_id)
+        self.assertEqual(by_type["anime"][9], self.show_group_id)
 
         movie_rows, movie_total = database.get_library_page(
             self.user_id, None, "movie", 20, 0
