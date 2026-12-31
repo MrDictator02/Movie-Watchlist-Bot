@@ -432,9 +432,84 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         callbacks = [button.callback_data for button in buttons]
         self.assertEqual(labels.count("↔ Move"), 1)
         self.assertIn("📚 View Seasons", labels)
+        self.assertIn("🗑 Remove", labels)
         self.assertIn("⚙️ Status", labels)
         self.assertIn("v3ep:42:series:0:0", callbacks)
+        self.assertIn("v3rm:42:series:0:0", callbacks)
         self.assertIn("v3move:42:series:0:0", callbacks)
+
+    async def test_series_and_anime_remove_confirmation_is_category_specific(self):
+        show = (42, 3, "tmdb", "series", 7001, "Example Series", 2024, None, "watching", 62)
+        for category, title in (("series", "Example Series"), ("anime", "Example Anime")):
+            with self.subTest(category=category):
+                query = type("CallbackQuery", (), {
+                    "data": f"v3rm:42:{category}:3:0",
+                    "from_user": type("User", (), {"id": 7})(),
+                    "answer": AsyncMock(),
+                    "edit_message_text": AsyncMock(),
+                })()
+                update = type("Update", (), {"callback_query": query})()
+                context = type("Context", (), {})()
+                category_show = (*show[:3], category, *show[4:5], title, *show[6:])
+                with patch.object(
+                    v3_handlers.asyncio, "to_thread",
+                    new=AsyncMock(side_effect=[category_show, (3, "Drama")]),
+                ):
+                    await v3_handlers.v3_callback_router(update, context)
+                rendered = query.edit_message_text.await_args.args[0]
+                self.assertIn(f"Remove {category.title()}?", rendered)
+                self.assertIn(f"remove {title} from Drama", rendered)
+                markup = query.edit_message_text.await_args.kwargs["reply_markup"]
+                buttons = [button for row in markup.inline_keyboard for button in row]
+                self.assertIn("🗑️ Yes, Remove", [button.text for button in buttons])
+                self.assertIn("❌ Cancel", [button.text for button in buttons])
+                self.assertIn(f"lib:{category}:3:0", [button.callback_data for button in buttons])
+
+    async def test_confirmed_series_removal_shows_success_only_after_delete(self):
+        show = (42, 3, "tmdb", "series", 7001, "Example Series", 2024, None, "watching", 62)
+        query = type("CallbackQuery", (), {
+            "data": "v3rmc:42:series:3:3:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        update = type("Update", (), {"callback_query": query})()
+        context = type("Context", (), {})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(side_effect=[show, (3, "Drama"), True]),
+        ) as run_in_thread:
+            await v3_handlers.v3_callback_router(update, context)
+        rendered = query.edit_message_text.await_args.args[0]
+        self.assertIn("Series Removed Successfully", rendered)
+        self.assertIn("Example Series has been removed from Drama", rendered)
+        callbacks = [
+            button.callback_data
+            for row in query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("lib:series:3:0", callbacks)
+        self.assertIn("hm:home", callbacks)
+        self.assertIs(run_in_thread.await_args_list[2].args[0], v3_handlers.remove_tracked_show)
+        self.assertEqual(run_in_thread.await_args_list[2].args[1:], (7, 42))
+
+    async def test_remove_confirmation_rejects_item_moved_to_another_group(self):
+        moved_show = (42, 5, "tmdb", "series", 7001, "Example Series", 2024, None, "watching", 62)
+        query = type("CallbackQuery", (), {
+            "data": "v3rmc:42:series:3:3:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        update = type("Update", (), {"callback_query": query})()
+        context = type("Context", (), {})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=moved_show),
+        ) as run_in_thread:
+            await v3_handlers.v3_callback_router(update, context)
+        self.assertIn("Nothing was removed", query.edit_message_text.await_args.args[0])
+        self.assertEqual(run_in_thread.await_count, 1)
 
     async def test_library_rows_do_not_offer_episode_level_controls(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
