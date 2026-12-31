@@ -508,6 +508,11 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
 
 
 async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.effective_message is None or update.effective_user is None:
+        return
+    reply = update.effective_message.reply_to_message
+    if not reply:
+        return
     pending_key = None
     pending = None
     for key in (
@@ -517,13 +522,10 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
         "pending_category_group_create",
     ):
         candidate = context.user_data.get(key)
-        if candidate:
+        if candidate and reply.message_id == candidate.get("prompt_message_id"):
             pending_key, pending = key, candidate
             break
-    if not pending or update.effective_message is None or update.effective_user is None:
-        return
-    reply = update.effective_message.reply_to_message
-    if not reply or reply.message_id != pending.get("prompt_message_id"):
+    if not pending:
         return
     context.user_data.pop(pending_key, None)
     group_type = str(pending.get("content_type") or "movie")
