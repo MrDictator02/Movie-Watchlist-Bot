@@ -52,7 +52,7 @@ from database import (
     toggle_watched,
 )
 from tmdb import discover_movies, format_movie, get_movie_details, get_movie_genres, get_random_popular_movie, search_movie
-from v3_handlers import anime_command, episode_command, history_command, library_command, series_command, shows_command, v3_callback_router
+from v3_handlers import anime_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 from telegram_security import is_valid_callback_data
 
@@ -1939,7 +1939,6 @@ def main() -> None:
     application.add_handler(CommandHandler("shows", shows_command))
     application.add_handler(CommandHandler("library", library_command))
     application.add_handler(CommandHandler("history", history_command))
-    application.add_handler(CommandHandler("episode", episode_command))
     application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
