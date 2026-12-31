@@ -32,6 +32,7 @@ from telegram.ext import (
 
 from database import (
     add_movie,
+    add_tracked_show,
     close_pool,
     create_group,
     delete_group,
@@ -586,14 +587,79 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
         created = await asyncio.to_thread(
             create_group, update.effective_user.id, new_name, group_type
         )
-        if created:
+        token = str(pending.get("token") or "")
+        state = context.user_data.get("v3_search_sessions", {}).get(token) if token else None
+        item = state.get("selected") if state and state.get("user_id") == update.effective_user.id else None
+        if not created:
+            markup = InlineKeyboardMarkup([
+                [InlineKeyboardButton(
+                    "⬅️ Back to Group Selection",
+                    callback_data=f"v3save:{token}",
+                )],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ]) if item else InlineKeyboardMarkup([
+                [InlineKeyboardButton(f"Back to {group_type.title()} Groups", callback_data=f"v3groups:{group_type}")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ])
             await update.effective_message.reply_text(
-                f"✅ Created {group_type.title()} group '{new_name}'."
+                f"ℹ️ A {group_type} group named '{new_name}' already exists.",
+                reply_markup=markup,
             )
-        else:
+            return
+        group_id, group_name = created
+        if item:
+            if group_type == "series":
+                title = str(item.get("name") or "Unknown")
+                release_date = str(item.get("first_air_date") or "")
+                year = int(release_date[:4]) if release_date[:4].isdigit() else None
+                total_episodes = item.get("number_of_episodes")
+                total_seasons = item.get("number_of_seasons")
+                poster = item.get("poster_path")
+                provider = "tmdb"
+            else:
+                title = str(item.get("title", {}).get("english") or item.get("title", {}).get("romaji") or "Unknown")
+                start_date = item.get("startDate") or {}
+                year = start_date.get("year") if isinstance(start_date, dict) else None
+                total_episodes = item.get("episodes")
+                total_seasons = 1 if total_episodes is not None else None
+                cover = item.get("coverImage") or {}
+                poster = cover.get("large") if isinstance(cover, dict) else None
+                provider = "anilist"
+            result, existing_group = await asyncio.to_thread(
+                add_tracked_show,
+                update.effective_user.id,
+                group_id,
+                provider,
+                group_type,
+                int(item.get("id") or 0),
+                title,
+                int(year) if year else None,
+                poster,
+                int(total_episodes) if total_episodes is not None else None,
+                int(total_seasons) if total_seasons is not None else None,
+            )
+            if result != "added":
+                await asyncio.to_thread(delete_group, update.effective_user.id, group_id, group_type)
+                await update.effective_message.reply_text(
+                    f"❌ {title} could not be added to '{group_name}'. "
+                    f"It may already be saved in '{existing_group or 'another group'}'."
+                )
+                return
             await update.effective_message.reply_text(
-                f"ℹ️ A {group_type} group named '{new_name}' already exists."
+                f"✅ {title} added to {group_type.title()} → '{group_name}'.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton(f"📂 Open {group_type.title()} Group", callback_data=f"lib:{group_type}:{group_id}:0")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
             )
+            return
+        await update.effective_message.reply_text(
+            f"✅ Created {group_type.title()} group '{group_name}'.",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton(f"Back to {group_type.title()} Groups", callback_data=f"v3groups:{group_type}")],
+                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+            ]),
+        )
         return
     group_id = int(pending["group_id"])
     result = await asyncio.to_thread(
