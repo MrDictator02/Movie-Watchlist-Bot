@@ -55,6 +55,88 @@ def _session_token(sessions: dict[str, dict[str, Any]]) -> str:
             return token
 
 
+
+async def _render_search_results(
+    message: Any,
+    context: ContextTypes.DEFAULT_TYPE,
+    state: dict[str, Any],
+    token: str,
+    offset: int,
+) -> None:
+    """Render one five-result page while retaining the complete provider result set."""
+    results = state.get("results") or []
+    if not results:
+        await message.edit_text(f"No {state['content_type']} results found for: {state['query']}")
+        return
+    last_offset = ((len(results) - 1) // SEARCH_LIMIT) * SEARCH_LIMIT
+    offset = max(0, min(int(offset), last_offset))
+    offset = (offset // SEARCH_LIMIT) * SEARCH_LIMIT
+    state["offset"] = offset
+    page = results[offset:offset + SEARCH_LIMIT]
+    content_type = state["content_type"]
+    session = context.application.bot_data.get("tmdb_session")
+
+    if content_type == "series":
+        async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
+            try:
+                details = await get_series_details(int(item.get("id") or 0), session)
+                return {**item, **details}
+            except Exception:
+                return item
+        page = await asyncio.gather(*(enrich_series(item) for item in page))
+    else:
+        page = await enrich_anime_results(page, session=session)
+    state["results"][offset:offset + len(page)] = page
+
+    rows = []
+    for index, item in enumerate(page, start=offset):
+        if content_type == "series":
+            title = str(item.get("name") or "Unknown")
+            first_air = str(item.get("first_air_date") or "")
+            year = first_air[:4] if first_air[:4].isdigit() else "Year unknown"
+            seasons = item.get("number_of_seasons")
+            episodes = item.get("number_of_episodes")
+            season_text = f"{seasons}S" if seasons is not None and int(seasons) > 0 else "S?"
+            episode_text = f"{episodes}E" if episodes is not None and int(episodes) > 0 else "E?"
+            label = f"{title[:35]} ({year}) · {season_text}/{episode_text}"
+        else:
+            title = anime_title(item)
+            start_date = item.get("startDate") or {}
+            year = start_date.get("year") if isinstance(start_date, dict) else None
+            episodes = item.get("episodes")
+            episode_text = f"{int(episodes)}E" if episodes is not None and str(episodes).isdigit() and int(episodes) > 0 else "?E"
+            if episode_text == "?E":
+                aired_episodes = item.get("aired_episodes")
+                if aired_episodes is not None and str(aired_episodes).isdigit() and int(aired_episodes) > 0:
+                    episode_text = f"~{int(aired_episodes)}E"
+            label = f"{title[:35]} ({year or '????'}) · 1S*/{episode_text}"
+        rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
+
+    navigation = []
+    if offset > 0:
+        navigation.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3sresults:{token}:{offset - SEARCH_LIMIT}"))
+    if offset + len(page) < len(results):
+        navigation.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3sresults:{token}:{offset + SEARCH_LIMIT}"))
+    if navigation:
+        rows.append(navigation)
+    rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
+
+    results_text = f"🔎 {content_type.title()} results for: {state['query']} (page {offset // SEARCH_LIMIT + 1})\nChoose the correct title:"
+    if content_type == "anime":
+        results_text += "\nS = tracked season, E = episodes. ~E means latest verified aired episode, not the final total. AniList totals are preferred; Simkl (if configured) or Tenrai episode history fills missing ongoing counts. 1S* is one tracking bucket."
+        sources = [item["episode_source_url"] for item in page if item.get("episode_source_url")]
+        if sources:
+            results_text += "\n" + "\n".join(f"Episode source: {url}" for url in sources)
+    else:
+        results_text += "\nS = seasons · E = episodes."
+
+    if getattr(message, "photo", None):
+        await message.delete()
+        await message.reply_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
+    else:
+        await message.edit_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
+
+
 async def _search_content(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -94,57 +176,9 @@ async def _search_content(
                 ]),
             )
             return
-        visible_results = results[:SEARCH_LIMIT]
-        if content_type == "series":
-            async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
-                try:
-                    details = await get_series_details(
-                        int(item.get("id") or 0), session
-                    )
-                    return {**item, **details}
-                except Exception:
-                    return item
-            visible_results = await asyncio.gather(
-                *(enrich_series(item) for item in visible_results)
-            )
-        else:
-            visible_results = await enrich_anime_results(visible_results, session=session)
-        sessions[token]["results"] = visible_results
-        rows = []
-        for index, item in enumerate(visible_results):
-            if content_type == "series":
-                title = str(item.get("name") or "Unknown")
-                first_air = str(item.get("first_air_date") or "")
-                year = first_air[:4] if first_air[:4].isdigit() else "Year unknown"
-                seasons = item.get("number_of_seasons")
-                episodes = item.get("number_of_episodes")
-                season_text = f"{seasons}S" if seasons is not None and int(seasons) > 0 else "S?"
-                episode_text = f"{episodes}E" if episodes is not None and int(episodes) > 0 else "E?"
-                label = f"{title[:35]} ({year}) · {season_text}/{episode_text}"
-            else:
-                title = anime_title(item)
-                start_date = item.get("startDate") or {}
-                year = start_date.get("year") if isinstance(start_date, dict) else None
-                episodes = item.get("episodes")
-                episode_text = f"{int(episodes)}E" if episodes is not None and str(episodes).isdigit() and int(episodes) > 0 else "?E"
-                if episode_text == "?E":
-                    aired_episodes = item.get("aired_episodes")
-                    if aired_episodes is not None and str(aired_episodes).isdigit() and int(aired_episodes) > 0:
-                        episode_text = f"~{int(aired_episodes)}E"
-                # AniList gives an overall episode total, not dependable season boundaries.
-                # Keep the single provider-defined tracking bucket explicit as 1S*.
-                tracked_season_text = "1S*"
-                label = f"{title[:35]} ({year or '????'}) · {tracked_season_text}/{episode_text}"
-            rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
-        rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
-        await status.edit_text(
-            (
-                f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:"
-                + ("\nS = tracked season, E = episodes. ~E means latest verified aired episode, not the final total. AniList totals are preferred; Simkl (if configured) or Tenrai episode history fills missing ongoing counts. 1S* is one tracking bucket." if content_type == "anime" else "\nS = seasons · E = episodes.")
-                + ("\n" + "\n".join(f"Simkl source: {item['episode_source_url']}" for item in visible_results if item.get("episode_source_url")) if content_type == "anime" and any(item.get("episode_source_url") for item in visible_results) else "")
-            ),
-            reply_markup=InlineKeyboardMarkup(rows),
-        )
+        sessions[token]["results"] = results
+        sessions[token]["offset"] = 0
+        await _render_search_results(status, context, sessions[token], token, 0)
     except Exception:
         # Keep provider details out of Telegram; retain the query for a safe retry.
         await status.edit_text(
@@ -884,16 +918,19 @@ async def v3_callback_router(
             if not results:
                 await query.edit_message_text(f"No {content_type} results found for: {state['query']}")
                 return
-            state["results"] = results[:SEARCH_LIMIT]
-            rows = []
-            for index, item in enumerate(state["results"]):
-                title = str(item.get("name") or "Unknown") if content_type == "series" else anime_title(item)
-                rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
-            rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
-            await query.edit_message_text(
-                f"🔎 {content_type.title()} results for: {state['query']}\nChoose the correct title:",
-                reply_markup=InlineKeyboardMarkup(rows),
-            )
+            state["results"] = results
+            state["offset"] = 0
+            await _render_search_results(query.message, context, state, token, 0)
+            return
+
+        if action == "v3sresults" and len(data) == 3:
+            token = data[1]
+            offset = _callback_int(data[2], maximum=1_000_000)
+            state = _sessions(context).get(token)
+            if not state or state.get("user_id") != user_id:
+                await query.edit_message_text("This search expired. Please search again.")
+                return
+            await _render_search_results(query.message, context, state, token, offset)
             return
 
         if action == "v3results" and len(data) == 2:
@@ -902,22 +939,9 @@ async def v3_callback_router(
             if not state or state.get("user_id") != user_id:
                 await query.edit_message_text("This search expired. Please search again.")
                 return
-            rows = []
-            for index, item in enumerate(state["results"]):
-                title = str(item.get("name") or "Unknown") if state["content_type"] == "series" else anime_title(item)
-                rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
-            rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
-            results_text = f"🔎 {state['content_type'].title()} results for: {state['query']}\nChoose the correct title:"
-            callback_message = getattr(query, "message", None)
-            if callback_message is not None and getattr(callback_message, "photo", None):
-                await callback_message.delete()
-                await callback_message.reply_text(
-                    results_text, reply_markup=InlineKeyboardMarkup(rows)
-                )
-            else:
-                await query.edit_message_text(
-                    results_text, reply_markup=InlineKeyboardMarkup(rows)
-                )
+            await _render_search_results(
+                query.message, context, state, token, state.get("offset", 0)
+            )
             return
 
         if action == "v3detail" and len(data) == 2:
@@ -942,7 +966,7 @@ async def v3_callback_router(
             return
 
         if action == "v3pick" and len(data) == 3:
-            token, index = data[1], _callback_int(data[2], maximum=SEARCH_LIMIT - 1)
+            token, index = data[1], _callback_int(data[2], maximum=1_000_000)
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
                 await query.edit_message_text("This search expired. Please search again.")
