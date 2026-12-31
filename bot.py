@@ -1424,7 +1424,9 @@ async def callback_router(
                 "━━━━━━━━━━━━━━━━━━\n"
                 "Save movies, TV series and anime in separate watchlists. Track movie watches and season-level Series/Anime progress.\n\n"
                 "Features: Search, Discover, Groups, Favourites, History and Notifications.\n\n"
-                "Help: Use the Home menu to open Search, Discover, My Library or Settings.",
+                "Help: Use the Home menu to open Search, Discover, My Library or Settings.\\n\\n"
+                "Movie and TV metadata and images are provided by The Movie Database (TMDB).\\n"
+                "This product uses the TMDB API but is not endorsed or certified by TMDB.",
                 InlineKeyboardMarkup([
                     [InlineKeyboardButton(
                         "📖 Help & Commands",
