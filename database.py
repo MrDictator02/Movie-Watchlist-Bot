@@ -1083,18 +1083,15 @@ def add_tracked_show(
             new_show_id = int(inserted[0])
             conn.execute(
                 """
-                INSERT INTO episode_progress
-                    (user_id, tracked_show_id, season_number, episode_number,
-                     watched, watched_at)
-                SELECT user_id, %s, season_number, episode_number, TRUE, watched_at
-                FROM episode_watch_history
+                INSERT INTO season_progress
+                    (user_id, tracked_show_id, season_number, watched, watched_at)
+                SELECT user_id, %s, season_number, TRUE, watched_at
+                FROM season_watch_history
                 WHERE user_id = %s
                   AND provider = %s
                   AND content_type = %s
                   AND external_id = %s
-                ON CONFLICT (
-                    user_id, tracked_show_id, season_number, episode_number
-                ) DO NOTHING
+                ON CONFLICT (user_id, tracked_show_id, season_number) DO NOTHING
                 """,
                 (new_show_id, user_id, provider, content_type, int(external_id)),
             )
