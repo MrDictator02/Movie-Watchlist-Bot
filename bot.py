@@ -439,9 +439,7 @@ async def _show_group_menu(
     markup = _group_keyboard(groups, back_callback=back_callback)
     help_text = (
         intro
-        + "\n\nCreate: /newgroup Tollywood"
-        + "\nRename: /renamegroup movies Old Name | New Name"
-        + "\nDelete: /deletegroup Tollywood"
+        + "\nManage groups with /newgroup, /renamegroup or /deletegroup."
     )
     if edit:
         await message.edit_text(help_text, reply_markup=markup)
