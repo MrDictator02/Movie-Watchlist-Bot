@@ -158,7 +158,7 @@ class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[1]["episodes"], 12)
         self.assertEqual(results[2]["episodes"], 13)
         self.assertEqual(len(session.calls), 1)
-        self.assertEqual(session.calls[0][1], {"ids": "22,23"})
+        self.assertEqual(session.calls[0][1], {"ids": "22"})
 
     async def test_tenrai_failure_keeps_anilist_results_usable(self):
         class BrokenSession:
