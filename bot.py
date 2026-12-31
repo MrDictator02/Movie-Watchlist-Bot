@@ -880,7 +880,10 @@ async def _parse_group_scope(args: list[str]) -> tuple[str, str]:
     values = list(args)
     group_type = "movie"
     if values and values[0].lower() in {"movie", "movies", "show", "shows", "series", "anime"}:
-        group_type = "shows" if values.pop(0).lower() in {"show", "shows", "series", "anime"} else "movie"
+        scope = values.pop(0).lower()
+        if scope in {"show", "shows"}:
+            raise ValueError("Use series or anime; those groups are separate.")
+        group_type = "movie" if scope in {"movie", "movies"} else scope
     return group_type, " ".join(values).strip()
 
 
@@ -892,7 +895,7 @@ async def newgroup_command(
         name = validate_group_name(raw_name)
     except ValueError as exc:
         await update.effective_message.reply_text(
-            f"{exc}\nUsage: /newgroup [movies|shows] group name"
+            f"{exc}\nUsage: /newgroup [movies|series|anime] group name"
         )
         return
     try:
@@ -903,7 +906,7 @@ async def newgroup_command(
         logger.exception("Could not create a watchlist group")
         await update.effective_message.reply_text("❌ Could not create the group. Please try again.")
         return
-    label = "Series & Anime" if group_type == "shows" else "Movies"
+    label = group_type.title() if group_type in {"series", "anime"} else "Movies"
     if created is None:
         await update.effective_message.reply_text(
             f"ℹ️ A {label} group named '{name}' already exists."
@@ -920,7 +923,7 @@ async def renamegroup_command(
     raw = " ".join(context.args or [])
     if "|" not in raw:
         await update.effective_message.reply_text(
-            "Usage: /renamegroup [movies|shows] old group name | new group name"
+            "Usage: /renamegroup [movies|series|anime] old group name | new group name"
         )
         return
     left, new_name = (part.strip() for part in raw.split("|", 1))
@@ -952,7 +955,7 @@ async def deletegroup_command(
     group_type, raw_name = await _parse_group_scope(context.args or [])
     if not raw_name:
         await update.effective_message.reply_text(
-            "Usage: /deletegroup [movies|shows] group name\nItems move to that section's General group."
+            "Usage: /deletegroup [movies|series|anime] group name\nItems move to that section's General group."
         )
         return
     group = await asyncio.to_thread(find_group, update.effective_user.id, raw_name, group_type)
@@ -1781,7 +1784,7 @@ async def callback_router(
         if action == "dg" and len(data) in {2, 3}:
             group_type = data[1] if len(data) == 3 else "movie"
             group_id = _callback_int(data[2] if len(data) == 3 else data[1], minimum=1, maximum=9_223_372_036_854_775_807)
-            if group_type not in {"movie", "shows"}:
+            if group_type not in {"movie", "series", "anime"}:
                 raise ValueError("Invalid group section")
             success, moved_count, group_name = await asyncio.to_thread(
                 delete_group, user_id, group_id, group_type
