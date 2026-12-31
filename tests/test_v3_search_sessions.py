@@ -107,5 +107,37 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(token_factory.call_count, 2)
 
 
+    async def test_anime_search_uses_tenrai_fallback_and_keeps_tracking_season_marker(self):
+        status = type("Status", (), {"edit_text": AsyncMock()})()
+        message = type("Message", (), {"reply_text": AsyncMock(return_value=status)})()
+        update = type("Update", (), {
+            "effective_user": type("User", (), {"id": 7})(),
+            "effective_message": message,
+        })()
+        context = type("Context", (), {
+            "args": ["Example"],
+            "user_data": {},
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
+        anime = {
+            "id": 1, "idMal": 21, "episodes": 24,
+            "title": {"english": "Example Anime"}, "startDate": {"year": 2024},
+        }
+        with (
+            patch.object(v3_handlers, "search_anime", new=AsyncMock(return_value={"results": [anime]})),
+            patch.object(v3_handlers, "enrich_anime_results", new=AsyncMock(return_value=[anime])) as enrich,
+        ):
+            await v3_handlers.anime_command(update, context)
+        enrich.assert_awaited_once()
+        labels = [
+            button.text for row in status.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertTrue(any("1S*/24E" in label for label in labels))
+        self.assertIn("Tenrai (MyAnimeList) fills missing episode totals", status.edit_text.await_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()
