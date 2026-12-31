@@ -124,6 +124,7 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'plan_to_watch'
                     CHECK (status IN ('plan_to_watch', 'watching', 'completed', 'on_hold', 'dropped')),
                 total_episodes INTEGER CHECK (total_episodes IS NULL OR total_episodes >= 0),
+                total_seasons INTEGER CHECK (total_seasons IS NULL OR total_seasons >= 0),
                 airing_schedule_checked_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -141,6 +142,11 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute("""
+            ALTER TABLE tracked_shows
+            ADD COLUMN IF NOT EXISTS total_seasons INTEGER
+            CHECK (total_seasons IS NULL OR total_seasons >= 0)
+        """)
         conn.execute(
             """
             CREATE INDEX IF NOT EXISTS tracked_shows_user_group_created_idx
@@ -236,6 +242,50 @@ def init_db() -> None:
                     REFERENCES tracked_shows (user_id, id)
                     ON DELETE CASCADE
             )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS season_progress (
+                user_id BIGINT NOT NULL,
+                tracked_show_id BIGINT NOT NULL,
+                season_number INTEGER NOT NULL CHECK (season_number >= 0),
+                watched BOOLEAN NOT NULL DEFAULT TRUE,
+                watched_at TIMESTAMPTZ,
+                PRIMARY KEY (user_id, tracked_show_id, season_number),
+                CONSTRAINT season_progress_show_owner_fkey
+                    FOREIGN KEY (user_id, tracked_show_id)
+                    REFERENCES tracked_shows (user_id, id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS season_progress_show_watched_idx
+            ON season_progress (user_id, tracked_show_id, watched)
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS season_watch_history (
+                user_id BIGINT NOT NULL,
+                provider TEXT NOT NULL,
+                content_type TEXT NOT NULL CHECK (content_type IN ('series', 'anime')),
+                external_id BIGINT NOT NULL CHECK (external_id > 0),
+                title TEXT NOT NULL,
+                release_year INTEGER,
+                poster_path TEXT,
+                season_number INTEGER NOT NULL CHECK (season_number >= 0),
+                watched_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, provider, content_type, external_id, season_number)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS season_watch_history_user_watched_idx
+            ON season_watch_history (user_id, watched_at DESC)
             """
         )
         conn.execute(
@@ -1623,6 +1673,96 @@ def get_episode_progress(
     return int(row[0]), int(row[1]) if row[1] is not None else None
 
 
+
+def list_watched_seasons(
+    user_id: int,
+    tracked_show_id: int,
+) -> list[int] | None:
+    """Return watched season numbers; None means the show is not owned."""
+    with get_connection() as conn:
+        owner = conn.execute(
+            "SELECT id FROM tracked_shows WHERE user_id = %s AND id = %s",
+            (user_id, tracked_show_id),
+        ).fetchone()
+        if not owner:
+            return None
+        rows = conn.execute(
+            """
+            SELECT season_number FROM season_progress
+            WHERE user_id = %s AND tracked_show_id = %s AND watched = TRUE
+            ORDER BY season_number
+            """,
+            (user_id, tracked_show_id),
+        ).fetchall()
+    return [int(row[0]) for row in rows]
+
+
+def toggle_season_watched(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+) -> bool | None:
+    """Toggle an entire season; return None when the show is not user-owned."""
+    season_number = int(season_number)
+    if season_number < 0:
+        raise ValueError("Season number must be >= 0.")
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO season_progress
+                (user_id, tracked_show_id, season_number, watched, watched_at)
+            SELECT s.user_id, s.id, %s, TRUE, CURRENT_TIMESTAMP
+            FROM tracked_shows AS s
+            WHERE s.user_id = %s AND s.id = %s
+            ON CONFLICT (user_id, tracked_show_id, season_number)
+            DO UPDATE SET
+                watched = NOT season_progress.watched,
+                watched_at = CASE
+                    WHEN NOT season_progress.watched THEN CURRENT_TIMESTAMP
+                    ELSE NULL
+                END
+            RETURNING watched
+            """,
+            (season_number, user_id, tracked_show_id),
+        ).fetchone()
+        if not row:
+            return None
+        watched = bool(row[0])
+        if watched:
+            conn.execute(
+                """
+                INSERT INTO season_watch_history
+                    (user_id, provider, content_type, external_id, title,
+                     release_year, poster_path, season_number, watched_at)
+                SELECT s.user_id, s.provider, s.content_type, s.external_id,
+                       s.title, s.release_year, s.poster_path, %s, CURRENT_TIMESTAMP
+                FROM tracked_shows AS s
+                WHERE s.user_id = %s AND s.id = %s
+                ON CONFLICT (user_id, provider, content_type, external_id, season_number)
+                DO UPDATE SET watched_at = EXCLUDED.watched_at,
+                              title = EXCLUDED.title,
+                              release_year = EXCLUDED.release_year,
+                              poster_path = EXCLUDED.poster_path
+                """,
+                (season_number, user_id, tracked_show_id),
+            )
+        else:
+            conn.execute(
+                """
+                DELETE FROM season_watch_history AS h
+                USING tracked_shows AS s
+                WHERE s.user_id = %s AND s.id = %s
+                  AND h.user_id = s.user_id
+                  AND h.provider = s.provider
+                  AND h.content_type = s.content_type
+                  AND h.external_id = s.external_id
+                  AND h.season_number = %s
+                """,
+                (user_id, tracked_show_id, season_number),
+            )
+    return watched
+
+
 def list_watched_episodes(
     user_id: int,
     tracked_show_id: int,
@@ -2054,10 +2194,10 @@ def get_library_page(
                     s.status,
                     (
                         SELECT COUNT(*)::INTEGER
-                        FROM episode_progress AS ep
-                        WHERE ep.user_id = s.user_id
-                          AND ep.tracked_show_id = s.id
-                          AND ep.watched = TRUE
+                        FROM season_progress AS sp
+                        WHERE sp.user_id = s.user_id
+                          AND sp.tracked_show_id = s.id
+                          AND sp.watched = TRUE
                     ) AS watched_count,
                     s.total_episodes,
                     g.name AS group_name,
