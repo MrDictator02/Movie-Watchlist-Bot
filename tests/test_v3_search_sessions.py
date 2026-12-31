@@ -280,6 +280,67 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertIn(f"v3pick:{token}:10", callbacks)
         self.assertIn(f"v3pick:{token}:14", callbacks)
+ 
+    async def test_anime_search_fetches_next_anilist_page_when_local_results_are_exhausted(self):
+        status = type("Status", (), {"edit_text": AsyncMock()})()
+        message = type("Message", (), {"reply_text": AsyncMock(return_value=status)})()
+        update = type("Update", (), {
+            "effective_user": type("User", (), {"id": 7})(),
+            "effective_message": message,
+        })()
+        context = type("Context", (), {
+            "args": ["Example Anime"],
+            "user_data": {},
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        first_page = {
+            "page": 1, "has_next_page": True,
+            "results": [
+                {"id": i, "title": {"english": f"Anime {i}"}, "episodes": 12}
+                for i in range(10)
+            ],
+        }
+        second_page = {
+            "page": 2, "has_next_page": False,
+            "results": [
+                {"id": i, "title": {"english": f"Anime {i}"}, "episodes": 12}
+                for i in range(10, 20)
+            ],
+        }
+
+        async def enrich(items, session=None):
+            return items
+
+        with (
+            patch.object(v3_handlers, "search_anime", new=AsyncMock(side_effect=[first_page, second_page])) as search,
+            patch.object(v3_handlers, "enrich_anime_results", new=AsyncMock(side_effect=enrich)),
+        ):
+            await v3_handlers.anime_command(update, context)
+            token, state = next(iter(context.user_data["v3_search_sessions"].items()))
+            self.assertTrue(state["has_more"])
+            page_message = type("PageMessage", (), {"photo": None, "edit_text": AsyncMock()})()
+            page_query = type("CallbackQuery", (), {
+                "data": f"v3sresults:{token}:10",
+                "from_user": type("User", (), {"id": 7})(),
+                "answer": AsyncMock(),
+                "message": page_message,
+                "edit_message_text": AsyncMock(),
+            })()
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": page_query})(), context
+            )
+
+        search.assert_awaited_once_with("Example Anime", page=2, session=None)
+        self.assertEqual(len(state["results"]), 20)
+        self.assertEqual(state["provider_page"], 2)
+        self.assertFalse(state["has_more"])
+        callbacks = [
+            button.callback_data
+            for row in page_message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn(f"v3pick:{token}:10", callbacks)
+        self.assertIn(f"v3pick:{token}:14", callbacks)
 
 
 if __name__ == "__main__":
