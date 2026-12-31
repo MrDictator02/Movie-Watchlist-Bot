@@ -55,6 +55,7 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         )
 
         url, payload = session.calls[0]
+        self.assertIn("idMal", payload["query"])
         self.assertEqual(url, anilist.ANILIST_URL)
         self.assertEqual(payload["variables"], {
             "search": "Example Anime",
