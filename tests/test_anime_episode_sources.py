@@ -4,6 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+import anime_episode_sources
 from anime_episode_sources import (
     get_simkl_aired_episode_count,
     get_tenrai_aired_episode_count,
@@ -72,6 +73,26 @@ class FakeTenraiSession:
 
 
 class AnimeEpisodeSourceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        anime_episode_sources._episode_cache.clear()
+
+    def test_episode_cache_is_bounded_and_evicts_least_recently_used(self):
+        cache = anime_episode_sources._episode_cache
+        original_limit = anime_episode_sources._CACHE_MAX_ENTRIES
+        try:
+            anime_episode_sources._CACHE_MAX_ENTRIES = 2
+            anime_episode_sources._store("tenrai", 1, {"count": 10})
+            anime_episode_sources._store("tenrai", 2, {"count": 20})
+            self.assertEqual(anime_episode_sources._cached("tenrai", 1), {"count": 10})
+            anime_episode_sources._store("tenrai", 3, {"count": 30})
+            self.assertEqual(len(cache), 2)
+            self.assertIs(anime_episode_sources._cached("tenrai", 2), anime_episode_sources._MISSING)
+            self.assertEqual(anime_episode_sources._cached("tenrai", 1), {"count": 10})
+            self.assertEqual(anime_episode_sources._cached("tenrai", 3), {"count": 30})
+        finally:
+            anime_episode_sources._CACHE_MAX_ENTRIES = original_limit
+            cache.clear()
+
     async def test_simkl_counts_only_aired_regular_episodes(self):
         session = FakeSimklSession()
         with patch.dict(os.environ, {"SIMKL_CLIENT_ID": "test-client"}):
