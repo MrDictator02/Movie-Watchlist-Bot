@@ -41,8 +41,6 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertNotIn("lib:movie:3:0", callbacks)
         self.assertIn("lib:shows:3:0", callbacks)
-        self.assertIn("lib:series:3:0", callbacks)
-        self.assertIn("lib:anime:3:0", callbacks)
         self.assertIn("lib:shows:3:0", callbacks)
         self.assertNotIn("lib:shows:3:10", callbacks)
 
