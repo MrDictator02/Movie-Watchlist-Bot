@@ -390,9 +390,17 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS user_settings (
                 user_id BIGINT PRIMARY KEY,
                 episode_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                movie_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                bot_updates_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
             """
+        )
+        conn.execute(
+            "ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS movie_reminders_enabled BOOLEAN NOT NULL DEFAULT TRUE"
+        )
+        conn.execute(
+            "ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS bot_updates_enabled BOOLEAN NOT NULL DEFAULT TRUE"
         )
         conn.execute(
             """
@@ -2328,13 +2336,52 @@ def update_tracked_show_totals(
 
 
 def get_user_settings(user_id: int) -> dict[str, bool]:
-    """Return persisted preferences; reminders stay enabled for existing users."""
+    """Return independent notification preferences."""
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT episode_reminders_enabled FROM user_settings WHERE user_id = %s",
+            """
+            SELECT episode_reminders_enabled, movie_reminders_enabled,
+                   bot_updates_enabled
+            FROM user_settings WHERE user_id = %s
+            """,
             (user_id,),
         ).fetchone()
-    return {"episode_reminders_enabled": bool(row[0]) if row else True}
+    if not row:
+        return {
+            "episode_reminders_enabled": True,
+            "movie_reminders_enabled": True,
+            "bot_updates_enabled": True,
+        }
+    return {
+        "episode_reminders_enabled": bool(row[0]),
+        "movie_reminders_enabled": bool(row[1]),
+        "bot_updates_enabled": bool(row[2]),
+    }
+
+
+def set_notification_preference(
+    user_id: int, preference: str, enabled: bool
+) -> bool:
+    """Persist one supported notification preference without changing the others."""
+    columns = {
+        "movie": "movie_reminders_enabled",
+        "updates": "bot_updates_enabled",
+    }
+    column = columns.get(str(preference))
+    if column is None:
+        raise ValueError("Unsupported notification preference.")
+    with get_connection() as conn:
+        conn.execute(
+            f"""
+            INSERT INTO user_settings (user_id, {column})
+            VALUES (%s, %s)
+            ON CONFLICT (user_id) DO UPDATE SET
+                {column} = EXCLUDED.{column},
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (user_id, bool(enabled)),
+        )
+    return bool(enabled)
 
 
 def set_episode_reminders_enabled(user_id: int, enabled: bool) -> bool:
