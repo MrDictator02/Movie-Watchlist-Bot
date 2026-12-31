@@ -1145,8 +1145,9 @@ async def deletegroup_command(
         return
     group = await asyncio.to_thread(find_group, update.effective_user.id, raw_name, group_type)
     if not group:
+        section = {"movie": "Movies", "series": "Series", "anime": "Anime"}.get(group_type, "this section")
         await update.effective_message.reply_text(
-            f"❌ Group '{raw_name}' was not found in {'Series & Anime' if group_type == 'shows' else 'Movies'}."
+            f"❌ Group '{raw_name}' was not found in {section}."
         )
         return
     if group[1].casefold() == "general":
@@ -1166,6 +1167,7 @@ async def deletegroup_command(
         )
         return
 
+    label = "Series" if group_type == "series" else "Anime"
     markup = InlineKeyboardMarkup([
         [
             InlineKeyboardButton(
@@ -1176,7 +1178,7 @@ async def deletegroup_command(
         ]
     ])
     await update.effective_message.reply_text(
-        f"Delete the '{group[1]}' {label} group? Its {label} titles will be removed from that group. "
+        f"Delete the '{group[1]}' {label} group? Its {label} titles will be moved to General. "
         "Other categories, Favourites, and History remain unchanged.",
         reply_markup=markup,
     )
@@ -2268,7 +2270,7 @@ def main() -> None:
     application.add_handler(CommandHandler("shows", shows_command))
     application.add_handler(CommandHandler("library", library_command))
     application.add_handler(CommandHandler("history", history_command))
-    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3item|v3groups|v3ng|v3ngsave|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
+    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3item|v3groups|v3ng|v3ngsave|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3rm|v3rmc|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
     application.add_handler(CommandHandler("watchlist", watchlist_command))
