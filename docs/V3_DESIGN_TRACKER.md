@@ -808,7 +808,7 @@ This is a preliminary technical screening, not legal advice or provider authoriz
   - `actions/checkout`: `3d3c42e5aac5ba805825da76410c181273ba90b1` (release `v7.0.1`).
   - `actions/setup-python`: `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` (release `v7.1.0`).
 - Updated `.github/workflows/ci.yml` in commit `d6637d90bf198bd30503ff95571da99a8de563f2` and `.github/workflows/telegram-delivery-test.yml` in commit `78e3be6c9b198fc76a40721b78a77d2c851b07f1`.
-- GitHub Actions run [52897479033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897479033) is pending at the time of this update. The exact workflow file contents and referenced release SHAs were verified through GitHub.
+- **Verified CI:** GitHub Actions run [52897479033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897479033) completed successfully after the CI workflow was pinned. Compilation and all 114 unit/PostgreSQL integration tests passed, with no Node 20 deprecation warning. The separate manual Telegram delivery workflow remains untriggered because it sends a real message; its pinned file contents were verified, but no Telegram message was sent.
 - The Telegram delivery workflow remains manual-only; no test message was sent.
 
 
@@ -818,3 +818,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Main head remains `501377841efecb720bebf2ff535080f111ad8c0e`; merge base remains `0589f52ed6a542eaba30c4e48bf49bb164fa27b3`.
 - GitHub currently reports no open pull requests.
 - No branch history or production state was changed.
+
+
+### Immutable action pin verification — 2026-12-31
+
+- GitHub Actions run [52897479033](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897479033) passed with the immutable `actions/checkout` and `actions/setup-python` pins in the CI workflow.
+- Compile step passed; all **114 tests** passed. No Node 20 deprecation warning appeared.
+- The separate Telegram delivery workflow's immutable pins were checked in the repository, but that workflow was not triggered because it sends a real Telegram message to the configured private chat. Live delivery remains user-controlled.
