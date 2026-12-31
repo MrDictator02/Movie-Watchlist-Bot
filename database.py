@@ -869,6 +869,47 @@ def toggle_watched(user_id: int, movie_id: int, group_id: int) -> bool | None:
     return bool(row[0])
 
 
+def set_movie_watched(
+    user_id: int,
+    movie_id: int,
+    group_id: int,
+    watched: bool,
+) -> bool | None:
+    """Set a movie's watched state idempotently and synchronize its history."""
+    watched = bool(watched)
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            UPDATE watchlist
+            SET watched = %s
+            WHERE user_id = %s AND movie_id = %s AND group_id = %s
+            RETURNING title, release_year, poster_path
+            """,
+            (watched, user_id, movie_id, group_id),
+        ).fetchone()
+        if not row:
+            return None
+        if watched:
+            conn.execute(
+                """
+                INSERT INTO movie_watch_history
+                    (user_id, movie_id, title, release_year, poster_path, watched_at)
+                VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                ON CONFLICT (user_id, movie_id) DO UPDATE SET
+                    title = EXCLUDED.title,
+                    release_year = EXCLUDED.release_year,
+                    poster_path = EXCLUDED.poster_path
+                """,
+                (user_id, movie_id, row[0], row[1], row[2]),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM movie_watch_history WHERE user_id = %s AND movie_id = %s",
+                (user_id, movie_id),
+            )
+    return watched
+
+
 def remove_movie(user_id: int, movie_id: int, group_id: int) -> bool:
     with get_connection() as conn:
         row = conn.execute(
@@ -1791,6 +1832,74 @@ def toggle_season_watched(
                 (user_id, tracked_show_id, season_number),
             )
     return watched
+
+
+def set_season_watched(
+    user_id: int,
+    tracked_show_id: int,
+    season_number: int,
+    watched: bool,
+) -> bool | None:
+    """Set whole-season progress idempotently and keep season history in sync."""
+    season_number = int(season_number)
+    if season_number < 0:
+        raise ValueError("Season number must be >= 0.")
+    watched = bool(watched)
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            INSERT INTO season_progress
+                (user_id, tracked_show_id, season_number, watched, watched_at)
+            SELECT s.user_id, s.id, %s, %s,
+                   CASE WHEN %s THEN CURRENT_TIMESTAMP ELSE NULL END
+            FROM tracked_shows AS s
+            WHERE s.user_id = %s AND s.id = %s
+            ON CONFLICT (user_id, tracked_show_id, season_number)
+            DO UPDATE SET
+                watched = EXCLUDED.watched,
+                watched_at = CASE
+                    WHEN EXCLUDED.watched
+                        THEN COALESCE(season_progress.watched_at, CURRENT_TIMESTAMP)
+                    ELSE NULL
+                END
+            RETURNING watched
+            """,
+            (season_number, watched, watched, user_id, tracked_show_id),
+        ).fetchone()
+        if not row:
+            return None
+        if watched:
+            conn.execute(
+                """
+                INSERT INTO season_watch_history
+                    (user_id, provider, content_type, external_id, title,
+                     release_year, poster_path, season_number, watched_at)
+                SELECT s.user_id, s.provider, s.content_type, s.external_id,
+                       s.title, s.release_year, s.poster_path, %s, CURRENT_TIMESTAMP
+                FROM tracked_shows AS s
+                WHERE s.user_id = %s AND s.id = %s
+                ON CONFLICT (user_id, provider, content_type, external_id, season_number)
+                DO UPDATE SET title = EXCLUDED.title,
+                              release_year = EXCLUDED.release_year,
+                              poster_path = EXCLUDED.poster_path
+                """,
+                (season_number, user_id, tracked_show_id),
+            )
+        else:
+            conn.execute(
+                """
+                DELETE FROM season_watch_history AS h
+                USING tracked_shows AS s
+                WHERE s.user_id = %s AND s.id = %s
+                  AND h.user_id = s.user_id
+                  AND h.provider = s.provider
+                  AND h.content_type = s.content_type
+                  AND h.external_id = s.external_id
+                  AND h.season_number = %s
+                """,
+                (user_id, tracked_show_id, season_number),
+            )
+    return bool(row[0])
 
 
 def list_watched_episodes(
