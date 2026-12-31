@@ -13,8 +13,9 @@ from telegram.ext import ContextTypes
 from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, create_group, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
-    get_connection, get_group, list_groups, list_watched_seasons,
-    rename_group, set_show_status, toggle_season_watched, toggle_watched, update_tracked_show_totals,
+    get_connection, get_group, get_tracked_show, list_groups, list_watched_seasons,
+    remove_tracked_show, rename_group, set_show_status, toggle_season_watched,
+    toggle_watched, update_tracked_show_totals,
 )
 from tmdb import format_series, get_series_details, search_series
 from telegram_security import is_valid_callback_data
@@ -215,7 +216,10 @@ async def _show_library(
         else:
             keyboard.append([
                 InlineKeyboardButton("📚 View Seasons", callback_data=f"v3ep:{item_id}:{item_type}:{group_id}:{page_offset}"),
-                InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}"),
+                InlineKeyboardButton("🗑 Remove", callback_data=f"v3rm:{item_id}:{item_type}:{group_id}:{page_offset}"),
+            ])
+            keyboard.append([
+                InlineKeyboardButton("⚙️ Status", callback_data=f"v3sm:{item_id}:{item_type}:{group_id}:{page_offset}")
             ])
             keyboard.append([
                 InlineKeyboardButton("↔ Move", callback_data=f"v3move:{item_id}:{content_type}:{group_id}:{page_offset}")
@@ -1098,6 +1102,98 @@ async def v3_callback_router(
                 "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(f"Back to Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
+
+        if action == "v3rm" and len(data) == 5:
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            content_type = data[2]
+            source_group = _callback_int(data[3])
+            offset = _callback_int(data[4], maximum=1_000_000)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid show type")
+            show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
+            if not show or show[3] != content_type or (source_group and show[1] != source_group):
+                await query.edit_message_text(
+                    "That series/anime is no longer in this watchlist.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton(
+                            f"⬅️ Back to {content_type.title()} Watchlist",
+                            callback_data=f"lib:{content_type}:{source_group}:{offset}",
+                        )],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    ]),
+                )
+                return
+            group = await asyncio.to_thread(get_group, user_id, show[1], content_type)
+            if group is None:
+                await query.edit_message_text("That group is no longer available. Open the watchlist again.")
+                return
+            label = "Series" if content_type == "series" else "Anime"
+            await query.edit_message_text(
+                f"🗑️ Remove {label}?\n\n"
+                f"Are you sure you want to remove {show[5]} from {group[1]}?\n\n"
+                "This removes it from this group only. It won't affect other groups or favourites.",
+                reply_markup=InlineKeyboardMarkup([
+                    [
+                        InlineKeyboardButton(
+                            "🗑️ Yes, Remove",
+                            callback_data=f"v3rmc:{tracked_show_id}:{content_type}:{show[1]}:{source_group}:{offset}",
+                        ),
+                        InlineKeyboardButton(
+                            "❌ Cancel",
+                            callback_data=f"lib:{content_type}:{source_group}:{offset}",
+                        ),
+                    ],
+                ]),
+            )
+            return
+
+        if action == "v3rmc" and len(data) == 6:
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            content_type = data[2]
+            expected_group = _callback_int(data[3], minimum=1)
+            source_group = _callback_int(data[4])
+            offset = _callback_int(data[5], maximum=1_000_000)
+            if content_type not in {"series", "anime"}:
+                raise ValueError("Invalid show type")
+            show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
+            if (
+                not show or show[3] != content_type or show[1] != expected_group
+                or (source_group and show[1] != source_group)
+            ):
+                await query.edit_message_text(
+                    "This title or group changed before removal. Nothing was removed.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton(
+                            f"⬅️ Back to {content_type.title()} Watchlist",
+                            callback_data=f"lib:{content_type}:{source_group}:{offset}",
+                        )],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    ]),
+                )
+                return
+            group = await asyncio.to_thread(get_group, user_id, expected_group, content_type)
+            if group is None:
+                await query.edit_message_text("That group is no longer available. Nothing was removed.")
+                return
+            removed = await asyncio.to_thread(remove_tracked_show, user_id, tracked_show_id)
+            if not removed:
+                await query.edit_message_text("❌ Could not remove this title. Please reopen the watchlist.")
+                return
+            label = "Series" if content_type == "series" else "Anime"
+            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🍥 Back to Anime Watchlist"
+            await query.edit_message_text(
+                f"✅ {label} Removed Successfully\n\n"
+                f"{show[5]} has been removed from {group[1]}. "
+                "Your other groups and favourites remain unchanged.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton(
+                        back_label,
+                        callback_data=f"lib:{content_type}:{source_group}:{offset}",
+                    )],
                     [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                 ]),
             )
