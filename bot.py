@@ -238,9 +238,9 @@ def _movie_details_keyboard(
     token: str,
     movie: dict[str, Any],
     preference: tuple[bool, str | None],
+    surprise: bool = False,
 ) -> InlineKeyboardMarkup:
     is_favorite, reaction = preference
-    movie_id = int(movie.get("id") or 0)
     rows = [
         [InlineKeyboardButton("📥 Add to Watchlist", callback_data=f"ad:{token}")],
         [
@@ -254,8 +254,14 @@ def _movie_details_keyboard(
             InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
             InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
         ],
-        [InlineKeyboardButton("⬅️ Back to Results", callback_data=f"sback:{token}")],
     ]
+    if surprise:
+        rows.extend([
+            [InlineKeyboardButton("🎲 Next Surprise", callback_data="dsurprise:n")],
+            [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+        ])
+    else:
+        rows.append([InlineKeyboardButton("⬅️ Back to Results", callback_data=f"sback:{token}")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -392,7 +398,8 @@ async def _send_movie_details(
     token: str,
     session: aiohttp.ClientSession | None = None,
     user_id: int | None = None,
-) -> None:
+    surprise: bool = False,
+) -> Any:
     movie_id = int(movie.get("id") or 0)
     if movie_id > 0:
         try:
@@ -404,23 +411,22 @@ async def _send_movie_details(
     text = format_movie(movie)
     user_id = int(user_id or 0)
     preference = await asyncio.to_thread(get_movie_preference, user_id, movie_id) if user_id and movie_id > 0 else (False, None)
-    keyboard = _movie_details_keyboard(token, movie, preference)
+    keyboard = _movie_details_keyboard(token, movie, preference, surprise=surprise)
     poster_path = movie.get("poster_path")
 
     if poster_path:
         poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
         # Telegram photo captions are limited to 1024 characters.
         try:
-            await message.reply_photo(
+            return await message.reply_photo(
                 photo=poster_url,
                 caption=text[:1000],
                 reply_markup=keyboard,
             )
-            return
         except TelegramError:
             logger.info("Poster could not be sent; falling back to text.")
 
-    await message.reply_text(
+    return await message.reply_text(
         text[:MAX_TELEGRAM_TEXT_LENGTH],
         reply_markup=keyboard,
         disable_web_page_preview=True,
@@ -1440,12 +1446,18 @@ async def callback_router(
             )
             return
 
-        if action == "dsurprise" and len(data) == 1:
+        if action == "dsurprise" and len(data) in {1, 2}:
             movie = await get_random_popular_movie(
                 session=context.application.bot_data.get("tmdb_session")
             )
             if not movie:
-                await _edit_text_or_caption(message, "TMDb did not return a movie. Please try again.")
+                await _edit_text_or_caption(
+                    message, "TMDb did not return a movie. Please try again.",
+                    InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🎲 Try Again", callback_data="dsurprise")],
+                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                    ]),
+                )
                 return
             search_token = _new_search_session(
                 context, "Surprise Me",
@@ -1454,7 +1466,16 @@ async def callback_router(
             search_state = _get_search_session(context, search_token)
             assert search_state is not None
             search_state["selected_movie"] = movie
-            await _send_movie_details(message, movie, search_token, session=context.application.bot_data.get("tmdb_session"), user_id=user_id)
+            sent = await _send_movie_details(
+                message, movie, search_token,
+                session=context.application.bot_data.get("tmdb_session"),
+                user_id=user_id, surprise=True,
+            )
+            if len(data) == 2 and data[1] == "n" and getattr(message, "message_id", None):
+                try:
+                    await message.delete()
+                except TelegramError:
+                    logger.debug("Could not remove previous Surprise Me card", exc_info=True)
             return
 
         if action == "druntimes" and len(data) == 1:
