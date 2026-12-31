@@ -108,21 +108,21 @@ async def _search_content(
                 episodes = item.get("number_of_episodes")
                 season_text = f"{seasons}S" if seasons is not None else "S?"
                 episode_text = f"{episodes}E" if episodes is not None else "E?"
-                label = f"{title} ({year}) · {season_text} · {episode_text}"
+                label = f"{title[:35]} ({year}) · {season_text}/{episode_text}"
             else:
                 title = anime_title(item)
                 start_date = item.get("startDate") or {}
                 year = start_date.get("year") if isinstance(start_date, dict) else None
                 episodes = item.get("episodes")
                 episode_text = f"{episodes} eps" if episodes is not None else "eps unknown"
-                tracked_season_text = "1 tracked season*" if episodes is not None else "season info n/a"
-                label = f"{title} ({year or 'Year unknown'}) · {tracked_season_text} · {episode_text}"
+                tracked_season_text = "1S*" if episodes is not None else "S?"
+                label = f"{title[:35]} ({year or '????'}) · {tracked_season_text}/{episode_text}"
             rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
         rows.append([InlineKeyboardButton("⬅️ Home", callback_data="hm:home")])
         await status.edit_text(
             (
                 f"🔎 {content_type.title()} results for: {query}\nChoose the correct title:"
-                + ("\n* AniList doesn't provide reliable season splits; one provider-defined tracking season is used." if content_type == "anime" else "")
+                + ("\nS = tracked season, E = episodes. AniList doesn't provide reliable season splits; 1S* is one provider-defined tracking bucket." if content_type == "anime" else "\nS = seasons · E = episodes.")
             ),
             reply_markup=InlineKeyboardMarkup(rows),
         )
