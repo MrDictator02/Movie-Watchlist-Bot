@@ -182,5 +182,19 @@ class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result[0]["episodes"], 12)
 
 
+    def test_format_anime_marks_ongoing_episode_count_as_approximate(self):
+        rendered = anilist.format_anime({
+            "title": {"english": "One Piece"},
+            "status": "RELEASING",
+            "episodes": None,
+            "aired_episodes": 1180,
+            "aired_episode_source": "Simkl",
+            "episode_source_url": "https://simkl.com/anime/38636/one-piece",
+        })
+
+        self.assertIn("~1180 (aired so far; Simkl)", rendered)
+        self.assertIn("https://simkl.com/anime/38636/one-piece", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()
