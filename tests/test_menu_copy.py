@@ -45,6 +45,23 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         self.assertEqual(len(markup.inline_keyboard), 2)
 
+    async def test_my_library_has_separate_movie_series_and_anime_entries(self):
+        message, query, update, context = await self._run_menu("hm:mylists")
+        await bot.callback_router(update, context)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertNotIn("All Titles", text)
+        markup = message.edit_text.await_args.kwargs["reply_markup"]
+        callbacks = [
+            button.callback_data
+            for row in markup.inline_keyboard
+            for button in row
+        ]
+        self.assertIn("hm:moviegroups", callbacks)
+        self.assertIn("lib:series:0:0", callbacks)
+        self.assertIn("lib:anime:0:0", callbacks)
+        self.assertNotIn("lib:all:0:0", callbacks)
+
     async def test_submenus_explain_their_actions(self):
         cases = [
             ("hm:mylists", "Your saved titles, all in one place"),
