@@ -9,10 +9,10 @@ A single Telegram bot for Movies, TV Series and Anime. Movies use their own user
 - `/anime title` searches AniList anime and lets the user save a selected title to a group.
 - `/library` is a backward-compatible alias for the Series & Anime library (`/shows`); `/library group name` opens a Series & Anime group. The combined Movies + Series + Anime library is available from My Lists.
 - `/history` shows watched movies and watched episode counts for series/anime, with pagination. History remains available after an item is removed from the active library.
-- The Home menu links to Movies, Series & Anime, Search, Discover, My Lists and Settings. Notification preferences are not available yet; anime and TV-series reminders remain postponed.
+- The Home menu has Search and Discover side by side, with full-width My Library and Settings buttons below. My Library separates Movies, Series and Anime; Favourites and History remain separate. Notification preferences are not available yet; anime and TV-series reminders remain postponed.
 - Discover includes Popular, Top Rated, Upcoming and Now Playing collections, plus Genre, Release Year, Runtime and Surprise Me filters. Upcoming and Now Playing default to India (IN).
 - Movie Favourites are separate from watchlist/watched status; Like and Dislike are separate, mutually exclusive reactions.
-- My Lists combines movies, series and anime with All Items, Movies, Series & Anime, Series and Anime filters; Favourites and Watched History have their own screens.
+- My Library keeps Movies, Series and Anime separate, with no All category. Favourites and Watched History have their own screens; each opened list stays focused on its selected category.
 - Movie groups and Series & Anime groups are separate. A group created in one section never appears in the other.
 - Series/anime tracking statuses and per-season/per-episode progress are supported by the database layer.
 - **Episode reminders are postponed:** both anime and TV-series reminder features are outside the active V3 scope. Do not enable, test as a release feature, or rely on scheduled reminder delivery unless the user explicitly reopens this work.
