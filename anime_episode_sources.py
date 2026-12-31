@@ -79,7 +79,7 @@ async def _simkl_request(
     params: dict[str, Any] | None = None,
     follow_redirects: bool = True,
 ) -> tuple[Any, str]:
-    headers = {"User-Agent": "MovieWatchlistBot/3.0 (anime metadata lookup)"}
+    headers = {"User-Agent": f"{SIMKL_APP_NAME}/{SIMKL_APP_VERSION} (anime metadata lookup)"}
 
     async def request(active: aiohttp.ClientSession) -> tuple[Any, str]:
         async with active.get(
@@ -138,6 +138,7 @@ async def get_simkl_aired_episode_count(
         parsed = urlparse(resolved_url)
         parts = [part for part in parsed.path.split("/") if part]
         if len(parts) < 2 or parts[0] != "anime":
+            logger.warning("Simkl redirect did not resolve MAL ID %s to an anime URL: %s", mal_id, resolved_url)
             _store("simkl", mal_id, None)
             return None
         simkl_id = _positive_int(parts[1])
@@ -155,6 +156,7 @@ async def get_simkl_aired_episode_count(
             },
         )
         if not isinstance(payload, list):
+            logger.warning("Simkl episode lookup returned %s for MAL ID %s (Simkl ID %s)", type(payload).__name__, mal_id, simkl_id)
             _store("simkl", mal_id, None)
             return None
 
@@ -167,6 +169,7 @@ async def get_simkl_aired_episode_count(
             and (number := _positive_int(episode.get("episode"))) is not None
         ]
         if not aired_numbers:
+            logger.warning("Simkl returned no aired regular episodes for MAL ID %s (Simkl ID %s); records=%s", mal_id, simkl_id, len(payload))
             _store("simkl", mal_id, None)
             return None
         result = {
@@ -176,9 +179,9 @@ async def get_simkl_aired_episode_count(
         }
         _store("simkl", mal_id, result)
         return result
-    except Exception:
-        # Provider outages, missing catalogue mappings and rate limits are
-        # deliberately non-fatal; the caller will try Tenrai next.
+    except Exception as exc:
+        # Keep provider failures non-fatal, but make them observable in Render logs.
+        logger.warning("Simkl aired-episode lookup failed for MAL ID %s: %s", mal_id, exc)
         return None
 
 
