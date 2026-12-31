@@ -100,7 +100,8 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         callbacks = [button.callback_data for row in rows for button in row]
         self.assertNotIn("mgr:1", callbacks)
         self.assertNotIn("mgd:1", callbacks)
-        self.assertIn("mgs:1", callbacks)
+        self.assertNotIn("mgs:1", callbacks)
+        self.assertEqual(callbacks, ["mg", "hm:home"])
 
     async def test_empty_group_has_clear_search_instruction(self):
         message = type("Message", (), {"reply_text": AsyncMock()})()
