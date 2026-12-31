@@ -868,9 +868,10 @@ async def v3_callback_router(
                 rows.append([InlineKeyboardButton(title[:55], callback_data=f"v3pick:{token}:{index}")])
             rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
             results_text = f"🔎 {state['content_type'].title()} results for: {state['query']}\nChoose the correct title:"
-            if getattr(query.message, "photo", None):
-                await query.message.delete()
-                await query.message.reply_text(
+            callback_message = getattr(query, "message", None)
+            if callback_message is not None and getattr(callback_message, "photo", None):
+                await callback_message.delete()
+                await callback_message.reply_text(
                     results_text, reply_markup=InlineKeyboardMarkup(rows)
                 )
             else:
