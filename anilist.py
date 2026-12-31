@@ -123,6 +123,39 @@ async def search_anime(
         "total_results": _safe_int(page_info.get("total"), len(results)),
     }
 
+ 
+async def get_anime_details(
+    media_id: int,
+    session: aiohttp.ClientSession | None = None,
+) -> dict[str, Any] | None:
+    """Fetch one exact AniList media record and enrich its missing episode count."""
+    media_id = int(media_id)
+    if media_id <= 0:
+        raise ValueError("AniList media ID must be positive.")
+    query = """
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        id
+        idMal
+        title { romaji english native }
+        startDate { year }
+        episodes
+        status
+        format
+        averageScore
+        description(asHtml: false)
+        coverImage { large }
+        nextAiringEpisode { airingAt episode }
+      }
+    }
+    """
+    data = await _graphql(query, {"id": media_id}, session)
+    media = data.get("Media")
+    if not isinstance(media, dict):
+        return None
+    enriched = await enrich_anime_results([media], session=session)
+    return enriched[0] if enriched else media
+
 
 async def enrich_anime_results(
     results: list[dict[str, Any]],
