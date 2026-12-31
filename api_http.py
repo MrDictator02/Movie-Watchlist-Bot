@@ -11,7 +11,7 @@ import aiohttp
 
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 3
-MAX_RETRY_DELAY = 2.0
+MAX_RETRY_DELAY = 30.0
 
 
 def _retry_delay(response: Any, attempt: int) -> float:
