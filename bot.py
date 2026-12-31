@@ -617,7 +617,8 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
                 poster = item.get("poster_path")
                 provider = "tmdb"
             else:
-                title = str(item.get("title", {}).get("english") or item.get("title", {}).get("romaji") or "Unknown")
+                anime_titles = item.get("title") or {}
+                title = str(anime_titles.get("english") or anime_titles.get("romaji") or "Unknown")
                 start_date = item.get("startDate") or {}
                 year = start_date.get("year") if isinstance(start_date, dict) else None
                 total_episodes = item.get("episodes")
@@ -2091,7 +2092,7 @@ def main() -> None:
     application.add_handler(CommandHandler("shows", shows_command))
     application.add_handler(CommandHandler("library", library_command))
     application.add_handler(CommandHandler("history", history_command))
-    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3ng|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
+    application.add_handler(CallbackQueryHandler(v3_callback_router, pattern=r"^(v3pick|v3save|v3grp|v3st|v3sm|v3groups|v3ng|v3ngsave|v3mg|v3mgs|v3mgr|v3mgd|v3mgc|v3ep|v3page|v3toggle|v3mw|v3move|v3moveto|v3continue|v3retry|v3results|v3detail|lib|hist):"))
     application.add_handler(CommandHandler("add", add_command))
     application.add_handler(CommandHandler("groups", groups_command))
     application.add_handler(CommandHandler("watchlist", watchlist_command))
