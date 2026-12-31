@@ -577,6 +577,45 @@ def delete_group(user_id: int, group_id: int, group_type: str = "movie") -> tupl
     return True, len(moved), name
 
 
+
+def delete_movie_group(user_id: int, group_id: int) -> tuple[bool, int, str | None]:
+    """Delete a non-General movie group and only its watchlist entries.
+
+    Movie history and favourites are stored independently and are intentionally
+    left untouched. The operation is atomic.
+    """
+    with get_connection() as conn:
+        group = conn.execute(
+            """
+            SELECT name FROM watchlist_groups
+            WHERE user_id = %s AND id = %s AND group_type = 'movie'
+            FOR UPDATE
+            """,
+            (user_id, group_id),
+        ).fetchone()
+        if not group:
+            return False, 0, None
+        name = str(group[0])
+        if name.casefold() == "general":
+            return False, 0, name
+        deleted = conn.execute(
+            """
+            DELETE FROM watchlist
+            WHERE user_id = %s AND group_id = %s
+            RETURNING movie_id
+            """,
+            (user_id, group_id),
+        ).fetchall()
+        conn.execute(
+            """
+            DELETE FROM watchlist_groups
+            WHERE user_id = %s AND id = %s AND group_type = 'movie'
+            """,
+            (user_id, group_id),
+        )
+    return True, len(deleted), name
+
+
 def move_movie(user_id: int, movie_id: int, target_group_id: int) -> bool:
     with get_connection() as conn:
         row = conn.execute("""
