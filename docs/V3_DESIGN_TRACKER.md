@@ -782,5 +782,5 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Updated token generation to retry when the generated token is empty or already active, and added a regression test that forces a collision before returning a unique token.
 - Code commit: `7fe62264113424e6b7396a5337e15328f5c1b585`.
 - Test commit: `5be385f1c72e16add1d19f981f510018a1c20822`.
-- CI run [52897214054](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897214054) is pending at the time of this tracker update. Do not treat this change as verified until CI completes.
+- CI run [52897214054](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52897214054) exposed a test-fixture mistake: the generated token is truncated to eight characters, while the fixture used the untruncated string as the occupied key. The implementation behaved correctly; the fixture was corrected to use the actual eight-character token in commit `549fad1f4c4da111ed6e63381f691d5dbcf91960`. CI for the correction is pending; do not treat this change as verified until it passes.
 - No production or live Telegram changes were made.
