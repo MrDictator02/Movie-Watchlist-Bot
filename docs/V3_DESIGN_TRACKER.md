@@ -888,3 +888,14 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added separate Series and Anime confirmation and success screens. Confirmation names the title and group and requires an explicit Yes, Remove action; Cancel returns to the same category/group list without changing data.
 - The confirmation re-checks item ownership, category, and group membership before deleting, so a stale confirmation cannot remove a title after it has moved.
 - Successful removal displays the matching Back to Series Watchlist or Back to Anime Watchlist action and Home. Watched-season history is stored separately and remains available after the active library entry is removed.
+
+
+### Autonomous maintenance continuation — 2026-12-31
+
+- Fixed a PostgreSQL fallback-path defect in `delete_group()`: when the category's General group is missing, recreate it with `ON CONFLICT DO NOTHING`, then lock/read the concurrently-created row. The previous targetless `ON CONFLICT DO UPDATE` statement was invalid PostgreSQL syntax.
+- Added a PostgreSQL integration regression test that removes an empty General group, deletes a populated custom group, and verifies the item is preserved in a recreated General group.
+- Updated Series/Anime library refreshes to reuse the application's shared aiohttp session for AniList and TMDb detail lookups. All command and callback navigation paths now pass the shared session; existing callers/tests may omit it.
+- **Verification:** GitHub Actions Python CI run [52990757614](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52990757614) passed. Python compilation and the unit/PostgreSQL integration test step both succeeded.
+- **Deployment gate:** no test deployment was triggered. The existing isolation-gate document confirms the test service has the required environment-variable names but its bot token, webhook secret and database target have not been verified as separate from production. Confirm all three privately in Render before any further webhook startup or migration.
+- Provider permission status remains unchanged: AniList approval is not established; Tenrai's upstream catalogue rights remain unresolved. No provider-policy blocker was marked complete.
+- No production deployment, production setting/secret change, destructive database action, live Telegram message, merge or rebase was performed.
