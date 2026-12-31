@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import os
+import unittest
+from unittest.mock import patch
+
+from anime_episode_sources import (
+    get_simkl_aired_episode_count,
+    get_tenrai_aired_episode_count,
+)
+
+
+class FakeResponse:
+    def __init__(self, payload=None, *, status=200, url="", headers=None):
+        self.payload = payload
+        self.status = status
+        self.url = url
+        self.headers = headers or {}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return False
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise RuntimeError("HTTP error")
+
+    async def json(self):
+        return self.payload
+
+
+class FakeSimklSession:
+    closed = False
+
+    def __init__(self):
+        self.calls = []
+
+    def get(self, url, params=None, headers=None, allow_redirects=True):
+        self.calls.append((url, params, allow_redirects))
+        if url.endswith("/redirect"):
+            return FakeResponse(
+                status=302,
+                url=url,
+                headers={"Location": "https://simkl.com/anime/38636/one-piece"},
+            )
+        return FakeResponse([
+            {"episode": 1180, "type": "episode", "aired": True},
+            {"episode": 1181, "type": "episode", "aired": False},
+            {"episode": 1182, "type": "special", "aired": True},
+            {"episode": 1179, "type": "episode", "aired": True},
+        ], url=url)
+
+
+class FakeTenraiSession:
+    closed = False
+
+    def __init__(self):
+        self.calls = []
+
+    def get(self, url, params=None):
+        self.calls.append((url, params))
+        return FakeResponse({
+            "data": [
+                {"mal_id": 1181, "aired": "2999-01-01T00:00:00Z"},
+                {"mal_id": 1180, "aired": "2000-01-01T00:00:00Z"},
+                {"mal_id": 1179, "aired": "1999-01-01"},
+                {"mal_id": 1182, "aired": None},
+            ]
+        })
+
+
+class AnimeEpisodeSourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_simkl_counts_only_aired_regular_episodes(self):
+        session = FakeSimklSession()
+        with patch.dict(os.environ, {"SIMKL_CLIENT_ID": "test-client"}):
+            result = await get_simkl_aired_episode_count(21, session=session)
+
+        self.assertEqual(result["count"], 1180)
+        self.assertEqual(result["source"], "Simkl")
+        self.assertEqual(result["url"], "https://simkl.com/anime/38636/one-piece")
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(session.calls[1][1]["client_id"], "test-client")
+
+    async def test_simkl_is_skipped_without_optional_client_id(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(await get_simkl_aired_episode_count(21))
+
+    async def test_tenrai_ignores_future_and_undated_episodes(self):
+        session = FakeTenraiSession()
+        result = await get_tenrai_aired_episode_count(21, session=session)
+
+        self.assertEqual(result, {
+            "count": 1180,
+            "source": "MyAnimeList via Tenrai",
+        })
+        self.assertEqual(session.calls[0][1], {
+            "order_by": "aired",
+            "sort": "desc",
+            "nulls": "exclude",
+            "limit": 100,
+            "page": 1,
+        })
+
+    async def test_invalid_mal_id_does_not_make_a_request(self):
+        session = FakeTenraiSession()
+        self.assertIsNone(await get_tenrai_aired_episode_count(0, session=session))
+        self.assertEqual(session.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
