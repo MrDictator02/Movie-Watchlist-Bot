@@ -46,8 +46,12 @@ def _sessions(context: ContextTypes.DEFAULT_TYPE) -> dict[str, dict[str, Any]]:
     return sessions
 
 
-def _session_token() -> str:
-    return secrets.token_urlsafe(5).replace("-", "").replace("_", "")[:8]
+def _session_token(sessions: dict[str, dict[str, Any]]) -> str:
+    """Create a short callback token that cannot overwrite an active session."""
+    while True:
+        token = secrets.token_urlsafe(5).replace("-", "").replace("_", "")[:8]
+        if token and token not in sessions:
+            return token
 
 
 async def _search_content(
@@ -59,8 +63,8 @@ async def _search_content(
     if not query:
         await update.effective_message.reply_text(f"Usage: /{content_type} title")
         return
-    token = _session_token()
     sessions = _sessions(context)
+    token = _session_token(sessions)
     sessions[token] = {
         "user_id": update.effective_user.id,
         "content_type": content_type,
