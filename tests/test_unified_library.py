@@ -37,11 +37,11 @@ class FakeConnection:
         if query.startswith("WITH library_items"):
             if len(params) > 6 and params[6] == "series":
                 return FakeCursor(rows=[
-                    ("series", 303, "A Series", 2022, "watching", 2, 8, "Shows", 4),
+                    ("series", 303, "A Series", 2022, "watching", 2, 3, 24, "Shows", 4),
                 ])
             return FakeCursor(rows=[
-                ("movie", 101, "A Film", 2024, "unwatched", 0, None, "Films", 3),
-                ("anime", 202, "A Show", 2023, "watching", 4, 12, "Anime", 4),
+                ("movie", 101, "A Film", 2024, "unwatched", 0, None, None, "Films", 3),
+                ("anime", 202, "A Show", 2023, "watching", 4, 2, 12, "Anime", 4),
             ])
         if query.startswith("SELECT COUNT(*) FROM watchlist"):
             return FakeCursor(one=(1,))
@@ -56,9 +56,9 @@ class UnifiedLibraryTests(unittest.TestCase):
 
         self.assertEqual(total, 2)
         self.assertEqual(rows[0][0], "movie")
-        self.assertEqual(rows[0][8], 3)
+        self.assertEqual(rows[0][9], 3)
         self.assertEqual(rows[1][0], "anime")
-        self.assertEqual(rows[1][8], 4)
+        self.assertEqual(rows[1][9], 4)
         self.assertEqual(len(connection.calls), 2)
 
     def test_movie_filter_uses_movie_count(self):
@@ -67,7 +67,7 @@ class UnifiedLibraryTests(unittest.TestCase):
             rows, total = database.get_library_page(7, None, "movie", 5, 0)
 
         self.assertEqual(total, 1)
-        self.assertEqual(rows[0][8], 3)
+        self.assertEqual(rows[0][9], 3)
         self.assertIn("FROM watchlist", connection.calls[-1][0])
 
     def test_invalid_content_filter_is_rejected(self):
