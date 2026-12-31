@@ -278,7 +278,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
         )
         self.assertEqual(show[5], 1)
 
-    def test_migration_backfills_old_watched_rows(self):
+    def test_migration_backfills_watched_movies_and_retains_season_history(self):
         movie_id = int(time.time_ns() % 2_000_000_000) + 1
         result, _ = database.add_movie(
             self.user_id, movie_id, "Legacy Watched Movie", 2024, None, self.group_id
@@ -293,16 +293,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
                 "DELETE FROM movie_watch_history WHERE user_id = %s AND movie_id = %s",
                 (self.user_id, movie_id),
             )
-        self.assertTrue(database.set_episode_watched(self.user_id, self.show_id, 0, 7, True))
-        with database.get_connection() as conn:
-            conn.execute(
-                """
-                DELETE FROM episode_watch_history
-                WHERE user_id = %s AND provider = 'anilist' AND external_id = %s
-                  AND season_number = 0 AND episode_number = 7
-                """,
-                (self.user_id, self.external_id),
-            )
+        self.assertTrue(database.toggle_season_watched(self.user_id, self.show_id, 1))
 
         database.init_db()
         history, total = database.get_watched_history_page(self.user_id, 20, 0)
