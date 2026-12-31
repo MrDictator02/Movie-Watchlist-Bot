@@ -374,7 +374,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             v3_handlers, "toggle_season_watched", new=AsyncMock(return_value=None)
         ) as toggle:
             await v3_handlers.v3_callback_router(update, context)
-        toggle.assert_awaited_once_with(8, 42, 1)
+        toggle.assert_called_once_with(8, 42, 1)
         query.message.edit_text.assert_awaited_once_with(
             "This series/anime is no longer in your library."
         )
