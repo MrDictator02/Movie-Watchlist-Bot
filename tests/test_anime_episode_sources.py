@@ -81,6 +81,7 @@ class AnimeEpisodeSourceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["source"], "Simkl")
         self.assertEqual(result["url"], "https://simkl.com/anime/38636/one-piece")
         self.assertEqual(len(session.calls), 2)
+        self.assertEqual(session.calls[0][1]["client_id"], "test-client")
         self.assertEqual(session.calls[1][1]["client_id"], "test-client")
 
     async def test_simkl_is_skipped_without_optional_client_id(self):
