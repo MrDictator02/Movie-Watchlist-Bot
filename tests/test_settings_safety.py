@@ -114,6 +114,18 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
                         "This product uses the TMDB API but is not endorsed or certified by TMDB.",
                         query.message.edit_text.await_args.args[0],
                     )
+                    about_text = query.message.edit_text.await_args.args[0]
+                    self.assertIn("Settings.\n\nMovie and TV metadata", about_text)
+                    self.assertNotIn("\\\\n", about_text)
+                    buttons = [
+                        button for row in query.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+                        for button in row
+                    ]
+                    self.assertTrue(any(
+                        button.text == "TMDB Logo & Attribution"
+                        and button.url == "https://www.themoviedb.org/about/logos-attribution"
+                        for button in buttons
+                    ))
                 callbacks = [
                     button.callback_data
                     for row in query.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
