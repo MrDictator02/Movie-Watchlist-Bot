@@ -850,3 +850,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added offline regression tests confirming invalid IDs cause no Telegram network calls. Existing tests verify that group destinations are rejected before sending and that a valid private destination receives exactly one fixed test message.
 - **Verification:** GitHub Actions Python CI run [52905915548](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/52905915548) completed successfully; compilation passed and all 120 tests passed.
 - No live Telegram message was sent from the feature branch. The previously verified one-message delivery remains the separate main-branch test. No production action was taken.
+
+
+### Clean movie-card action layout — 2026-12-31
+
+- Applied the approved clean UI direction to the V3 movie card: Add to Watchlist remains the primary full-width action; Favourite and Like share a row; Dislike and Home share a row. This reduces the action keyboard from five stacked rows to three without changing callback payloads or behavior.
+- Updated the movie-card UI regression test to assert the compact three-row layout and button order.
+- Branch-only implementation on `feature/v3-series-anime`; CI verification is pending. No deployment, merge, production change, or reminder scheduling change was made.
