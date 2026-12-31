@@ -866,3 +866,8 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added regression tests for the home keyboard's existing 3×2 layout and the new menu descriptions.
 - **Verification:** GitHub Actions Python CI is running for the menu changes; final result to be checked before the test service is redeployed.
 - No merge, production deployment, or production configuration change was made.
+
+## 2026-12-31 — My Library categories refined
+- Removed the All Titles shortcut from the My Library landing menu.
+- Added distinct Movies, Series and Anime entries; movie group browsing remains scoped to movie groups.
+- Kept Favourites and History as secondary shortcuts.
