@@ -220,7 +220,7 @@ async def _show_library(
             progress = f"{watched} eps"
         group_text = f" · {item_group}" if not group_id else ""
         lines.append(
-            f"{icon} {name[:100]}{year_text}\\n"
+            f"{icon} {name[:100]}{year_text}\n"
             f"   {status_text} · {progress}{group_text}"
         )
         if item_type == "movie":
