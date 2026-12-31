@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -27,13 +28,15 @@ SIMKL_APP_VERSION = "3.0"
 # Process-local caches: Simkl invalidates its own catalogue cache when an
 # episode changes; this short app cache prevents repeated lookups per search.
 _CACHE_TTL_SECONDS = 6 * 60 * 60
-_episode_cache: dict[tuple[str, int], tuple[float, dict[str, Any] | None]] = {}
+_CACHE_MAX_ENTRIES = 2048
+_episode_cache: OrderedDict[tuple[str, int], tuple[float, dict[str, Any] | None]] = OrderedDict()
 
 
 def _cached(provider: str, mal_id: int) -> dict[str, Any] | None | object:
     value = _episode_cache.get((provider, mal_id))
     if value is None:
         return _MISSING
+    _episode_cache.move_to_end((provider, mal_id))
     expires, result = value
     if expires <= time.monotonic():
         _episode_cache.pop((provider, mal_id), None)
@@ -42,10 +45,14 @@ def _cached(provider: str, mal_id: int) -> dict[str, Any] | None | object:
 
 
 def _store(provider: str, mal_id: int, result: dict[str, Any] | None) -> None:
-    _episode_cache[(provider, mal_id)] = (
+    key = (provider, mal_id)
+    _episode_cache[key] = (
         time.monotonic() + _CACHE_TTL_SECONDS,
         dict(result) if result is not None else None,
     )
+    _episode_cache.move_to_end(key)
+    while len(_episode_cache) > _CACHE_MAX_ENTRIES:
+        _episode_cache.popitem(last=False)
 
 
 _MISSING = object()
