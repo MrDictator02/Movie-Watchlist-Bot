@@ -846,79 +846,35 @@ async def v3_callback_router(
 
         if action == "v3ep" and len(data) in {3, 5}:
             tracked_show_id = _callback_int(data[1], minimum=1)
-            return_type = data[2] if len(data) == 5 else "shows"
+            return_type = data[2] if len(data) == 5 else "series"
             return_group_id = _callback_int(data[3]) if len(data) == 5 else 0
             return_offset = _callback_int(data[4], maximum=1_000_000) if len(data) == 5 else 0
-            if return_type not in {"all", "shows", "series", "anime"}:
+            if return_type not in {"all", "series", "anime"}:
                 raise ValueError("Invalid return filter")
-            if return_type not in {"all", "shows", "series", "anime"}:
-                return_type = "all"
-            show = await _get_owned_show(user_id, tracked_show_id)
-            if not show:
-                await query.edit_message_text("This series/anime is no longer in your library.")
-                return
-            _, external_id, content_type, _ = show
-            if content_type == "series":
-                details = await get_series_details(
-                    external_id,
-                    context.application.bot_data.get("tmdb_session"),
-                )
-                seasons = [
-                    x for x in (details.get("seasons") or [])
-                    if int(x.get("season_number", -1)) >= 0
-                ]
-                rows = [
-                    [
-                        InlineKeyboardButton(
-                            f"Season {int(x.get('season_number', 0))} · {int(x.get('episode_count') or 0)} eps",
-                            callback_data=(
-                                f"v3page:{tracked_show_id}:{int(x.get('season_number', 0))}:0:"
-                                f"{return_type}:{return_group_id}:{return_offset}"
-                            ),
-                        )
-                    ]
-                    for x in seasons
-                ]
-                rows.append(
-                    [
-                        InlineKeyboardButton(
-                            "⬅️ Back to Shows",
-                            callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
-                        )
-                    ]
-                )
-                await query.edit_message_text(
-                    f"📺 {details.get('name') or 'Series'}\nChoose a season:",
-                    reply_markup=InlineKeyboardMarkup(rows),
-                )
-            else:
-                await _show_episode_page(
-                    query.message,
-                    user_id,
-                    tracked_show_id,
-                    0,
-                    0,
-                    return_type,
-                    return_group_id,
-                    return_offset,
-                    context.application.bot_data.get("tmdb_session"),
-                )
-            return
-
-        if action == "v3page" and len(data) in {4, 7}:
-            tracked_show_id = _callback_int(data[1], minimum=1)
-            season_number = _callback_int(data[2], maximum=999)
-            page_offset = _callback_int(data[3], maximum=1_000_000)
-            return_type = data[4] if len(data) == 7 else "shows"
-            return_group_id = _callback_int(data[5]) if len(data) == 7 else 0
-            return_offset = _callback_int(data[6], maximum=1_000_000) if len(data) == 7 else 0
-            if return_type not in {"all", "shows", "series", "anime"}:
-                raise ValueError("Invalid return filter")
-            await _show_episode_page(
+            await _show_season_page(
                 query.message,
                 user_id,
                 tracked_show_id,
-                season_number,
+                0,
+                return_type,
+                return_group_id,
+                return_offset,
+                context.application.bot_data.get("tmdb_session"),
+            )
+            return
+
+        if action == "v3page" and len(data) == 6:
+            tracked_show_id = _callback_int(data[1], minimum=1)
+            page_offset = _callback_int(data[2], maximum=1_000_000)
+            return_type = data[3]
+            return_group_id = _callback_int(data[4])
+            return_offset = _callback_int(data[5], maximum=1_000_000)
+            if return_type not in {"all", "series", "anime"}:
+                raise ValueError("Invalid return filter")
+            await _show_season_page(
+                query.message,
+                user_id,
+                tracked_show_id,
                 page_offset,
                 return_type,
                 return_group_id,
@@ -927,31 +883,25 @@ async def v3_callback_router(
             )
             return
 
-        if action == "v3toggle" and len(data) in {5, 8}:
+        if action == "v3toggle" and len(data) == 7:
             tracked_show_id = _callback_int(data[1], minimum=1)
             season_number = _callback_int(data[2], maximum=999)
-            episode_number = _callback_int(data[3], minimum=1, maximum=100_000)
-            page_offset = _callback_int(data[4], maximum=1_000_000)
-            return_type = data[5] if len(data) == 8 else "shows"
-            return_group_id = _callback_int(data[6]) if len(data) == 8 else 0
-            return_offset = _callback_int(data[7], maximum=1_000_000) if len(data) == 8 else 0
-            if return_type not in {"all", "shows", "series", "anime"}:
+            page_offset = _callback_int(data[3], maximum=1_000_000)
+            return_type = data[4]
+            return_group_id = _callback_int(data[5])
+            return_offset = _callback_int(data[6], maximum=1_000_000)
+            if return_type not in {"all", "series", "anime"}:
                 raise ValueError("Invalid return filter")
             changed = await asyncio.to_thread(
-                toggle_episode_watched,
-                user_id,
-                tracked_show_id,
-                season_number,
-                episode_number,
+                toggle_season_watched, user_id, tracked_show_id, season_number
             )
             if changed is None:
                 await query.edit_message_text("This series/anime is no longer in your library.")
                 return
-            await _show_episode_page(
+            await _show_season_page(
                 query.message,
                 user_id,
                 tracked_show_id,
-                season_number,
                 page_offset,
                 return_type,
                 return_group_id,
