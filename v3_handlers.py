@@ -13,8 +13,8 @@ from telegram.ext import ContextTypes
 from anilist import anime_title, format_anime, search_anime
 from database import (
     add_tracked_show, delete_group, find_group, get_library_page, move_tracked_show, get_watched_history_page,
-    get_connection, get_group, list_groups, list_watched_episodes, set_episode_watched,
-    rename_group, set_show_status, toggle_episode_watched, toggle_watched,
+    get_connection, get_group, list_groups, list_watched_episodes, list_watched_seasons, set_episode_watched,
+    rename_group, set_show_status, toggle_episode_watched, toggle_season_watched, toggle_watched,
 )
 from tmdb import format_series, get_series_details, get_series_season, search_series
 from telegram_security import is_valid_callback_data
