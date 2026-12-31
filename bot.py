@@ -19,13 +19,15 @@ from typing import Any
 
 import aiohttp
 from dotenv import load_dotenv
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
+    MessageHandler,
+    filters,
 )
 
 from database import (
@@ -33,6 +35,7 @@ from database import (
     close_pool,
     create_group,
     delete_group,
+    delete_movie_group,
     find_group,
     get_group,
     get_movie_title,
@@ -441,15 +444,91 @@ async def _show_group_menu(
 ) -> None:
     groups = await asyncio.to_thread(list_groups, user_id)
     markup = _group_keyboard(groups, back_callback=back_callback)
-    help_text = (
-        intro
-        + "\nManage groups with /newgroup, /renamegroup or /deletegroup."
+    keyboard_rows = [list(row) for row in markup.inline_keyboard]
+    keyboard_rows.insert(
+        max(0, len(keyboard_rows) - 1),
+        [InlineKeyboardButton("⚙️ Manage Movie Groups", callback_data="mg")],
     )
+    markup = InlineKeyboardMarkup(keyboard_rows)
+    help_text = intro + "\nSelect a group to open its watchlist."
     if edit:
         await message.edit_text(help_text, reply_markup=markup)
     else:
         await message.reply_text(help_text, reply_markup=markup)
 
+
+
+async def _show_manage_movie_groups(message: Any, user_id: int) -> None:
+    groups = await asyncio.to_thread(list_groups, user_id, "movie")
+    rows = [
+        [InlineKeyboardButton(
+            f"📁 {name} · {count} movies",
+            callback_data=f"mgs:{group_id}",
+        )]
+        for group_id, name, count in groups
+    ]
+    rows.extend([
+        [InlineKeyboardButton("⬅️ Back to Movie Groups", callback_data="hm:moviegroups")],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+    await message.edit_text(
+        "⚙️ MANAGE MOVIE GROUPS\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Select a group to rename or delete it.",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
+async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -> None:
+    groups = await asyncio.to_thread(list_groups, user_id, "movie")
+    group = next((item for item in groups if item[0] == group_id), None)
+    if group is None:
+        await _show_manage_movie_groups(message, user_id)
+        return
+    _group_id, name, count = group
+    protected = name.casefold() == "general"
+    rows = []
+    if not protected:
+        rows.extend([
+            [InlineKeyboardButton("✏️ Rename Group", callback_data=f"mgr:{group_id}")],
+            [InlineKeyboardButton("🗑 Delete Group", callback_data=f"mgd:{group_id}")],
+        ])
+    else:
+        rows.append([InlineKeyboardButton("🔒 General Group (Protected)", callback_data="mg:")])
+    rows.extend([
+        [InlineKeyboardButton("⬅️ Back to Manage Movie Groups", callback_data="mg")],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+    await message.edit_text(
+        f"📁 {name}\n\nMovies: {count}\n\nChoose a group action:",
+        reply_markup=InlineKeyboardMarkup(rows),
+    )
+
+
+async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    pending = context.user_data.pop("pending_movie_group_rename", None)
+    if not pending or update.effective_message is None or update.effective_user is None:
+        return
+    try:
+        new_name = validate_group_name(update.effective_message.text or "")
+    except ValueError as exc:
+        await update.effective_message.reply_text(
+            f"{exc}\nPlease select Rename Group again to retry."
+        )
+        return
+    group_id = int(pending["group_id"])
+    result = await asyncio.to_thread(
+        rename_group, update.effective_user.id, group_id, new_name, "movie"
+    )
+    messages = {
+        "renamed": f"✅ Movie group renamed to '{new_name}'.",
+        "duplicate": f"ℹ️ A movie group named '{new_name}' already exists.",
+        "protected": "❌ The General group cannot be renamed.",
+        "missing": "❌ That movie group no longer exists.",
+    }
+    await update.effective_message.reply_text(
+        messages.get(result, "❌ Could not rename that group.")
+    )
 
 async def _show_watchlist(
     message: Any,
@@ -1541,6 +1620,77 @@ async def callback_router(
             await _show_group_menu(message, user_id, edit=True)
             return
 
+        if action == "mg" and len(data) == 1:
+            await _show_manage_movie_groups(message, user_id)
+            return
+
+        if action == "mgs" and len(data) == 2:
+            group_id = _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807)
+            await _show_movie_group_actions(message, user_id, group_id)
+            return
+
+        if action == "mgr" and len(data) == 2:
+            group_id = _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807)
+            group = await asyncio.to_thread(get_group, user_id, group_id, "movie")
+            if group is None:
+                await _show_manage_movie_groups(message, user_id)
+                return
+            if group[1].casefold() == "general":
+                await message.edit_text("❌ The General group cannot be renamed.")
+                return
+            context.user_data["pending_movie_group_rename"] = {"group_id": group_id}
+            await message.reply_text(
+                f"✏️ Enter a new name for '{group[1]}':",
+                reply_markup=ForceReply(selective=True),
+            )
+            return
+
+        if action == "mgd" and len(data) == 2:
+            group_id = _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807)
+            group = await asyncio.to_thread(get_group, user_id, group_id, "movie")
+            if group is None:
+                await _show_manage_movie_groups(message, user_id)
+                return
+            if group[1].casefold() == "general":
+                await message.edit_text("❌ The General group cannot be deleted.")
+                return
+            counts = await asyncio.to_thread(list_groups, user_id, "movie")
+            count = next((item[2] for item in counts if item[0] == group_id), 0)
+            await message.edit_text(
+                f"⚠️ DELETE MOVIE GROUP\n\n"
+                f"Delete '{group[1]}' and remove its {count} movie(s) from this group?\n\n"
+                "Copies in other groups, Favourites, and History will remain unchanged.",
+                reply_markup=InlineKeyboardMarkup([
+                    [
+                        InlineKeyboardButton("Yes, Delete Group", callback_data=f"mgc:{group_id}"),
+                        InlineKeyboardButton("Cancel", callback_data=f"mgs:{group_id}"),
+                    ]
+                ]),
+            )
+            return
+
+        if action == "mgc" and len(data) == 2:
+            group_id = _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807)
+            success, removed_count, name = await asyncio.to_thread(
+                delete_movie_group, user_id, group_id
+            )
+            if not success:
+                await message.edit_text(
+                    "❌ The General group cannot be deleted."
+                    if name and name.casefold() == "general"
+                    else "❌ That movie group no longer exists."
+                )
+                return
+            await message.edit_text(
+                f"✅ Deleted '{name}'. Removed {removed_count} movie(s) from that group.\n\n"
+                "Other groups, Favourites, and History are unchanged.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("Back to Manage Movie Groups", callback_data="mg")],
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                ]),
+            )
+            return
+
         if action == "pg" and len(data) == 3:
             await _show_watchlist(message, user_id, _callback_int(data[1], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[2], maximum=1_000_000), edit=True)
             return
@@ -1749,6 +1899,7 @@ def main() -> None:
     application.add_handler(CommandHandler("newgroup", newgroup_command))
     application.add_handler(CommandHandler("deletegroup", deletegroup_command))
     application.add_handler(CommandHandler("renamegroup", renamegroup_command))
+    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, movie_group_rename_text))
     application.add_handler(CommandHandler("remove", remove_command))
     application.add_handler(CommandHandler("watched", watched_command))
     application.add_handler(CallbackQueryHandler(callback_router))
