@@ -1337,7 +1337,8 @@ async def callback_router(
                 "Manage each notification preference independently.\n\n"
                 f"🎬 Movie Reminders: {'ON' if movie_enabled else 'OFF'}\n"
                 f"📣 General Bot Updates: {'ON' if updates_enabled else 'OFF'}\n\n"
-                "TV-series and Anime reminders are postponed.",
+                "TV-series and Anime reminders are postponed.\n"
+                "Your preferences are saved separately; notification delivery services are not active yet.",
                 InlineKeyboardMarkup([
                     [InlineKeyboardButton(
                         f"{'🔕 Turn Off' if movie_enabled else '🔔 Turn On'} Movie Reminders",
@@ -1407,6 +1408,10 @@ async def callback_router(
                 "Features: Search, Discover, Groups, Favourites, History and Notifications.\n\n"
                 "Help: Use the Home menu to open Search, Discover, My Library or Settings.",
                 InlineKeyboardMarkup([
+                    [InlineKeyboardButton(
+                        "📖 Help & Commands",
+                        url="https://github.com/MrDictator02/Movie-Watchlist-Bot/blob/feature/v3-series-anime/README.md",
+                    )],
                     [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
                     [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                 ]),
