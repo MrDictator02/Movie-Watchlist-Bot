@@ -243,16 +243,20 @@ async def _show_library(
                 if total_seasons is not None else f"{watched} Seasons Watched"
             )
             progress = f"{season_total} · {episode_total} · {season_progress}"
-        group_text = f" · {item_group}" if not group_id else ""
         if item_type == "movie":
             lines.append(
                 f"{icon} {name[:100]}{year_text}\n"
                 f"   {status_text}"
             )
         else:
-            lines.append(f"{status_text} · {progress}{group_text}")
+            season_label = (
+                f"{total_seasons}S*" if item_type == "anime" and total_seasons is not None
+                else (f"{total_seasons}S" if total_seasons is not None else "?S")
+            )
+            episode_label = f"{total_eps}E" if total_eps is not None else "?E"
+            button_label = f"{icon} {name[:24]}{year_text} · {status_text} · {season_label}/{episode_label}"
             keyboard.append([InlineKeyboardButton(
-                f"{icon} {name[:42]}{year_text}"[:64],
+                button_label[:64],
                 callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
             )])
         if item_type == "movie":
