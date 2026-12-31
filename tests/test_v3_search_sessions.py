@@ -44,6 +44,12 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers.series_command(update, context)
 
+        rendered_markup = status.edit_text.await_args.kwargs["reply_markup"]
+        search_labels = [
+            button.text for row in rendered_markup.inline_keyboard for button in row
+        ]
+        self.assertTrue(any("3S" in label and "24E" in label for label in search_labels))
+
         sessions = context.user_data["v3_search_sessions"]
         self.assertEqual(len(sessions), 8)
         self.assertNotIn("old0", sessions)
