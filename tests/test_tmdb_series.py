@@ -101,7 +101,7 @@ class TMDbSeriesTests(unittest.IsolatedAsyncioTestCase):
         })
 
         self.assertIn("Example Series (Unknown)", rendered)
-        self.assertIn("Rating: N/A", rendered)
+        self.assertIn("TMDb rating: N/A", rendered)
         self.assertIn("A short synopsis.", rendered)
 
 
