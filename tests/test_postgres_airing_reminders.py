@@ -32,7 +32,7 @@ class PostgresAiringReminderTests(unittest.TestCase):
         self.user_id = 9_000_000_000_000 + (time.time_ns() % 1_000_000_000)
         self.external_id = int(time.time_ns() % 2_000_000_000) + 1
         self.group_id = database.ensure_general_group(self.user_id, "movie")
-        self.show_group_id = database.ensure_general_group(self.user_id, "shows")
+        self.show_group_id = database.ensure_general_group(self.user_id, "anime")
         result, _ = database.add_tracked_show(
             self.user_id,
             self.show_group_id,
@@ -67,12 +67,12 @@ class PostgresAiringReminderTests(unittest.TestCase):
 
     def test_movie_and_show_groups_are_isolated_and_delete_is_scoped(self):
         movie_group = database.create_group(self.user_id, "Tollywood", "movie")
-        show_group = database.create_group(self.user_id, "Tollywood", "shows")
+        show_group = database.create_group(self.user_id, "Tollywood", "anime")
         self.assertIsNotNone(movie_group)
         self.assertIsNotNone(show_group)
         self.assertNotEqual(movie_group[0], show_group[0])
         self.assertEqual(database.find_group(self.user_id, "Tollywood", "movie"), movie_group)
-        self.assertEqual(database.find_group(self.user_id, "Tollywood", "shows"), show_group)
+        self.assertEqual(database.find_group(self.user_id, "Tollywood", "anime"), show_group)
 
         movie_id = int(time.time_ns() % 2_000_000_000) + 1
         movie_result, _ = database.add_movie(
@@ -94,27 +94,27 @@ class PostgresAiringReminderTests(unittest.TestCase):
         scoped_show_id = int(scoped_show_row[0])
 
         movie_groups = {row[0]: row for row in database.list_groups(self.user_id, "movie")}
-        show_groups = {row[0]: row for row in database.list_groups(self.user_id, "shows")}
+        show_groups = {row[0]: row for row in database.list_groups(self.user_id, "anime")}
         self.assertIn(movie_group[0], movie_groups)
         self.assertNotIn(movie_group[0], show_groups)
         self.assertIn(show_group[0], show_groups)
         self.assertNotIn(show_group[0], movie_groups)
 
-        deleted, moved, _ = database.delete_group(self.user_id, movie_group[0], "movie")
+        deleted, removed, _ = database.delete_group(self.user_id, movie_group[0], "movie")
         self.assertTrue(deleted)
-        self.assertEqual(moved, 1)
-        _name, movie_rows, _total = database.get_watchlist_page(
-            self.user_id, self.group_id, 20, 0
-        )
-        self.assertTrue(any(row[0] == movie_id for row in movie_rows))
+        self.assertEqual(removed, 1)
+        with database.get_connection() as conn:
+            movie_count = conn.execute(
+                "SELECT COUNT(*) FROM watchlist WHERE user_id = %s AND movie_id = %s",
+                (self.user_id, movie_id),
+            ).fetchone()[0]
+        self.assertEqual(movie_count, 0)
         self.assertEqual(database.get_tracked_show(self.user_id, self.show_id)[1], self.show_group_id)
 
-        deleted, moved, _ = database.delete_group(self.user_id, show_group[0], "shows")
+        deleted, removed, _ = database.delete_group(self.user_id, show_group[0], "anime")
         self.assertTrue(deleted)
-        self.assertEqual(moved, 1)
-        moved_show = database.get_tracked_show(self.user_id, scoped_show_id)
-        self.assertIsNotNone(moved_show)
-        self.assertNotEqual(moved_show[1], show_group[0])
+        self.assertEqual(removed, 1)
+        self.assertIsNone(database.get_tracked_show(self.user_id, scoped_show_id))
 
     def test_shows_library_filter_excludes_movies(self):
         movie_id = int(time.time_ns() % 2_000_000_000) + 1
