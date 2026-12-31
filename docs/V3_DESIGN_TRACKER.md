@@ -857,3 +857,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Applied the approved clean UI direction to the V3 movie card: Add to Watchlist remains the primary full-width action; Favourite and Like share a row; Dislike and Home share a row. This reduces the action keyboard from five stacked rows to three without changing callback payloads or behavior.
 - Updated the movie-card UI regression test to assert the compact three-row layout and button order.
 - Branch-only implementation on `feature/v3-series-anime`; CI verification is pending. No deployment, merge, production change, or reminder scheduling change was made.
+
+
+### Descriptive Telegram menu copy — 2026-12-31
+
+- Expanded the /start and Home screens with a clear title, short product description, and one-line explanations for each of the six main sections.
+- Added concise guidance to My Lists, Search, Discover, and Settings so users understand what each option does before tapping. Preserved existing callback data, button arrangement, and postponed reminder behavior.
+- Added regression tests for the home keyboard's existing 3×2 layout and the new menu descriptions.
+- **Verification:** GitHub Actions Python CI is running for the menu changes; final result to be checked before the test service is redeployed.
+- No merge, production deployment, or production configuration change was made.
