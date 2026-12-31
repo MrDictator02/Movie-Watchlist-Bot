@@ -422,5 +422,104 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
         self.assertIsNotNone(database.get_group(user_id, general[0], "movie"))
 
 
+    def test_delete_groups_moves_entries_to_general_and_preserves_progress(self):
+        database.init_db()
+        user_id = 7441
+        movie_group = database.create_group(user_id, "Movie Temp", "movie")
+        series_group = database.create_group(user_id, "Series Temp", "series")
+        self.assertIsNotNone(movie_group)
+        self.assertIsNotNone(series_group)
+        movie_general = database.ensure_general_group(user_id, "movie")
+        series_general = database.ensure_general_group(user_id, "series")
+
+        with database.get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO watchlist
+                    (user_id, movie_id, title, release_year, watched, group_id)
+                VALUES (%s, 8101, 'Preserved Movie', 2022, TRUE, %s)
+                """,
+                (user_id, movie_group[0]),
+            )
+            conn.execute(
+                """
+                INSERT INTO movie_preferences
+                    (user_id, movie_id, title, is_favorite)
+                VALUES (%s, 8101, 'Preserved Movie', TRUE)
+                """,
+                (user_id,),
+            )
+            tracked_show_id = conn.execute(
+                """
+                INSERT INTO tracked_shows
+                    (user_id, group_id, provider, content_type, external_id, title)
+                VALUES (%s, %s, 'tmdb', 'series', 8102, 'Preserved Series')
+                RETURNING id
+                """,
+                (user_id, series_group[0]),
+            ).fetchone()[0]
+            conn.execute(
+                """
+                INSERT INTO season_progress
+                    (user_id, tracked_show_id, season_number, watched, watched_at)
+                VALUES (%s, %s, 1, TRUE, CURRENT_TIMESTAMP)
+                """,
+                (user_id, tracked_show_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO season_watch_history
+                    (user_id, provider, content_type, external_id, title,
+                     season_number, watched_at)
+                VALUES (%s, 'tmdb', 'series', 8102, 'Preserved Series', 1, CURRENT_TIMESTAMP)
+                """,
+                (user_id,),
+            )
+
+        movie_result = database.delete_group(user_id, movie_group[0], "movie")
+        series_result = database.delete_group(user_id, series_group[0], "series")
+
+        self.assertEqual(movie_result, (True, 1, "Movie Temp"))
+        self.assertEqual(series_result, (True, 1, "Series Temp"))
+        self.assertIsNone(database.get_group(user_id, movie_group[0], "movie"))
+        self.assertIsNone(database.get_group(user_id, series_group[0], "series"))
+        with database.get_connection() as conn:
+            movie = conn.execute(
+                """
+                SELECT group_id, watched FROM watchlist
+                WHERE user_id = %s AND movie_id = 8101
+                """,
+                (user_id,),
+            ).fetchone()
+            favourite = conn.execute(
+                "SELECT is_favorite FROM movie_preferences WHERE user_id = %s AND movie_id = 8101",
+                (user_id,),
+            ).fetchone()
+            show = conn.execute(
+                "SELECT group_id FROM tracked_shows WHERE user_id = %s AND id = %s",
+                (user_id, tracked_show_id),
+            ).fetchone()
+            progress = conn.execute(
+                """
+                SELECT watched FROM season_progress
+                WHERE user_id = %s AND tracked_show_id = %s AND season_number = 1
+                """,
+                (user_id, tracked_show_id),
+            ).fetchone()
+            history = conn.execute(
+                """
+                SELECT COUNT(*) FROM season_watch_history
+                WHERE user_id = %s AND external_id = 8102 AND season_number = 1
+                """,
+                (user_id,),
+            ).fetchone()[0]
+
+        self.assertEqual(movie, (movie_general, True))
+        self.assertEqual(favourite, (True,))
+        self.assertEqual(show, (series_general,))
+        self.assertEqual(progress, (True,))
+        self.assertEqual(history, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
