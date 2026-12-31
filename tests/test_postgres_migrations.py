@@ -350,23 +350,36 @@ class PostgresMigrationSafetyTests(unittest.TestCase):
                   AND LOWER(name) = 'sci-fi'
                 """
             ).fetchone()
-            show_group_after = conn.execute(
+            series_group_after = conn.execute(
                 """
                 SELECT id FROM watchlist_groups
-                WHERE user_id = 101 AND group_type = 'shows'
+                WHERE user_id = 101 AND group_type = 'series'
                   AND LOWER(name) = 'sci-fi'
                 """
             ).fetchone()
+            anime_group_after = conn.execute(
+                """
+                SELECT id FROM watchlist_groups
+                WHERE user_id = 101 AND group_type = 'anime'
+                  AND LOWER(name) = 'sci-fi'
+                """
+            ).fetchone()
+            legacy_groups = conn.execute(
+                "SELECT COUNT(*) FROM watchlist_groups WHERE user_id = 101 AND group_type = 'shows'"
+            ).fetchone()[0]
             remapped_group = conn.execute(
                 "SELECT group_id FROM tracked_shows WHERE user_id = 101 AND id = %s",
                 (show_id,),
             ).fetchone()
 
         self.assertIsNotNone(movie_group_after)
-        self.assertIsNotNone(show_group_after)
-        self.assertNotEqual(movie_group_after[0], show_group_after[0])
+        self.assertIsNotNone(series_group_after)
+        self.assertIsNotNone(anime_group_after)
+        self.assertNotEqual(movie_group_after[0], series_group_after[0])
+        self.assertNotEqual(series_group_after[0], anime_group_after[0])
         self.assertEqual(movie_group_after[0], movie_group_id)
-        self.assertEqual(remapped_group[0], show_group_after[0])
+        self.assertEqual(remapped_group[0], series_group_after[0])
+        self.assertEqual(legacy_groups, 0)
 
 
     def test_delete_movie_group_removes_only_its_entries_and_preserves_favourites(self):
