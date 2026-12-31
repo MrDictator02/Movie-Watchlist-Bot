@@ -61,7 +61,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "Choose a group to view your movies.\\n"
+            "Choose a group to view your movies.\n"
             "Manage groups with /newgroup, /renamegroup or /deletegroup.",
         )
 
@@ -76,7 +76,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "Choose a group to view your series and anime.\\n"
+            "Choose a group to view your series and anime.\n"
             "Manage groups with /newgroup, /renamegroup or /deletegroup.",
         )
 
