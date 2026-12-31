@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 SEARCH_LIMIT = 5
 LIBRARY_PAGE_SIZE = 5
+GROUP_PAGE_SIZE = 5
 
 
 def _callback_int(
@@ -439,21 +440,39 @@ async def _show_library(
 
 
 
-async def _show_manage_category_groups(message: Any, user_id: int, content_type: str) -> None:
+async def _show_manage_category_groups(
+    message: Any, user_id: int, content_type: str, offset: int = 0
+) -> None:
     groups = await asyncio.to_thread(list_groups, user_id, content_type)
+    last_offset = ((len(groups) - 1) // GROUP_PAGE_SIZE) * GROUP_PAGE_SIZE if groups else 0
+    offset = max(0, min(int(offset), last_offset))
+    offset = (offset // GROUP_PAGE_SIZE) * GROUP_PAGE_SIZE
+    page_groups = groups[offset:offset + GROUP_PAGE_SIZE]
     rows = [
         [InlineKeyboardButton(
             f"📁 {name} · {count} titles",
             callback_data=f"v3mgs:{content_type}:{group_id}",
         )]
-        for group_id, name, count in groups
+        for group_id, name, count in page_groups
     ]
+    nav: list[InlineKeyboardButton] = []
+    if offset > 0:
+        nav.append(InlineKeyboardButton(
+            "⬅️ Previous", callback_data=f"v3mg:{content_type}:{offset - GROUP_PAGE_SIZE}"
+        ))
+    if offset + GROUP_PAGE_SIZE < len(groups):
+        nav.append(InlineKeyboardButton(
+            "Next ➡️", callback_data=f"v3mg:{content_type}:{offset + GROUP_PAGE_SIZE}"
+        ))
+    if nav:
+        rows.append(nav)
     rows.extend([
         [InlineKeyboardButton(f"⬅️ Back to {content_type.title()} Groups", callback_data=f"v3groups:{content_type}")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
+    total_pages = max(1, (len(groups) + GROUP_PAGE_SIZE - 1) // GROUP_PAGE_SIZE)
     await message.edit_text(
-        f"⚙️ MANAGE {content_type.upper()} GROUPS\n"
+        f"⚙️ MANAGE {content_type.upper()} GROUPS · Page {offset // GROUP_PAGE_SIZE + 1}/{total_pages}\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "Select a group to rename or delete it.",
         reply_markup=InlineKeyboardMarkup(rows),
@@ -1353,11 +1372,12 @@ async def v3_callback_router(
             }
             return
 
-        if action == "v3mg" and len(data) == 2:
+        if action == "v3mg" and len(data) in {2, 3}:
             content_type = data[1]
+            offset = _callback_int(data[2], maximum=1_000_000) if len(data) == 3 else 0
             if content_type not in {"series", "anime"}:
                 raise ValueError("Invalid group category")
-            await _show_manage_category_groups(query.message, user_id, content_type)
+            await _show_manage_category_groups(query.message, user_id, content_type, offset)
             return
 
         if action == "v3mgs" and len(data) == 3:
