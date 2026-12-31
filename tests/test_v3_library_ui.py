@@ -30,8 +30,10 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[2].args[1:], (7, 3, "series", 5, 5))
 
         text = message.edit_text.await_args.args[0]
-        self.assertIn("Example Series (2024)", text)
         self.assertIn("Drama", text)
+        markup = message.edit_text.await_args.kwargs["reply_markup"]
+        labels = [button.text for row in markup.inline_keyboard for button in row]
+        self.assertIn("📺 Example Series (2024)", labels)
 
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         callbacks = [
@@ -214,7 +216,11 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_season_page(message, 7, 99, 0, "series", 3, 5)
         text = message.edit_text.await_args.args[0]
         self.assertIn("Season progress: 2/7 watched", text)
-        self.assertIn("Season 5 · 50 episodes", text)
+        season_labels = [
+            button.text for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("⬜ Season 5 · 50 eps", season_labels)
         self.assertNotIn("Episode 1:", text)
         keyboard = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in keyboard for button in row]
@@ -422,7 +428,6 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_library(message, 7, "series", 0, 0)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("Example Series (2024)", rendered)
         self.assertIn("Watching · 5 Seasons · 62 Episodes · 2/5 Seasons Watched", rendered)
         self.assertNotIn("episodes watched", rendered)
         self.assertNotIn("[ID:", rendered)
