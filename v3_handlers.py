@@ -275,64 +275,6 @@ async def _show_library(
         LIBRARY_PAGE_SIZE,
         offset,
     )
-    # Repair missing totals lazily when a list is opened.
-    refreshed_rows = []
-    aired_episode_counts: dict[int, int] = {}
-    for row in rows:
-        item_type, item_id, name, year, status, watched, total_seasons, total_eps, item_group, item_group_id = row
-        if item_type == "anime" and (
-            total_seasons is None or int(total_seasons or 0) <= 0
-            or total_eps is None or int(total_eps or 0) <= 0
-        ):
-            if total_seasons is None or int(total_seasons or 0) <= 0:
-                total_seasons = 1
-            fetched_total = None
-            try:
-                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
-                if saved:
-                    details = await get_anime_details(int(saved[4]), session=session)
-                    if details:
-                        candidate = details.get("episodes")
-                        if candidate is not None and int(candidate or 0) > 0:
-                            fetched_total = int(candidate)
-                        else:
-                            aired = details.get("aired_episodes")
-                            if aired is not None and int(aired or 0) > 0:
-                                aired_episode_counts[item_id] = int(aired)
-            except Exception as exc:
-                logger.warning("Anime metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
-                # Library browsing remains available if an external metadata source fails.
-                pass
-            if fetched_total is not None or row[6] is None or int(row[6] or 0) <= 0:
-                await asyncio.to_thread(
-                    update_tracked_show_totals, user_id, item_id,
-                    total_seasons, fetched_total,
-                )
-            if fetched_total is not None:
-                total_eps = fetched_total
-        elif item_type == "series" and (total_seasons is None or int(total_seasons or 0) <= 0):
-            try:
-                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
-                if saved:
-                    details = await get_series_details(saved[4], session=session)
-                    fetched_seasons = details.get("number_of_seasons")
-                    fetched_episodes = details.get("number_of_episodes")
-                    if fetched_seasons is not None and int(fetched_seasons) > 0:
-                        await asyncio.to_thread(
-                            update_tracked_show_totals, user_id, item_id,
-                            int(fetched_seasons),
-                            int(fetched_episodes) if fetched_episodes is not None else total_eps,
-                        )
-                        total_seasons = int(fetched_seasons)
-                        if fetched_episodes is not None:
-                            total_eps = int(fetched_episodes)
-            except Exception as exc:
-                logger.warning("Series metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
-        refreshed_rows.append((
-            item_type, item_id, name, year, status, watched,
-            total_seasons, total_eps, item_group, item_group_id,
-        ))
-    rows = refreshed_rows
     labels = {
         "all": "All Items", "movie": "Movies", "shows": "Series & Anime",
         "series": "Series", "anime": "Anime",
@@ -368,6 +310,60 @@ async def _show_library(
             LIBRARY_PAGE_SIZE,
             page_offset,
         )
+
+    # Repair missing totals lazily and concurrently for the visible page only.
+    async def _refresh_row(row: tuple[Any, ...]) -> tuple[Any, ...]:
+        item_type, item_id, name, year, status, watched, total_seasons, total_eps, item_group, item_group_id = row
+        if item_type == "anime" and (
+            total_seasons is None or int(total_seasons or 0) <= 0
+            or total_eps is None or int(total_eps or 0) <= 0
+        ):
+            if total_seasons is None or int(total_seasons or 0) <= 0:
+                total_seasons = 1
+            fetched_total = None
+            try:
+                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
+                if saved:
+                    details = await get_anime_details(int(saved[4]), session=session)
+                    if details:
+                        candidate = details.get("episodes")
+                        if candidate is not None and int(candidate or 0) > 0:
+                            fetched_total = int(candidate)
+            except Exception as exc:
+                logger.warning("Anime metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
+                # Library browsing remains available if an external metadata source fails.
+            if fetched_total is not None or row[6] is None or int(row[6] or 0) <= 0:
+                await asyncio.to_thread(
+                    update_tracked_show_totals, user_id, item_id,
+                    total_seasons, fetched_total,
+                )
+            if fetched_total is not None:
+                total_eps = fetched_total
+        elif item_type == "series" and (total_seasons is None or int(total_seasons or 0) <= 0):
+            try:
+                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
+                if saved:
+                    details = await get_series_details(saved[4], session=session)
+                    fetched_seasons = details.get("number_of_seasons")
+                    fetched_episodes = details.get("number_of_episodes")
+                    if fetched_seasons is not None and int(fetched_seasons) > 0:
+                        await asyncio.to_thread(
+                            update_tracked_show_totals, user_id, item_id,
+                            int(fetched_seasons),
+                            int(fetched_episodes) if fetched_episodes is not None else total_eps,
+                        )
+                        total_seasons = int(fetched_seasons)
+                        if fetched_episodes is not None:
+                            total_eps = int(fetched_episodes)
+            except Exception as exc:
+                logger.warning("Series metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
+        return (
+            item_type, item_id, name, year, status, watched,
+            total_seasons, total_eps, item_group, item_group_id,
+        )
+
+    if rows:
+        rows = list(await asyncio.gather(*(_refresh_row(row) for row in rows)))
 
     page_size_label = "movie" if content_type == "movie" else "title"
     count_label = f"{total} {page_size_label if total == 1 else page_size_label + 's'}"
@@ -478,7 +474,7 @@ async def _show_manage_category_groups(
     page_groups = groups[offset:offset + GROUP_PAGE_SIZE]
     rows = [
         [InlineKeyboardButton(
-            f"📁 {name} · {count} titles",
+            f"📁 {name} · {count} {'title' if count == 1 else 'titles'}",
             callback_data=f"v3mgs:{content_type}:{group_id}",
         )]
         for group_id, name, count in page_groups
@@ -501,7 +497,7 @@ async def _show_manage_category_groups(
     total_pages = max(1, (len(groups) + GROUP_PAGE_SIZE - 1) // GROUP_PAGE_SIZE)
     await message.edit_text(
         f"⚙️ Manage {content_type.title()} Groups\n"
-        f"{len(groups)} groups · Page {offset // GROUP_PAGE_SIZE + 1}/{total_pages}\n"
+        f"{len(groups)} {'group' if len(groups) == 1 else 'groups'} · Page {offset // GROUP_PAGE_SIZE + 1}/{total_pages}\n"
         "Choose a group to rename or delete it.",
         reply_markup=InlineKeyboardMarkup(rows),
     )
@@ -573,22 +569,33 @@ async def _show_library_group_picker(
 
     group_scope = content_type
     groups = await asyncio.to_thread(list_groups, user_id, group_scope)
-    keyboard = [[
+    keyboard: list[list[InlineKeyboardButton]] = [[
         InlineKeyboardButton("📚 All titles", callback_data=f"lib:{content_type}:0:0")
     ]]
+    group_row: list[InlineKeyboardButton] = []
     for group_id, name, count in groups:
+        group_row.append(InlineKeyboardButton(
+            f"📁 {name} ({count})",
+            callback_data=f"lib:{content_type}:{group_id}:0",
+        ))
+        if len(group_row) == 2:
+            keyboard.append(group_row)
+            group_row = []
+    if group_row:
+        keyboard.append(group_row)
+    if content_type in {"series", "anime"}:
         keyboard.append([
-            InlineKeyboardButton(f"📁 {name} · {count} titles", callback_data=f"lib:{content_type}:{group_id}:0")
+            InlineKeyboardButton("➕ Create Group", callback_data=f"v3ng:{content_type}"),
+            InlineKeyboardButton("⚙️ Manage Groups", callback_data=f"v3mg:{content_type}"),
         ])
-    if content_type in {"series", "anime"}:
-        keyboard.append([InlineKeyboardButton(f"➕ Create New {content_type.title()} Group", callback_data=f"v3ng:{content_type}")])
-        keyboard.append([InlineKeyboardButton(f"⚙️ Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")])
-    if content_type in {"series", "anime"}:
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data=f"v3continue:{content_type}:0")])
-    keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
+    keyboard.append([
+        InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
+        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+    ])
     instructions = (
         f"📁 {content_type.title()} Groups\n"
-        f"{len(groups)} groups\n"
+        f"{len(groups)} {'group' if len(groups) == 1 else 'groups'}\n"
         f"Choose a group to view your {label}."
     )
     await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
@@ -683,7 +690,11 @@ async def _show_status_menu(
         [
             InlineKeyboardButton(
                 "⬅️ Back",
-                callback_data=f"lib:{content_type}:{group_id}:{offset}",
+                callback_data=(
+                    f"v3item:{tracked_show_id}:{content_type}:{group_id}:{offset}"
+                    if content_type in {"series", "anime"}
+                    else f"lib:{content_type}:{group_id}:{offset}"
+                ),
             )
         ],
     ]
@@ -914,11 +925,14 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
         progress = "Watched" if content_type == "movie" else f"{watched_count} seasons"
         lines.append(f"{icon} {title[:100]}{year_text} · {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
+    nav: list[InlineKeyboardButton] = []
     if page > 0:
-        buttons.append([InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{(page - 1) * page_size}")])
+        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{(page - 1) * page_size}"))
     if page + 1 < total_pages:
-        buttons.append([InlineKeyboardButton("Next ➡️", callback_data=f"hist:{(page + 1) * page_size}")])
-    buttons.append([InlineKeyboardButton("⬅️ Home", callback_data="hist:home")])
+        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"hist:{(page + 1) * page_size}"))
+    if nav:
+        buttons.append(nav)
+    buttons.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
     await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 async def _show_continue_watching(
@@ -1122,19 +1136,35 @@ async def v3_callback_router(
             state["selected_index"] = index
             state["selected"] = selected
             if state["content_type"] == "series":
-                try:
-                    details = await get_series_details(
-                        int(selected["id"]),
-                        context.application.bot_data.get("tmdb_session"),
-                    )
-                    if isinstance(details, dict):
-                        selected = {**selected, **details}
-                except Exception as exc:
-                    logger.warning(
-                        "Series details fetch failed for TMDb ID %s (%s); using search result data",
-                        selected.get("id"),
-                        type(exc).__name__,
-                    )
+                seasons = selected.get("number_of_seasons")
+                has_seasons = (
+                    not isinstance(seasons, bool)
+                    and isinstance(seasons, (int, str))
+                    and str(seasons).strip().isascii()
+                    and str(seasons).strip().isdecimal()
+                    and int(str(seasons).strip()) > 0
+                )
+                status = selected.get("status")
+                has_status = isinstance(status, str) and bool(status.strip())
+                genres = selected.get("genres")
+                has_genres = isinstance(genres, list) and any(
+                    isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()
+                    for item in genres
+                )
+                if not (has_seasons and has_status and has_genres):
+                    try:
+                        details = await get_series_details(
+                            int(selected["id"]),
+                            context.application.bot_data.get("tmdb_session"),
+                        )
+                        if isinstance(details, dict):
+                            selected = {**selected, **details}
+                    except Exception as exc:
+                        logger.warning(
+                            "Series details fetch failed for TMDb ID %s (%s); using search result data",
+                            selected.get("id"),
+                            type(exc).__name__,
+                        )
                 state["selected"] = selected
                 description = format_series(selected)
             else:
@@ -1171,22 +1201,27 @@ async def v3_callback_router(
                 await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
                 return
             groups = await asyncio.to_thread(list_groups, user_id, state["content_type"])
-            keyboard = [
-                [
-                    InlineKeyboardButton(
-                        f"📁 {name} ({count})",
-                        callback_data=f"v3grp:{token}:{group_id}",
-                    )
-                ]
-                for group_id, name, count in groups
-            ]
+            keyboard: list[list[InlineKeyboardButton]] = []
+            group_row: list[InlineKeyboardButton] = []
+            for group_id, name, count in groups:
+                group_row.append(InlineKeyboardButton(
+                    f"📁 {name} ({count})",
+                    callback_data=f"v3grp:{token}:{group_id}",
+                ))
+                if len(group_row) == 2:
+                    keyboard.append(group_row)
+                    group_row = []
+            if group_row:
+                keyboard.append(group_row)
             keyboard.extend([
                 [InlineKeyboardButton(
                     f"➕ Create New {state['content_type'].title()} Group",
                     callback_data=f"v3ngsave:{state['content_type']}:{token}",
                 )],
-                [InlineKeyboardButton("⬅️ Back to Details", callback_data=f"v3detail:{token}")],
-                [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                [
+                    InlineKeyboardButton("⬅️ Back to Details", callback_data=f"v3detail:{token}"),
+                    InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                ],
             ])
             await _edit_query_text_or_caption(
                 query,
@@ -1251,11 +1286,17 @@ async def v3_callback_router(
                     ]),
                 )
             elif result == "exists":
+                existing = (
+                    await asyncio.to_thread(find_group, user_id, existing_group, content_type)
+                    if existing_group else None
+                )
+                target_group_id = existing[0] if existing else 0
+                button_label = "📂 Open existing group" if existing else f"📚 Open {content_type.title()} Watchlist"
                 await _edit_query_text_or_caption(
                     query,
                     f"ℹ️ {title} is already saved in '{existing_group or 'another group'}'.",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton(f"📚 Open {content_type.title()} Watchlist", callback_data=f"lib:{content_type}:0:0")],
+                        [InlineKeyboardButton(button_label, callback_data=f"lib:{content_type}:{target_group_id}:0")],
                         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
@@ -1263,6 +1304,12 @@ async def v3_callback_router(
                 await _edit_query_text_or_caption(
                     query,
                     "❌ Could not add this title. Check the group and try again.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data=f"v3save:{token}"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
                 )
             return
 
@@ -1499,7 +1546,7 @@ async def v3_callback_router(
                 return
             await query.edit_message_text(
                 f"⚠️ DELETE {content_type.upper()} GROUP\n\n"
-                f"Delete '{group[1]}' and remove its {group[2]} title(s) from this group?\n\n"
+                f"Delete '{group[1]}' and move its {group[2]} {'title' if group[2] == 1 else 'titles'} to General?\n\n"
                 "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [
@@ -1522,11 +1569,17 @@ async def v3_callback_router(
                 await query.edit_message_text(
                     "❌ The General group cannot be deleted."
                     if name and name.casefold() == "general"
-                    else "❌ That group no longer exists."
+                    else "❌ That group no longer exists.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data=f"v3mg:{content_type}"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
                 )
                 return
             await query.edit_message_text(
-                f"✅ Deleted '{name}'. Removed {removed_count} {content_type} title(s) from that group.\n\n"
+                f"✅ Deleted '{name}'. Moved {removed_count} {content_type} {'title' if removed_count == 1 else 'titles'} to General.\n\n"
                 "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(f"Back to Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")],
@@ -1557,13 +1610,21 @@ async def v3_callback_router(
                 return
             group = await asyncio.to_thread(get_group, user_id, show[1], content_type)
             if group is None:
-                await query.edit_message_text("That group is no longer available. Open the watchlist again.")
+                await query.edit_message_text(
+                    "That group is no longer available. Open the watchlist again.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             label = "Series" if content_type == "series" else "Anime"
             await query.edit_message_text(
                 f"🗑️ Remove {label}?\n\n"
                 f"Are you sure you want to remove {show[5]} from {group[1]}?\n\n"
-                "This removes it from this group only. It won't affect other groups or favourites.",
+                f"This removes it from your {label} watchlist. Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [
                         InlineKeyboardButton(
@@ -1605,18 +1666,40 @@ async def v3_callback_router(
                 return
             group = await asyncio.to_thread(get_group, user_id, expected_group, content_type)
             if group is None:
-                await query.edit_message_text("That group is no longer available. Nothing was removed.")
+                await query.edit_message_text(
+                    "That group is no longer available. Nothing was removed.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton(
+                                f"⬅️ Back to {content_type.title()} Watchlist",
+                                callback_data=f"lib:{content_type}:{source_group}:{offset}",
+                            ),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             removed = await asyncio.to_thread(remove_tracked_show, user_id, tracked_show_id)
             if not removed:
-                await query.edit_message_text("❌ Could not remove this title. Please reopen the watchlist.")
+                await query.edit_message_text(
+                    "❌ Could not remove this title. Please reopen the watchlist.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton(
+                                f"⬅️ Back to {content_type.title()} Watchlist",
+                                callback_data=f"lib:{content_type}:{source_group}:{offset}",
+                            ),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             label = "Series" if content_type == "series" else "Anime"
-            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🍥 Back to Anime Watchlist"
+            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🎌 Back to Anime Watchlist"
             await query.edit_message_text(
                 f"✅ {label} Removed Successfully\n\n"
                 f"{show[5]} has been removed from {group[1]}. "
-                "Your other groups and favourites remain unchanged.",
+                "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(
                         back_label,
@@ -1639,7 +1722,7 @@ async def v3_callback_router(
                 [InlineKeyboardButton(f"📁 {name} ({count})", callback_data=f"v3moveto:{tracked_show_id}:{target}:{content_type}:{source_group}:{offset}")]
                 for target, name, count in groups if target != source_group
             ]
-            choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"lib:{content_type}:{source_group}:{offset}")])
+            choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"v3item:{tracked_show_id}:{content_type}:{source_group}:{offset}")])
             await query.edit_message_text(f"Move this title to which {content_type.title()} group?", reply_markup=InlineKeyboardMarkup(choices))
             return
 
@@ -1653,7 +1736,15 @@ async def v3_callback_router(
                 raise ValueError("Invalid show type")
             moved = await asyncio.to_thread(move_tracked_show, user_id, tracked_show_id, target_group)
             if not moved:
-                await query.edit_message_text("❌ Could not move this title. It may no longer be in your library.")
+                await query.edit_message_text(
+                    "❌ Could not move this title. It may no longer be in your library.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data=f"lib:{content_type}:{source_group}:{offset}"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             await _show_library(
                 query.message, user_id, content_type, source_group, offset,
