@@ -971,3 +971,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - The tests assert that the approximate aired count is kept separate from a final episode total and that Simkl's source link remains metadata rather than search-result UI.
 - **Verified CI:** [run 53110040328](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53110040328) passed Python compilation and all **183 tests**, including PostgreSQL integration tests.
 - The deployed test-service code is unchanged by this test-only commit; the live deployment remains commit `24fd4f0972f45785d904dff263da3f7b66adf52f`.
+
+
+## 2027-01-01 — Series search result presentation cleanup
+- Simplified Series search results to show only title, year (when available), and a readable episode count, matching the compact Anime search style.
+- Removed technical season/episode abbreviations and the S/E legend from the search message; season metadata remains available on the selected title's details and season screens.
+- Added regression assertions for the concise label and absence of the technical legend.
+- Production was not modified. Test deployment will follow CI verification.
