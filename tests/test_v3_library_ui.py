@@ -671,7 +671,13 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         get_details.assert_awaited_once_with(21, session=None)
         text = message.edit_text.await_args.args[0]
-        self.assertIn("Season 1 · ~1155 eps", text)
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("Season progress: 0/1 watched", text)
+        self.assertIn("Season 1 · ~1155 eps", labels)
         self.assertIsNone(run_in_thread.await_args_list[1].args[4])
 
     async def test_anime_season_page_does_not_replace_known_total_with_aired_count(self):
@@ -689,9 +695,63 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_season_page(message, 7, 99)
 
         get_details.assert_not_awaited()
-        self.assertIn("Season 1 · 12 eps", message.edit_text.await_args.args[0])
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("Season 1 · 12 eps", labels)
         self.assertEqual(run_in_thread.await_args_list[1].args[4], 12)
 
+
+
+    async def test_anime_search_results_hide_provider_details_and_use_plain_episode_labels(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        context = type("Context", (), {
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
+        state = {
+            "content_type": "anime",
+            "query": "one piece",
+            "results": [
+                {
+                    "title": {"romaji": "One Piece"},
+                    "startDate": {"year": 1999},
+                    "episodes": None,
+                    "aired_episodes": 1155,
+                    "episode_source_url": "https://simkl.com/anime/38636/one-piece",
+                },
+                {
+                    "title": {"romaji": "Example Anime"},
+                    "startDate": {"year": 2024},
+                    "episodes": 12,
+                },
+                {
+                    "title": {"romaji": "Unknown Anime"},
+                    "startDate": {},
+                },
+            ],
+        }
+        await v3_handlers._render_search_results(
+            message, context, state, "token", 0, enrich=False
+        )
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("Choose the correct title:", rendered)
+        self.assertNotIn("AniList", rendered)
+        self.assertNotIn("Simkl", rendered)
+        self.assertNotIn("Tenrai", rendered)
+        self.assertNotIn("1S*", rendered)
+        self.assertNotIn("https://", rendered)
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("One Piece (1999) · ~1155 episodes", labels)
+        self.assertIn("Example Anime (2024) · 12 episodes", labels)
+        self.assertIn("Unknown Anime · episode count unavailable", labels)
 
 if __name__ == "__main__":
     unittest.main()
