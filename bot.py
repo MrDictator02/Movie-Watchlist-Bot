@@ -2311,11 +2311,8 @@ def main() -> None:
         application.run_polling(allowed_updates=Update.ALL_TYPES)
     else:
         webhook_url = f"https://{external_hostname}/telegram"
-        me = await application.bot.get_me()
         logger.info(
-            "Starting webhook for @%s (id=%s) at https://%s/telegram",
-            me.username or "no_username",
-            me.id,
+            "Starting Telegram webhook endpoint at https://%s/telegram",
             external_hostname,
         )
         logger.info("Starting Telegram webhook server on port %s", port)
