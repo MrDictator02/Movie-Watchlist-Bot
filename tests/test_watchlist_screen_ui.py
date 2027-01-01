@@ -25,7 +25,8 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
 
         text = message.edit_text.await_args.args[0]
         self.assertIn("🎬 Tollywood · 2 movies", text)
-        self.assertIn("Select a movie to manage it:", text)
+        self.assertIn("Page 1/1", text)
+        self.assertNotIn("Select a movie to manage it:", text)
         self.assertNotIn("New Movie (2025) — 🍿 Unwatched", text)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         rows = markup.inline_keyboard
@@ -38,10 +39,8 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             [button.callback_data for button in movie_buttons],
             ["wi:101:12:0", "wi:102:12:0"],
         )
-        self.assertIn("🍿 Unwatched", movie_buttons[0].text)
-        self.assertIn("New Movie (2025)", movie_buttons[0].text)
-        self.assertIn("✅ Watched", movie_buttons[1].text)
-        self.assertIn("Old Movie (2020)", movie_buttons[1].text)
+        self.assertIn("New Movie (2025) · 🍿 Unwatched", movie_buttons[0].text)
+        self.assertIn("Old Movie (2020) · ✅ Watched", movie_buttons[1].text)
         self.assertFalse(any(
             button.callback_data.startswith(("wt:", "rm:", "mv:"))
             for row in rows for button in row
