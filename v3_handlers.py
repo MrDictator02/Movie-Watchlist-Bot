@@ -103,11 +103,13 @@ async def _render_search_results(
             title = str(item.get("name") or "Unknown")
             first_air = str(item.get("first_air_date") or "")
             year = first_air[:4] if first_air[:4].isdigit() else "Year unknown"
-            seasons = item.get("number_of_seasons")
             episodes = item.get("number_of_episodes")
-            season_text = f"{seasons}S" if seasons is not None and int(seasons) > 0 else "S?"
-            episode_text = f"{episodes}E" if episodes is not None and int(episodes) > 0 else "E?"
-            label = f"{title[:35]} ({year}) · {season_text}/{episode_text}"
+            if episodes is not None and str(episodes).isdigit() and int(episodes) > 0:
+                episode_text = f"{int(episodes)} episodes"
+            else:
+                episode_text = "episode count unavailable"
+            year_text = f" ({year})" if year != "Year unknown" else ""
+            label = f"{title[:35]}{year_text} · {episode_text}"
         else:
             title = anime_title(item)
             start_date = item.get("startDate") or {}
@@ -136,8 +138,6 @@ async def _render_search_results(
 
     page_label = f" (page {offset // SEARCH_LIMIT + 1})" if offset > 0 else ""
     results_text = f"🔎 {content_type.title()} results for: {state['query']}{page_label}\nChoose the correct title:"
-    if content_type == "series":
-        results_text += "\nS = seasons · E = episodes."
 
     if getattr(message, "photo", None):
         await message.delete()
