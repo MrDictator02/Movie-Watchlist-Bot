@@ -1475,8 +1475,10 @@ async def callback_router(
                 message,
                 "⏸️ Anime and TV-series reminders are postponed. This old setting is no longer available.",
                 InlineKeyboardMarkup([
-                    [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
-                    [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                    [
+                        InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ],
                 ]),
             )
             return
@@ -1489,8 +1491,10 @@ async def callback_router(
                 await _edit_text_or_caption(
                     message, "TMDb did not return a movie. Please try again.",
                     InlineKeyboardMarkup([
-                        [InlineKeyboardButton("🎲 Try Again", callback_data="dsurprise")],
-                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                        [
+                            InlineKeyboardButton("🎲 Try Again", callback_data="dsurprise"),
+                            InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        ],
                     ]),
                 )
                 return
@@ -1515,7 +1519,9 @@ async def callback_router(
 
         if action == "druntimes" and len(data) == 1:
             await message.edit_text(
-                "⏱ Filter Movies by Runtime\nChoose a length:",
+                "⏱ FILTER MOVIES BY RUNTIME\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Choose a length:",
                 reply_markup=_runtime_keyboard(),
             )
             return
@@ -1536,8 +1542,10 @@ async def callback_router(
                 await message.edit_text(
                     "No movies found for that runtime.",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Runtime filters", callback_data="druntimes")],
-                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                        [
+                            InlineKeyboardButton("⬅️ Runtime filters", callback_data="druntimes"),
+                            InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        ],
                     ]),
                 )
                 return
@@ -1557,7 +1565,9 @@ async def callback_router(
 
         if action == "dyears" and len(data) == 1:
             await message.edit_text(
-                "📅 Browse Movies by Release Year\nChoose a year:",
+                "📅 BROWSE MOVIES BY RELEASE YEAR\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Choose a year:",
                 reply_markup=_year_keyboard(),
             )
             return
@@ -1576,8 +1586,10 @@ async def callback_router(
                 await message.edit_text(
                     f"No movies found for {year}.",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Years", callback_data="dyears")],
-                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                        [
+                            InlineKeyboardButton("⬅️ Years", callback_data="dyears"),
+                            InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        ],
                     ]),
                 )
                 return
@@ -1597,7 +1609,9 @@ async def callback_router(
                 session=context.application.bot_data.get("tmdb_session")
             )
             await message.edit_text(
-                "🎭 Browse Movies by Genre\nChoose a genre:",
+                "🎭 BROWSE MOVIES BY GENRE\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "Choose a genre:",
                 reply_markup=_genre_keyboard(genres),
             )
             return
@@ -1619,8 +1633,10 @@ async def callback_router(
                 await message.edit_text(
                     f"No {genre['name']} movies found.",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Genres", callback_data="dgenres")],
-                        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+                        [
+                            InlineKeyboardButton("⬅️ Genres", callback_data="dgenres"),
+                            InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        ],
                     ]),
                 )
                 return
