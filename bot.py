@@ -188,7 +188,8 @@ def _discover_text(state: dict[str, Any]) -> str:
         "runtime": f"Movies • {state.get('runtime_label', 'Runtime Filter')}",
     }
     return (
-        f"🧭 {labels.get(state['category'], 'Discover Movies')}\n"
+        f"🧭 {labels.get(state['category'], 'Discover Movies').upper()}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
         f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
         "Choose a movie to view its details."
     )
@@ -283,7 +284,8 @@ async def _show_favourites(
             get_favourites_page, user_id, WATCHLIST_PAGE_SIZE, page * WATCHLIST_PAGE_SIZE
         )
     lines = [
-        "⭐ Favourites",
+        "⭐ FAVOURITES",
+        "━━━━━━━━━━━━━━━━━━",
         f"{total} {'movie' if total == 1 else 'movies'} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
@@ -379,10 +381,13 @@ def _group_keyboard(
             row = []
     if row:
         rows.append(row)
-    rows.append([
-        InlineKeyboardButton("⬅️ Back", callback_data=back_callback),
-        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
-    ])
+    if back_callback == "hm:home":
+        rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
+    else:
+        rows.append([
+            InlineKeyboardButton("⬅️ Back", callback_data=back_callback),
+            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+        ])
     return InlineKeyboardMarkup(rows)
 
 
@@ -404,10 +409,7 @@ def _add_to_group_keyboard(
         rows.append(row)
     rows.extend([
         [InlineKeyboardButton("➕ Create New Group", callback_data=f"agnew:{token}")],
-        [
-            InlineKeyboardButton("⬅️ Back", callback_data="hm:home"),
-            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
-        ],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
     return InlineKeyboardMarkup(rows)
 
@@ -768,7 +770,8 @@ async def _show_watchlist(
         group_name, movies, total = data
 
     text_lines = [
-        "🎬 Movies",
+        "🎬 MOVIES",
+        "━━━━━━━━━━━━━━━━━━",
         f"{total} {'movie' if total == 1 else 'movies'} · {group_name} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
