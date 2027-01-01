@@ -18,6 +18,7 @@ class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
         })()
         context = type("Context", (), {
             "args": ["Dune"],
+            "user_data": {},
             "application": type("Application", (), {
                 "bot_data": {"tmdb_session": None},
             })(),
