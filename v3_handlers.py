@@ -352,7 +352,7 @@ async def _show_library(
     keyboard: list[list[InlineKeyboardButton]] = []
 
     if content_type == "anime" and rows:
-        lines.append("* AniList doesn't provide reliable season splits; one provider-defined tracking season is used.")
+        lines.append("* Anime progress is tracked together as one season.")
     if not rows:
         empty_messages = {
             "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
@@ -434,7 +434,7 @@ async def _show_library(
         keyboard.append(nav)
 
     if content_type in {"series", "anime"}:
-        lines.append("S = seasons/tracked seasons · E = total episodes.")
+        lines.append("S = seasons · E = episodes.")
     keyboard.append([
         InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{content_type}"),
         InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
@@ -921,15 +921,13 @@ async def _show_continue_watching(
     for item_type, item_id, title, year, status, watched, total_seasons, total_eps, group_name, _group_id in rows:
         icon = "📺" if item_type == "series" else "🎌"
         year_text = f" ({year})" if year else ""
-        season_count = f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown"
-        episode_count = f"{total_eps} Episodes" if total_eps is not None else "Episodes unknown"
-        season_progress = f"{watched}/{total_seasons} Seasons Watched" if total_seasons is not None else f"{watched} Seasons Watched"
-        lines.append(
-            f"{icon} {title[:100]}{year_text}\n"
-            f"   {season_count} · {episode_count} · {season_progress} · {group_name}"
+        progress = (
+            f"{watched}/{total_seasons} seasons"
+            if total_seasons is not None else f"{watched} seasons watched"
         )
+        label = f"{icon} {str(title)[:34]}{year_text} · {progress}"
         keyboard.append([InlineKeyboardButton(
-            "📚 View Seasons",
+            label[:64],
             callback_data=f"v3ep:{item_id}:{item_type}:0:0",
         )])
     nav = []
