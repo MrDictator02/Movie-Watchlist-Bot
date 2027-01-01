@@ -193,6 +193,23 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Series or Anime", reply)
         self.assertNotIn("Use /groups", reply)
 
+    async def test_movie_library_titles_open_existing_movie_management_screen(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        movie = ("movie", 101, "Example Movie", 2025, "unwatched", False, None, None, "Action", 12)
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(side_effect=[([movie], 1), (12, "Action")]),
+        ):
+            await v3_handlers._show_library(message, 7, "movie", 12, 0)
+
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        buttons = [button for row in rows for button in row]
+        title_button = next(button for button in buttons if button.callback_data.startswith("wi:"))
+        self.assertEqual(title_button.callback_data, "wi:101:12:0")
+        self.assertIn("Example Movie (2025)", title_button.text)
+        self.assertIn("Unwatched", title_button.text)
+        self.assertFalse(any(button.callback_data.startswith("v3mw:") for button in buttons))
+
     async def test_movie_group_filters_never_offer_series_or_anime(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         with patch.object(
