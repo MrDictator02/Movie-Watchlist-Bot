@@ -108,6 +108,25 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "AniList API error: GraphQL request failed"):
             await anilist.search_anime("Example", session=session)
 
+
+    def test_format_anime_hides_episode_provider_details_and_truncates_synopsis(self):
+        rendered = anilist.format_anime({
+            "title": {"english": "Example"},
+            "episodes": None,
+            "aired_episodes": 12,
+            "aired_episode_source": "Simkl",
+            "episode_source": "MyAnimeList via Tenrai",
+            "episode_source_url": "https://example.com/source",
+            "description": "A long synopsis. " * 60,
+        })
+        self.assertIn("Episodes: ~12 aired", rendered)
+        self.assertNotIn("Simkl", rendered)
+        self.assertNotIn("Tenrai", rendered)
+        self.assertNotIn("https://", rendered)
+        synopsis = rendered.split("\\n\\n", 1)[1]
+        self.assertLessEqual(len(synopsis), 360)
+        self.assertTrue(synopsis.endswith("..."))
+
     def test_format_anime_falls_back_to_romaji_and_removes_html(self):
         rendered = anilist.format_anime({
             "title": {"romaji": "Example Title"},
@@ -130,7 +149,8 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
             "episodes": 24,
             "episode_source": "MyAnimeList via Tenrai",
         })
-        self.assertIn("Episodes: 24 (MyAnimeList via Tenrai)", rendered)
+        self.assertIn("Episodes: 24", rendered)
+        self.assertNotIn("Tenrai", rendered)
 
 
 class AniListDetailsTests(unittest.IsolatedAsyncioTestCase):
@@ -268,8 +288,9 @@ class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
             "episode_source_url": "https://simkl.com/anime/38636/one-piece",
         })
 
-        self.assertIn("~1180 (aired so far; Simkl)", rendered)
-        self.assertIn("https://simkl.com/anime/38636/one-piece", rendered)
+        self.assertIn("Episodes: ~1180 aired", rendered)
+        self.assertNotIn("Simkl", rendered)
+        self.assertNotIn("https://simkl.com/anime/38636/one-piece", rendered)
 
 
 if __name__ == "__main__":
