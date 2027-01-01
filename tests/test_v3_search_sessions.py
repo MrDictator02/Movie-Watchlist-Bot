@@ -164,8 +164,13 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
             button.text for row in status.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("1S*/24E" in label for label in labels))
-        self.assertIn("~E means latest verified aired episode", status.edit_text.await_args.args[0])
+        self.assertTrue(any("Example Anime (2024) · 24 episodes" in label for label in labels))
+        rendered = status.edit_text.await_args.args[0]
+        self.assertNotIn("1S*", rendered)
+        self.assertNotIn("AniList", rendered)
+        self.assertNotIn("Tenrai", rendered)
+        self.assertNotIn("Simkl", rendered)
+        self.assertNotIn("Episode source:", rendered)
 
 
     async def test_search_results_are_paginated_and_global_selection_indices_work(self):
