@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 import logging
+import re
 import secrets
 import time
 from typing import Any
@@ -64,6 +65,18 @@ def _positive_int(value: Any) -> int | None:
             parsed = int(stripped)
             return parsed if parsed > 0 else None
     return None
+
+
+def _clean_short_description(raw: Any, max_len: int = 200) -> str | None:
+    text = re.sub(r"<[^>]*>", " ", str(raw or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return None
+    if len(text) > max_len:
+        cutoff = max_len - 3
+        trimmed = text[:cutoff].rsplit(" ", 1)[0].rstrip(".,;: ")
+        return (trimmed or text[:cutoff].rstrip()) + "..."
+    return text
 
 
 def _cache_get(cache: OrderedDict[Any, tuple[float, Any]], key: Any) -> Any:
@@ -169,6 +182,7 @@ def _store_provider_metadata(
         total_seasons = _positive_int(payload.get("number_of_seasons"))
         total_episodes = _positive_int(payload.get("number_of_episodes"))
         aired_episodes = None
+        description = _clean_short_description(payload.get("overview"))
         if isinstance(payload.get("seasons"), list) and payload.get("seasons"):
             _cache_put(
                 _series_seasons_cache,
@@ -189,12 +203,14 @@ def _store_provider_metadata(
         total_seasons = None
         total_episodes = _positive_int(payload.get("episodes"))
         aired_episodes = None if total_episodes else _positive_int(payload.get("aired_episodes"))
+        description = _clean_short_description(payload.get("description"))
 
     fresh = {
         "airing_status": airing_status,
         "total_seasons": total_seasons,
         "total_episodes": total_episodes,
         "aired_episodes": aired_episodes,
+        "description": description,
     }
     if not any(value is not None for value in fresh.values()):
         return None
@@ -209,6 +225,7 @@ def _store_provider_metadata(
                 if (fresh["total_episodes"] or existing.get("total_episodes"))
                 else (fresh["aired_episodes"] or existing.get("aired_episodes"))
             ),
+            "description": fresh["description"] or existing.get("description"),
         }
     else:
         merged = fresh
@@ -620,7 +637,7 @@ async def _show_library(
         "all": "All Items", "movie": "Movies", "shows": "Series & Anime",
         "series": "Series", "anime": "Anime",
     }
-    icons = {"all": "📚", "movie": "🎬", "shows": "📚", "series": "📺", "anime": "🎌"}
+    icons = {"all": "📚", "movie": "🎬", "shows": "📚", "series": "📺", "anime": "🍥"}
     title = f"{icons[content_type]} {labels[content_type]} Watchlist" if content_type not in {"all", "shows"} else f"{icons[content_type]} {labels[content_type]}"
 
     group_scope = None
@@ -743,7 +760,6 @@ async def _show_library(
         lines.append("Choose a title to manage it.")
     # Keep each list focused on its category; navigation stays below the titles.
     keyboard: list[list[InlineKeyboardButton]] = []
-    show_button_row: list[InlineKeyboardButton] = []
     if not rows:
         empty_messages = {
             "all": "Your library is empty. Search for a movie, series or anime to add.",
@@ -757,12 +773,13 @@ async def _show_library(
         item_type, item_id, name, year, status, watched,
         total_seasons, total_eps, item_group, item_group_id,
     ) in rows:
-        icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🎌")
+        icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🍥")
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
+        clean_name = " ".join(str(name).split())
         if item_type == "movie":
             status_label = "✅ Watched" if watched else "🍿 Unwatched"
-            label = f"🎬 {name}{year_text} · {status_label}"
+            label = f"🎬 {clean_name}{year_text} · {status_label}"
             if len(label) > 60:
                 label = label[:57] + "..."
             # Reuse the approved Movie management screen and its existing
@@ -800,26 +817,21 @@ async def _show_library(
             "on_hold": "On Hold",
             "dropped": "Dropped",
         }.get(status, status_text)
-        # Compact status marker + two columns avoid full-width title bars.
+        # Keep each title on its own full-width, single-line button.
         status_icon = {
             "plan_to_watch": "📌", "watching": "▶️", "completed": "✅",
             "on_hold": "⏸", "dropped": "🚫",
         }.get(status, "•")
-        compact_title = str(name)
-        max_title = 23 if year else 27
+        prefix = f"{status_icon} "
+        max_title = max(8, 60 - len(prefix) - len(year_text))
+        compact_title = clean_name
         if len(compact_title) > max_title:
             compact_title = compact_title[:max_title - 1].rstrip() + "…"
-        button_label = f"{status_icon} {compact_title}{year_text}"
-        show_button_row.append(InlineKeyboardButton(
+        button_label = f"{prefix}{compact_title}{year_text}"
+        keyboard.append([InlineKeyboardButton(
             button_label,
             callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
-        ))
-        if len(show_button_row) == 2:
-            keyboard.append(show_button_row)
-            show_button_row = []
-
-    if show_button_row:
-        keyboard.append(show_button_row)
+        )])
 
 
     nav: list[InlineKeyboardButton] = []
@@ -936,7 +948,7 @@ async def _show_library_group_picker(
             [InlineKeyboardButton("🎬 Movie Groups", callback_data="v3groups:movie")],
             [
                 InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series"),
-                InlineKeyboardButton("🎌 Anime Groups", callback_data="v3groups:anime"),
+                InlineKeyboardButton("🍥 Anime Groups", callback_data="v3groups:anime"),
             ],
             [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
         ]
@@ -951,7 +963,7 @@ async def _show_library_group_picker(
             "Series and Anime have separate groups. Choose a category:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series")],
-                [InlineKeyboardButton("🎌 Anime Groups", callback_data="v3groups:anime")],
+                [InlineKeyboardButton("🍥 Anime Groups", callback_data="v3groups:anime")],
                 [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
             ]),
         )
@@ -997,8 +1009,9 @@ async def _show_tracked_show_actions(
     content_type: str,
     group_id: int,
     offset: int,
+    session: Any = None,
 ) -> None:
-    """Show the selected Series/Anime title's available management actions."""
+    """Show the selected Series/Anime title's details and management actions."""
     show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
     if not show or show[3] != content_type or (group_id and show[1] != group_id):
         await _edit_message_text_or_caption(
@@ -1015,6 +1028,41 @@ async def _show_tracked_show_actions(
     if len(show) >= 5:
         _remember_show_provider_key(user_id, tracked_show_id, show[2], show[4])
     title = str(show[5] or content_type.title())
+    external_id = _positive_int(show[4]) if len(show) >= 5 else None
+    db_total_eps = _positive_int(show[9]) if len(show) >= 10 else None
+    meta: dict[str, Any] = {}
+    if external_id is not None:
+        provider = "tmdb" if content_type == "series" else "anilist"
+        fetched = await _fetch_provider_metadata(
+            provider,
+            external_id,
+            session=session,
+            tracked_show_id=tracked_show_id,
+        )
+        if isinstance(fetched, dict):
+            meta = fetched
+
+    if content_type == "series":
+        seasons_val = _positive_int(meta.get("total_seasons"))
+        episodes_val = _positive_int(meta.get("total_episodes")) or db_total_eps
+        seasons_text = f"{seasons_val:,}" if seasons_val is not None else "?"
+        episodes_text = f"{episodes_val:,}" if episodes_val is not None else "?"
+        icon = "📺"
+    else:
+        # AniList does not provide verified real-season boundaries; never invent one.
+        seasons_val = _positive_int(meta.get("total_seasons"))
+        seasons_text = f"{seasons_val:,}" if seasons_val is not None else "?"
+        episodes_val = _positive_int(meta.get("total_episodes")) or db_total_eps
+        aired_val = None if episodes_val is not None else _positive_int(meta.get("aired_episodes"))
+        if episodes_val is not None:
+            episodes_text = f"{episodes_val:,}"
+        elif aired_val is not None:
+            episodes_text = f"~{aired_val:,}"
+        else:
+            episodes_text = "?"
+        icon = "🍥"
+    description = meta.get("description") or "No description available."
+
     rows = [
         [InlineKeyboardButton(
             "📚 Seasons",
@@ -1041,7 +1089,10 @@ async def _show_tracked_show_actions(
     ]
     await _edit_message_text_or_caption(
         message,
-        f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nManage this {content_type}:",
+        f"{icon} {title}\n"
+        f"Seasons: {seasons_text} · Episodes: {episodes_text}\n\n"
+        f"{description}\n\n"
+        f"Manage this {content_type}:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -1340,7 +1391,7 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
     if not rows:
         lines.append("You haven't watched anything yet.")
     for content_type, provider, external_id, title, year, watched_count, watched_at in rows:
-        icon = "🎬" if content_type == "movie" else ("🎌" if content_type == "anime" else "📺")
+        icon = "🎬" if content_type == "movie" else ("🍥" if content_type == "anime" else "📺")
         year_text = f" ({year})" if year else ""
         progress = "Watched" if content_type == "movie" else f"{watched_count} seasons"
         lines.append(f"{icon} {title[:100]}{year_text} · {progress}")
@@ -1373,7 +1424,7 @@ async def _show_continue_watching(
         rows, total = await asyncio.to_thread(
             get_library_page, user_id, None, content_type, page_size, page_offset, "watching"
         )
-    icon = "📺" if content_type == "series" else "🎌"
+    icon = "📺" if content_type == "series" else "🍥"
     lines = [
         f"{icon} Continue Watching",
         f"{total} {'title' if total == 1 else 'titles'} · Page {page + 1}/{total_pages}",
@@ -1382,7 +1433,7 @@ async def _show_continue_watching(
     if not rows:
         lines.append("No titles are currently marked as Watching.")
     for item_type, item_id, title, year, status, watched, total_seasons, total_eps, group_name, _group_id in rows:
-        item_icon = "📺" if item_type == "series" else "🎌"
+        item_icon = "📺" if item_type == "series" else "🍥"
         year_text = f" ({year})" if year else ""
         progress = (
             f"{watched}/{total_seasons} seasons"
@@ -1753,9 +1804,11 @@ async def v3_callback_router(
             offset = _callback_int(data[4], maximum=1_000_000)
             if content_type not in {"series", "anime"}:
                 raise ValueError("Invalid show type")
+            application = getattr(context, "application", None)
+            session = getattr(application, "bot_data", {}).get("tmdb_session")
             await _show_tracked_show_actions(
                 query.message, user_id, tracked_show_id,
-                content_type, group_id, offset,
+                content_type, group_id, offset, session=session,
             )
             return
 
@@ -2131,7 +2184,7 @@ async def v3_callback_router(
                 return
             _show_id_to_provider_key.pop((user_id, tracked_show_id), None)
             label = "Series" if content_type == "series" else "Anime"
-            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🎌 Back to Anime Watchlist"
+            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🍥 Back to Anime Watchlist"
             await query.edit_message_text(
                 f"✅ {label} Removed Successfully\n\n"
                 f"{show[5]} has been removed from {group[1]}. "

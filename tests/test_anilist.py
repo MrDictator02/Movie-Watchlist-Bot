@@ -119,6 +119,7 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
             "episode_source_url": "https://example.com/source",
             "description": "A long synopsis. " * 60,
         })
+        self.assertTrue(rendered.startswith("🍥 Example ("))
         self.assertIn("Episodes: ~12 aired", rendered)
         self.assertNotIn("Simkl", rendered)
         self.assertNotIn("Tenrai", rendered)

@@ -33,7 +33,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
         self.assertIn("📺 Example Series (2024) · 2/5 seasons", labels)
-        self.assertIn("🎌 Example Anime (2025) · 1/1 seasons", labels)
+        self.assertIn("🍥 Example Anime (2025) · 1/1 seasons", labels)
         self.assertIn("v3ep:42:series:0:0", callbacks)
         self.assertTrue(any("Back to Series Groups" in label for label in labels))
         self.assertFalse(any(label == "📚 View Seasons" for label in labels))
@@ -50,7 +50,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         rendered = message.edit_text.await_args.args[0]
         self.assertEqual(
             rendered,
-            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · ? seasons · 1,184 episodes",
+            "🍥 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · ? seasons · 1,184 episodes",
         )
         buttons = [
             button.text
@@ -69,7 +69,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             message.edit_text.await_args.args[0],
-            "🎌 ONE PIECE\n\nManage this anime:",
+            "🍥 ONE PIECE\nSeasons: ? · Episodes: ?\n\nNo description available.\n\nManage this anime:",
         )
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         self.assertEqual(rows[0][0].text, "📚 Seasons")
@@ -150,6 +150,12 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("🍥 Anime Groups", labels)
         self.assertIn("v3groups:series", callbacks)
         self.assertIn("v3groups:anime", callbacks)
 
@@ -841,6 +847,161 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("One Piece (1999) · ~1155 episodes", labels)
         self.assertIn("Example Anime (2024) · 12 episodes", labels)
         self.assertIn("Unknown Anime · episode count unavailable", labels)
+
+    async def test_series_management_screen_shows_totals_and_short_description(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        show = (42, 3, "tmdb", "series", 71728, "Young Sheldon", 2017, None, "watching", 141)
+        overview = "A brilliant young boy navigates family life and high school in East Texas. " * 6
+        with (
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=show)),
+            patch.object(
+                v3_handlers, "get_series_details",
+                new=AsyncMock(return_value={
+                    "number_of_seasons": 7,
+                    "number_of_episodes": 141,
+                    "overview": overview,
+                }),
+            ) as get_details,
+        ):
+            await v3_handlers._show_tracked_show_actions(message, 7, 42, "series", 3, 5, session="sess")
+
+        get_details.assert_awaited_once_with(71728, "sess")
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("📺 Young Sheldon\nSeasons: 7 · Episodes: 141\n\n", text)
+        desc = text.split("\n\n", 2)[1]
+        self.assertLessEqual(len(desc), 200)
+        self.assertTrue(desc.endswith("..."))
+        callbacks = [
+            b.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertEqual(
+            callbacks,
+            ["v3ep:42:series:3:5", "v3sm:42:series:3:5", "v3rm:42:series:3:5", "v3move:42:series:3:5", "lib:series:3:5"],
+        )
+
+    async def test_anime_management_screen_uses_question_mark_for_seasons_and_strips_html(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        show = (43, 4, "anilist", "anime", 21, "One Piece", 1999, None, "watching", None)
+        with (
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=show)),
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={
+                    "episodes": None,
+                    "aired_episodes": 1180,
+                    "description": "<p>Pirates <i>seek</i> the legendary treasure.</p>",
+                }),
+            ),
+        ):
+            await v3_handlers._show_tracked_show_actions(message, 7, 43, "anime", 4, 0)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            text,
+            "🍥 One Piece\nSeasons: ? · Episodes: ~1,180\n\n"
+            "Pirates seek the legendary treasure.\n\n"
+            "Manage this anime:",
+        )
+        self.assertNotIn("Seasons: 1", text)
+        self.assertNotIn("<p>", text)
+
+    async def test_anime_management_screen_handles_provider_failure_with_unknowns(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        show = (43, 4, "anilist", "anime", 21, "Naruto", 2002, None, "plan_to_watch", None)
+        with (
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=show)),
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(side_effect=TimeoutError("timeout")),
+            ),
+        ):
+            await v3_handlers._show_tracked_show_actions(message, 7, 43, "anime", 4, 0)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            text,
+            "🍥 Naruto\nSeasons: ? · Episodes: ?\n\n"
+            "No description available.\n\n"
+            "Manage this anime:",
+        )
+        callbacks = [
+            b.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertIn("lib:anime:4:0", callbacks)
+
+    async def test_anime_management_screen_reuses_watchlist_metadata_cache(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "One Piece", 1999, "watching", 0, 1, None, "Anime", 4)
+        saved = (43, 4, "anilist", "anime", 21, "One Piece", 1999, None, "watching", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, saved]),
+            ),
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={
+                    "status": "RELEASING",
+                    "episodes": None,
+                    "aired_episodes": 1180,
+                    "description": "<b>Luffy</b> sets sail.",
+                }),
+            ) as get_details,
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+            await v3_handlers._show_tracked_show_actions(message, 7, 43, "anime", 4, 0)
+
+        get_details.assert_awaited_once_with(21, session=None)
+        self.assertIn(
+            "Seasons: ? · Episodes: ~1,180\n\nLuffy sets sail.",
+            message.edit_text.await_args.args[0],
+        )
+
+    async def test_series_and_anime_watchlist_use_full_width_single_line_title_buttons(self):
+        for content_type, rows in (
+            (
+                "series",
+                [
+                    ("series", 1, "Young Sheldon", 2017, "watching", 2, 7, 141, "Comedy", 3),
+                    ("series", 2, "Breaking Bad", 2008, "completed", 5, 5, 62, "Comedy", 3),
+                    ("series", 3, "A Very Long Series\nTitle " * 4, 2024, "plan_to_watch", 0, 1, 10, "Comedy", 3),
+                ],
+            ),
+            (
+                "anime",
+                [
+                    ("anime", 11, "One Piece", 1999, "watching", 0, 1, 1184, "Shonen", 4),
+                    ("anime", 12, "Naruto", 2002, "completed", 1, 1, 220, "Shonen", 4),
+                    ("anime", 13, "An Extremely Long Anime\nTitle " * 4, 2025, "on_hold", 0, 1, 24, "Shonen", 4),
+                ],
+            ),
+        ):
+            with self.subTest(content_type=content_type):
+                message = type("Message", (), {"edit_text": AsyncMock()})()
+                group_id = 3 if content_type == "series" else 4
+                with patch.object(
+                    v3_handlers.asyncio, "to_thread",
+                    new=AsyncMock(side_effect=[(rows, 8), (group_id, "Test Group")]),
+                ):
+                    await v3_handlers._show_library(message, 7, content_type, group_id, 0)
+
+                kb = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+                title_rows = kb[:3]
+                self.assertEqual([len(r) for r in title_rows], [1, 1, 1])
+                for idx, row in enumerate(title_rows):
+                    btn = row[0]
+                    self.assertNotIn("\n", btn.text)
+                    self.assertLessEqual(len(btn.text), 60)
+                    self.assertEqual(btn.callback_data, f"v3item:{rows[idx][1]}:{content_type}:{group_id}:0")
+                self.assertTrue(title_rows[2][0].text.endswith(f"({rows[2][3]})"))
+                # Pagination and navigation rows remain intact.
+                self.assertEqual([b.callback_data for b in kb[3]], [f"lib:{content_type}:{group_id}:5"])
+                self.assertEqual([b.callback_data for b in kb[4]], [f"v3groups:{content_type}", "hm:mylists"])
+                self.assertEqual([b.callback_data for b in kb[5]], ["hm:home"])
 
     async def test_format_library_metadata_handles_missing_approximate_and_verified_values(self):
         self.assertEqual(

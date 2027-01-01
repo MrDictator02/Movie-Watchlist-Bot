@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from typing import Any
 
 import aiohttp
@@ -93,6 +94,74 @@ SEARCH_PAGE_SIZE = 5
 WATCHLIST_PAGE_SIZE = 5
 MAX_SEARCH_SESSIONS = 8
 MAX_TELEGRAM_TEXT_LENGTH = 3900
+SEARCH_PROMPT_TTL_SECONDS = 10 * 60
+SEARCH_REPEAT_TAP_SECONDS = 5.0
+MAX_CLOSED_SEARCH_PROMPTS = 8
+_SEARCH_PROMPT_SPECS: dict[str, tuple[str, str, str, str]] = {
+    "movie": ("🎬", "SEARCH MOVIES", "a movie title", "Interstellar"),
+    "series": ("📺", "SEARCH SERIES", "a series title", "Breaking Bad"),
+    "anime": ("🍥", "SEARCH ANIME", "an anime title", "Naruto"),
+}
+
+
+def _search_menu_text() -> str:
+    return (
+        "🔍 FIND SOMETHING TO WATCH\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Search by title and add it to your watchlist.\n\n"
+        "What would you like to find?"
+    )
+
+
+def _search_menu_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🎬 Movies", callback_data="srch:movie")],
+        [
+            InlineKeyboardButton("📺 Series", callback_data="srch:series"),
+            InlineKeyboardButton("🍥 Anime", callback_data="srch:anime"),
+        ],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+
+
+def _search_recovery_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("🔍 Search", callback_data="hm:search"),
+            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+        ]
+    ])
+
+
+def _close_search_prompt(user_data: Any, prompt_message_id: Any) -> None:
+    if not isinstance(user_data, dict) or prompt_message_id is None:
+        return
+    closed = user_data.setdefault("closed_search_prompt_ids", [])
+    if prompt_message_id in closed:
+        closed.remove(prompt_message_id)
+    closed.append(prompt_message_id)
+    while len(closed) > MAX_CLOSED_SEARCH_PROMPTS:
+        closed.pop(0)
+
+
+def _clear_pending_search_prompt(user_data: Any) -> None:
+    if not isinstance(user_data, dict):
+        return
+    pending = user_data.pop("pending_search_prompt", None)
+    if isinstance(pending, dict):
+        _close_search_prompt(user_data, pending.get("prompt_message_id"))
+
+
+async def _safe_edit_search_menu(
+    message: Any,
+    text: str,
+    reply_markup: InlineKeyboardMarkup,
+) -> None:
+    try:
+        await _edit_text_or_caption(message, text, reply_markup=reply_markup)
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 # ---------------------------------------------------------------------------
@@ -173,33 +242,36 @@ def _discover_keyboard(token: str, state: dict[str, Any]) -> InlineKeyboardMarku
         nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"dp:{token}:n"))
     if nav:
         rows.append(nav)
-    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    rows.append([InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")])
     return InlineKeyboardMarkup(rows)
 
 
 def _discover_text(state: dict[str, Any]) -> str:
     labels = {
-        "popular": "Popular Movies",
-        "top_rated": "Top Rated Movies",
-        "upcoming": "Upcoming Movies",
-        "now_playing": "Now Playing in India",
-        "genre": f"{state.get('genre_name', 'Genre')} Movies",
-        "year": f"Movies Released in {state.get('year', 'Selected Year')}",
-        "runtime": f"Movies • {state.get('runtime_label', 'Runtime Filter')}",
+        "popular": ("🔥", "Popular Movies"),
+        "top_rated": ("⭐", "Top Rated Movies"),
+        "upcoming": ("📅", "Upcoming Movies"),
+        "now_playing": ("🎥", "Now Playing in India"),
+        "genre": ("🎭", f"{state.get('genre_name', 'Genre')} Movies"),
+        "year": ("📆", f"Movies Released in {state.get('year', 'Selected Year')}"),
+        "runtime": ("⏱", f"Movies • {state.get('runtime_label', 'Runtime Filter')}"),
     }
+    icon, heading = labels.get(state["category"], ("🧭", "Discover Movies"))
+    total_results = int(state["total_results"])
+    movie_word = "movie" if total_results == 1 else "movies"
     return (
-        f"🧭 {labels.get(state['category'], 'Discover Movies').upper()}\n"
+        f"{icon} {heading.upper()}\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
-        "Choose a movie to view its details."
+        f"Page {state['page']} of {state['total_pages']} • {total_results} {movie_word}\n\n"
+        "Tap a movie to see details."
     )
 
 def _runtime_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("Under 90 minutes", callback_data="drun:0:90")],
+        [InlineKeyboardButton("90 minutes or less", callback_data="drun:0:90")],
         [InlineKeyboardButton("91–120 minutes", callback_data="drun:91:120")],
-        [InlineKeyboardButton("Over 120 minutes", callback_data="drun:121:0")],
-        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+        [InlineKeyboardButton("More than 120 minutes", callback_data="drun:121:0")],
+        [InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")],
     ])
 
 
@@ -212,7 +284,7 @@ def _year_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(str(year), callback_data=f"dyr:{year}")
             for year in years[index:index + 2]
         ])
-    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    rows.append([InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -230,7 +302,7 @@ def _genre_keyboard(genres: list[dict[str, Any]]) -> InlineKeyboardMarkup:
             row = []
     if row:
         rows.append(row)
-    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    rows.append([InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -245,11 +317,11 @@ def _movie_details_keyboard(
     is_favorite, reaction = preference
     rows = [
         [InlineKeyboardButton("📥 Add to Watchlist", callback_data=f"ad:{token}")],
+        [InlineKeyboardButton(
+            "⭐ Favourited" if is_favorite else "⭐ Favourite",
+            callback_data=f"mf:{token}",
+        )],
         [
-            InlineKeyboardButton(
-                "⭐ Favourited" if is_favorite else "⭐ Favourite",
-                callback_data=f"mf:{token}",
-            ),
             InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
             InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
         ],
@@ -286,12 +358,21 @@ async def _show_favourites(
     lines = [
         "⭐ FAVOURITES",
         "━━━━━━━━━━━━━━━━━━",
-        f"{total} {'movie' if total == 1 else 'movies'} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
     if not rows:
-        lines.append("No favourites yet. Open a movie and tap ⭐ Favourite.")
+        lines.extend([
+            "You haven't added any favourites yet.",
+            "",
+            "Tap ⭐ Favourite on a movie to save it here.",
+        ])
     else:
+        lines.extend([
+            "Movies you marked to watch again.",
+            f"{total} {'movie' if total == 1 else 'movies'} · Page {page + 1}/{total_pages}",
+            "",
+            "Tap a movie to see its details.",
+        ])
         for movie_id, title, year in rows:
             year_text = f" ({year})" if year else ""
             label = f"🎬 {title}{year_text}"
@@ -308,7 +389,7 @@ async def _show_favourites(
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([
-        InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
+        InlineKeyboardButton("⬅️ My Library", callback_data="hm:mylists"),
         InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
     ])
     text = "\n".join(lines)
@@ -571,6 +652,67 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
             pending_key, pending = key, candidate
             break
     if not pending:
+        pending_search = context.user_data.get("pending_search_prompt")
+        if (
+            isinstance(pending_search, dict)
+            and reply.message_id is not None
+            and reply.message_id == pending_search.get("prompt_message_id")
+        ):
+            if pending_search.get("user_id") not in (None, update.effective_user.id):
+                return
+            context.user_data.pop("pending_search_prompt", None)
+            _close_search_prompt(context.user_data, reply.message_id)
+            created_at = pending_search.get("created_at")
+            if (
+                not isinstance(created_at, (int, float))
+                or time.monotonic() - created_at > SEARCH_PROMPT_TTL_SECONDS
+            ):
+                await update.effective_message.reply_text(
+                    "⌛ This search prompt expired. Open Search to try again.",
+                    reply_markup=_search_recovery_markup(),
+                )
+                return
+            query_text = (update.effective_message.text or "").strip()
+            if not query_text:
+                await update.effective_message.reply_text(
+                    "❌ Please enter a title to search.",
+                    reply_markup=_search_recovery_markup(),
+                )
+                return
+            handler = {
+                "movie": search_command,
+                "series": series_command,
+                "anime": anime_command,
+            }.get(str(pending_search.get("content_type") or ""))
+            if handler is None:
+                await update.effective_message.reply_text(
+                    "⌛ This search prompt expired. Open Search to try again.",
+                    reply_markup=_search_recovery_markup(),
+                )
+                return
+            had_args = hasattr(context, "args")
+            previous_args = context.args if had_args else None
+            context.args = query_text.split()
+            try:
+                await handler(update, context)
+            finally:
+                if had_args:
+                    context.args = previous_args
+                else:
+                    delattr(context, "args")
+            return
+
+        closed_search_ids = context.user_data.get("closed_search_prompt_ids")
+        if (
+            isinstance(closed_search_ids, list)
+            and reply.message_id is not None
+            and reply.message_id in closed_search_ids
+        ):
+            await update.effective_message.reply_text(
+                "⌛ This search prompt expired. Open Search to try again.",
+                reply_markup=_search_recovery_markup(),
+            )
+            return
         return
     context.user_data.pop(pending_key, None)
     group_type = str(pending.get("content_type") or "movie")
@@ -785,10 +927,11 @@ async def _show_watchlist(
         ])
     else:
         for movie_id, title, year, watched in movies:
+            clean_title = " ".join(str(title).split())
             year_text = f" ({year})" if year else ""
             status = "✅ Watched" if watched else "🍿 Unwatched"
 
-            label = f"🎬 {title}{year_text} · {status}"
+            label = f"🎬 {clean_title}{year_text} · {status}"
             if len(label) > 60:
                 label = label[:57] + "..."
             keyboard_rows.append([
@@ -934,14 +1077,14 @@ async def start_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     await update.effective_message.reply_text(
-        "🎬 WATCHLIST\n"
+        "🎬 MY WATCHLIST\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        "Find something. Save it. Keep track.\n\n"
-        "Choose where to go:",
+        "Find something to watch, save it, and keep track.\n\n"
+        "What would you like to do?",
         reply_markup=InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+                    InlineKeyboardButton("🔍 Search", callback_data="hm:search"),
                     InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                 ],
                 [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
@@ -1276,59 +1419,52 @@ async def callback_router(
                 await _edit_text_or_caption(message,
                     "📚 MY LIBRARY\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Your saved titles, all in one place.\n"
-                    "Choose what you want to browse:",
+                    "Everything you have saved, watched or enjoyed.\n\n"
+                    "What would you like to open?",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups")],
                         [
                             InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"),
-                            InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0"),
+                            InlineKeyboardButton("🍥 Anime", callback_data="lib:anime:0:0"),
                         ],
-                        [
-                            InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0"),
-                            InlineKeyboardButton("📜 History", callback_data="hist:0"),
-                        ],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0")],
+                        [InlineKeyboardButton("🕘 Watched History", callback_data="hist:0")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
                 return
             if choice == "search":
-                await _edit_text_or_caption(message,
-                    "🔎 SEARCH TITLES\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    "Find a movie or show by typing its name.\n\n"
-                    "🎬 MOVIES\n/search Interstellar\n\n"
-                    "📺 TV SERIES\n/series Breaking Bad\n\n"
-                    "🎌 ANIME\n/anime Naruto\n\n"
-                    "Tip: Use the command followed by the title.",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
-                    ]),
+                _clear_pending_search_prompt(getattr(context, "user_data", None))
+                await _safe_edit_search_menu(
+                    message,
+                    _search_menu_text(),
+                    reply_markup=_search_menu_markup(),
                 )
                 return
             if choice == "discover":
                 await _edit_text_or_caption(message,
                     "🧭 DISCOVER MOVIES\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Explore curated movie lists:",
+                    "Not sure what to watch?\n"
+                    "Browse a list or narrow it down.",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
                             InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated"),
                         ],
                         [
-                            InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming"),
-                            InlineKeyboardButton("🎟 Now Playing", callback_data="dcat:now_playing"),
+                            InlineKeyboardButton("📅 Upcoming", callback_data="dcat:upcoming"),
+                            InlineKeyboardButton("🎥 Now Playing", callback_data="dcat:now_playing"),
                         ],
                         [
-                            InlineKeyboardButton("🎭 Genre", callback_data="dgenres"),
-                            InlineKeyboardButton("📅 Release Year", callback_data="dyears"),
+                            InlineKeyboardButton("🎭 By Genre", callback_data="dgenres"),
+                            InlineKeyboardButton("📆 By Year", callback_data="dyears"),
                         ],
                         [
-                            InlineKeyboardButton("⏱ Runtime", callback_data="druntimes"),
+                            InlineKeyboardButton("⏱ By Runtime", callback_data="druntimes"),
                             InlineKeyboardButton("🎲 Surprise Me", callback_data="dsurprise"),
                         ],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
                 return
@@ -1337,28 +1473,102 @@ async def callback_router(
                     message,
                     "⚙️ SETTINGS\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Manage your bot experience.",
+                    "Choose what the bot should remember and notify you about.",
                     InlineKeyboardMarkup([
                         [InlineKeyboardButton("🔔 Notifications", callback_data="sett:notifications")],
-                        [InlineKeyboardButton("📚 Watchlist Preferences", callback_data="sett:watchlist")],
+                        [InlineKeyboardButton("📋 Watchlist Preferences", callback_data="sett:watchlist")],
                         [InlineKeyboardButton("ℹ️ About & Help", callback_data="sett:about")],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
                 return
             if choice == "home":
                 await _edit_text_or_caption(message,
-                    "🎬 WATCHLIST\n"
+                    "🎬 MY WATCHLIST\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Find something. Save it. Keep track.\n\n"
-                    "Choose where to go:",
+                    "Find something to watch, save it, and keep track.\n\n"
+                    "What would you like to do?",
                     reply_markup=InlineKeyboardMarkup([
                         [
-                            InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+                            InlineKeyboardButton("🔍 Search", callback_data="hm:search"),
                             InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                         ],
                         [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
-                [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
+                        [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
+                    ]),
+                )
+                return
+
+        if action == "srch":
+            if len(data) == 3 and data[1] == "cancel":
+                user_data = getattr(context, "user_data", None)
+                if isinstance(user_data, dict):
+                    pending = user_data.get("pending_search_prompt")
+                    if isinstance(pending, dict) and pending.get("token") == data[2]:
+                        user_data.pop("pending_search_prompt", None)
+                        _close_search_prompt(user_data, pending.get("prompt_message_id"))
+                if message is not None:
+                    await _safe_edit_search_menu(
+                        message,
+                        _search_menu_text(),
+                        reply_markup=_search_menu_markup(),
+                    )
+                return
+            if len(data) == 2 and data[1] in _SEARCH_PROMPT_SPECS:
+                if message is None:
+                    return
+                category = data[1]
+                user_data = context.user_data
+                source_message_id = getattr(message, "message_id", None)
+                now = time.monotonic()
+                existing = user_data.get("pending_search_prompt")
+                if (
+                    isinstance(existing, dict)
+                    and existing.get("content_type") == category
+                    and existing.get("user_id") in (None, user_id)
+                    and existing.get("source_message_id") is not None
+                    and existing.get("source_message_id") == source_message_id
+                    and isinstance(existing.get("created_at"), (int, float))
+                    and now - existing["created_at"] < SEARCH_REPEAT_TAP_SECONDS
+                ):
+                    return
+                _clear_pending_search_prompt(user_data)
+                token = secrets.token_urlsafe(6).rstrip("=")
+                user_data["pending_search_prompt"] = {
+                    "content_type": category,
+                    "token": token,
+                    "prompt_message_id": None,
+                    "source_message_id": source_message_id,
+                    "user_id": user_id,
+                    "created_at": now,
+                }
+                icon, heading, noun, example = _SEARCH_PROMPT_SPECS[category]
+                try:
+                    prompt = await message.reply_text(
+                        f"{icon} Enter {noun} to search (e.g. {example}):",
+                        reply_markup=ForceReply(selective=True),
+                    )
+                except Exception:
+                    current = user_data.get("pending_search_prompt")
+                    if isinstance(current, dict) and current.get("token") == token:
+                        user_data.pop("pending_search_prompt", None)
+                    raise
+                prompt_message_id = getattr(prompt, "message_id", None)
+                current = user_data.get("pending_search_prompt")
+                if not isinstance(current, dict) or current.get("token") != token:
+                    _close_search_prompt(user_data, prompt_message_id)
+                    return
+                current["prompt_message_id"] = prompt_message_id
+                await _safe_edit_search_menu(
+                    message,
+                    f"{icon} {heading}\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    f"Reply to the prompt below with a title (e.g. {example}).",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("❌ Cancel", callback_data=f"srch:cancel:{token}"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
                     ]),
                 )
                 return
