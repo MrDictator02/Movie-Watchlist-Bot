@@ -340,7 +340,7 @@ def anime_title(anime: dict[str, Any]) -> str:
 
 
 def format_anime(anime: dict[str, Any]) -> str:
-    """Format an AniList search result for Telegram."""
+    """Format a compact, user-facing anime detail card."""
     title = anime_title(anime)
     start_date = anime.get("startDate") or {}
     year = start_date.get("year") if isinstance(start_date, dict) else None
@@ -352,17 +352,16 @@ def format_anime(anime: dict[str, Any]) -> str:
         score_text = "N/A"
     episode_text = str(episodes) if episodes is not None else "Unknown"
     if episodes is None and _safe_int(anime.get("aired_episodes"), 0) > 0:
-        episode_text = f"~{_safe_int(anime.get('aired_episodes'), 0)} (aired so far; {anime.get('aired_episode_source') or 'source unknown'})"
+        episode_text = f"~{_safe_int(anime.get('aired_episodes'), 0)} aired"
     status = str(anime.get("status") or "Unknown").replace("_", " ").title()
     description = str(anime.get("description") or "No synopsis available.")
     description = re.sub(r"<[^>]*>", " ", description)
     description = re.sub(r"\s+", " ", description).strip()
-    if len(description) > 1200:
-        description = description[:1197].rstrip() + "..."
+    if len(description) > 360:
+        description = description[:357].rsplit(" ", 1)[0].rstrip() + "..."
     year_text = str(year) if year else "Unknown"
     return (
         f"🎌 {title} ({year_text})\n"
-        f"⭐ Rating: {score_text} | Episodes: {episode_text}" + (f" ({anime.get('episode_source')})" if anime.get("episode_source") else "") + "\n"
-        f"📡 Status: {status}\n\n{description}"
-        + (f"\n\nEpisode data: {anime.get('episode_source_url')}" if anime.get("episode_source_url") else "")
+        f"⭐ Rating: {score_text} · Episodes: {episode_text}\n"
+        f"📌 Status: {status}\n\n{description}"
     )
