@@ -2225,6 +2225,12 @@ async def post_init(application: Application) -> None:
         timeout=timeout,
         connector=connector,
     )
+    me = await application.bot.get_me()
+    logger.info(
+        "Telegram bot identity verified: @%s (id=%s)",
+        me.username or "no_username",
+        me.id,
+    )
     logger.info("Reusable TMDb HTTP session initialized")
 
 
@@ -2305,6 +2311,13 @@ def main() -> None:
         application.run_polling(allowed_updates=Update.ALL_TYPES)
     else:
         webhook_url = f"https://{external_hostname}/telegram"
+        me = await application.bot.get_me()
+        logger.info(
+            "Starting webhook for @%s (id=%s) at https://%s/telegram",
+            me.username or "no_username",
+            me.id,
+            external_hostname,
+        )
         logger.info("Starting Telegram webhook server on port %s", port)
         application.run_webhook(
             listen="0.0.0.0",
