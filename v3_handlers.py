@@ -905,7 +905,10 @@ async def _show_continue_watching(
         rows, total = await asyncio.to_thread(
             get_library_page, user_id, None, content_type, page_size, page_offset, "watching"
         )
-    lines = [f"▶️ Continue Watching — {content_type.title()}", f"{total} title(s)", ""]
+    lines = [
+        f"▶️ Continue Watching · {content_type.title()}",
+        f"{total} {'title' if total == 1 else 'titles'} · Page {page + 1}/{total_pages}",
+    ]
     keyboard: list[list[InlineKeyboardButton]] = []
     if not rows:
         lines.append("Nothing is marked as Watching yet. Open a title and set its status to Watching.")
@@ -913,7 +916,7 @@ async def _show_continue_watching(
         icon = "📺" if item_type == "series" else "🎌"
         year_text = f" ({year})" if year else ""
         progress = (
-            f"{watched}/{total_seasons} seasons"
+            f"{watched}/{total_seasons} seasons watched"
             if total_seasons is not None else f"{watched} seasons watched"
         )
         label = f"{icon} {str(title)[:34]}{year_text} · {progress}"
