@@ -7,6 +7,12 @@ import v3_handlers
 
 
 class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        v3_handlers._clear_runtime_caches()
+
+    def tearDown(self):
+        v3_handlers._clear_runtime_caches()
+
     async def test_search_keeps_only_eight_recent_sessions(self):
         status = type("Status", (), {"edit_text": AsyncMock()})()
         message = type("Message", (), {
@@ -665,6 +671,36 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
             for b in row
         ]
         self.assertEqual(callbacks, ["lib:series:9:0", "hm:home"])
+
+    async def test_search_revisiting_enriched_page_skips_duplicate_enrichment(self):
+        context = type("Context", (), {
+            "user_data": {},
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        state = {
+            "user_id": 7,
+            "content_type": "anime",
+            "query": "example",
+            "results": [
+                {
+                    "id": i,
+                    "title": {"english": f"Anime {i}"},
+                    "startDate": {"year": 2024},
+                    "episodes": 12,
+                }
+                for i in range(6)
+            ],
+        }
+        msg = type("Message", (), {"photo": None, "edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers, "enrich_anime_results",
+            new=AsyncMock(side_effect=lambda items, session=None: items),
+        ) as enrich:
+            await v3_handlers._render_search_results(msg, context, state, "tokp", 0)
+            await v3_handlers._render_search_results(msg, context, state, "tokp", 5)
+            await v3_handlers._render_search_results(msg, context, state, "tokp", 0)
+
+        self.assertEqual(enrich.await_count, 2)
 
 
 if __name__ == "__main__":

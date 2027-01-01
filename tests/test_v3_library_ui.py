@@ -7,6 +7,12 @@ import v3_handlers
 
 
 class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        v3_handlers._clear_runtime_caches()
+
+    def tearDown(self):
+        v3_handlers._clear_runtime_caches()
+
     async def test_continue_watching_uses_compact_selectable_title_rows(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         rows = [
@@ -44,7 +50,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         rendered = message.edit_text.await_args.args[0]
         self.assertEqual(
             rendered,
-            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.",
+            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · ? seasons · 1,184 episodes",
         )
         buttons = [
             button.text
@@ -669,8 +675,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(
                 v3_handlers.asyncio, "to_thread",
-                new=AsyncMock(side_effect=[([row], 1), saved, True]),
-            ),
+                new=AsyncMock(side_effect=[([row], 1), saved]),
+            ) as to_thread,
             patch.object(v3_handlers, "get_anime_details", new=AsyncMock(return_value=None)),
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
@@ -681,7 +687,10 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertIn("📌 ONE PIECE (1999)", labels)
         self.assertIn("🏠 Home", labels)
-        self.assertNotIn("S = seasons · E = episodes.", message.edit_text.await_args.args[0])
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("ONE PIECE\n1999 · ? · ? seasons · ? episodes", rendered)
+        self.assertNotIn("S = seasons · E = episodes.", rendered)
+        self.assertEqual(to_thread.await_count, 2)
 
     async def test_anime_library_shows_approximate_aired_count_without_saving_as_final_total(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -705,6 +714,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertIn("📌 ONE PIECE (1999)", labels)
+        self.assertIn("ONE PIECE\n1999 · ? · ? seasons · ~1,180 episodes", message.edit_text.await_args.args[0])
         self.assertEqual(to_thread.await_count, 2)
 
 
@@ -849,7 +859,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers._show_tracked_show_actions(message, 7, 42, "series", 3, 5, session="sess")
 
-        get_details.assert_awaited_once_with(71728, session="sess")
+        get_details.assert_awaited_once_with(71728, "sess")
         text = message.edit_text.await_args.args[0]
         self.assertIn("📺 Young Sheldon\nSeasons: 7 · Episodes: 141\n\n", text)
         desc = text.split("\n\n", 2)[1]
@@ -917,6 +927,34 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertIn("lib:anime:4:0", callbacks)
 
+    async def test_anime_management_screen_reuses_watchlist_metadata_cache(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "One Piece", 1999, "watching", 0, 1, None, "Anime", 4)
+        saved = (43, 4, "anilist", "anime", 21, "One Piece", 1999, None, "watching", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, saved]),
+            ),
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={
+                    "status": "RELEASING",
+                    "episodes": None,
+                    "aired_episodes": 1180,
+                    "description": "<b>Luffy</b> sets sail.",
+                }),
+            ) as get_details,
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+            await v3_handlers._show_tracked_show_actions(message, 7, 43, "anime", 4, 0)
+
+        get_details.assert_awaited_once_with(21, session=None)
+        self.assertIn(
+            "Seasons: ? · Episodes: ~1,180\n\nLuffy sets sail.",
+            message.edit_text.await_args.args[0],
+        )
+
     async def test_series_and_anime_watchlist_use_full_width_single_line_title_buttons(self):
         for content_type, rows in (
             (
@@ -958,6 +996,354 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([b.callback_data for b in kb[3]], [f"lib:{content_type}:{group_id}:5"])
                 self.assertEqual([b.callback_data for b in kb[4]], [f"v3groups:{content_type}", "hm:mylists"])
                 self.assertEqual([b.callback_data for b in kb[5]], ["hm:home"])
+
+    async def test_format_library_metadata_handles_missing_approximate_and_verified_values(self):
+        self.assertEqual(
+            v3_handlers._format_library_metadata(1999, "Ongoing", 1, None, 1180),
+            "1999 · Ongoing · 1 season · ~1,180 episodes",
+        )
+        self.assertEqual(
+            v3_handlers._format_library_metadata(2008, "Completed", 5, 62, None),
+            "2008 · Completed · 5 seasons · 62 episodes",
+        )
+        self.assertEqual(
+            v3_handlers._format_library_metadata(2025, "Completed", 1, 12, 10),
+            "2025 · Completed · 1 season · 12 episodes",
+        )
+        self.assertEqual(
+            v3_handlers._format_library_metadata(2024, "Completed", 1, 1, None),
+            "2024 · Completed · 1 season · 1 episode",
+        )
+        self.assertEqual(
+            v3_handlers._format_library_metadata(None, None, None, None, None),
+            "? · ? · ? seasons · ? episodes",
+        )
+        self.assertEqual(
+            v3_handlers._format_library_metadata(0, "HIATUS", 0, 0, False),
+            "? · ? · ? seasons · ? episodes",
+        )
+
+    async def test_anime_watchlist_renders_ongoing_metadata_and_caches_repeated_opens(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "One Piece", 1999, "watching", 0, 1, None, "Anime", 4)
+        saved = (43, 4, "anilist", "anime", 21, "One Piece", 1999, None, "watching", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, ([row], 1)]),
+            ) as to_thread,
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={
+                    "status": "RELEASING",
+                    "episodes": None,
+                    "aired_episodes": 1180,
+                }),
+            ) as get_details,
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+
+        get_details.assert_awaited_once_with(21, session=None)
+        self.assertEqual(to_thread.await_count, 3)
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("One Piece\n1999 · Ongoing · ? seasons · ~1,180 episodes", rendered)
+        self.assertNotIn("AniList", rendered)
+        self.assertNotIn("Simkl", rendered)
+        self.assertNotIn("Tenrai", rendered)
+
+    async def test_series_watchlist_renders_metadata_and_skips_duplicate_calls_when_complete(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("series", 42, "Breaking Bad", 2008, "completed", 5, 5, 62, "Drama", 3)
+        v3_handlers._remember_show_provider_key(7, 42, "tmdb", 1396)
+        v3_handlers._store_provider_metadata("tmdb", 1396, {
+            "status": "Ended",
+            "number_of_seasons": 5,
+            "number_of_episodes": 62,
+        })
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(return_value=([row], 1)),
+            ) as to_thread,
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock()) as get_details,
+        ):
+            await v3_handlers._show_library(message, 7, "series", 0, 0)
+
+        to_thread.assert_awaited_once()
+        get_details.assert_not_awaited()
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("Breaking Bad\n2008 · Completed · 5 seasons · 62 episodes", rendered)
+
+    async def test_series_watchlist_pagination_keeps_metadata_and_unknown_values(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        rows = [
+            ("series", 51, "Unknown Show", None, "plan_to_watch", 0, None, None, "Drama", 3),
+            ("series", 52, "Known Show", 2022, "watching", 1, 2, 16, "Drama", 3),
+        ]
+        saved = (51, 3, "tmdb", "series", 9001, "Unknown Show", None, None, "plan_to_watch", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[(rows, 7), saved]),
+            ),
+            patch.object(
+                v3_handlers, "get_series_details",
+                new=AsyncMock(return_value={"status": "Canceled"}),
+            ),
+        ):
+            await v3_handlers._show_library(message, 7, "series", 0, 0)
+
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("Page 1/2", rendered)
+        self.assertIn("Unknown Show\n? · ? · ? seasons · ? episodes", rendered)
+        self.assertIn("Known Show\n2022 · ? · 2 seasons · 16 episodes", rendered)
+        callbacks = [
+            b.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertIn("lib:series:0:5", callbacks)
+
+    async def test_series_watchlist_does_not_rehammer_failed_provider_during_cooldown(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("series", 61, "Slow Show", 2023, "watching", 0, None, None, "Drama", 3)
+        saved = (61, 3, "tmdb", "series", 6100, "Slow Show", 2023, None, "watching", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, ([row], 1)]),
+            ),
+            patch.object(
+                v3_handlers, "get_series_details",
+                new=AsyncMock(side_effect=TimeoutError("timeout")),
+            ) as get_details,
+        ):
+            await v3_handlers._show_library(message, 7, "series", 0, 0)
+            await v3_handlers._show_library(message, 7, "series", 0, 0)
+
+        get_details.assert_awaited_once_with(6100, None)
+        self.assertIn("Slow Show\n2023 · ? · ? seasons · ? episodes", message.edit_text.await_args.args[0])
+
+    async def test_series_season_toggle_reuses_cached_seasons_and_skips_totals_sync(self):
+        details = {
+            "name": "Example Series",
+            "status": "Returning Series",
+            "number_of_seasons": 2,
+            "number_of_episodes": 20,
+            "seasons": [
+                {"season_number": 1, "episode_count": 10, "name": "Season 1"},
+                {"season_number": 2, "episode_count": 10, "name": "Season 2"},
+            ],
+        }
+        msg = type("Message", (), {"message_id": 10, "edit_text": AsyncMock()})()
+        context = type("Context", (), {
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        ep_query = type("CallbackQuery", (), {
+            "data": "v3ep:99:series:3:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "message": msg,
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        toggle_query = type("CallbackQuery", (), {
+            "data": "v3toggle:99:1:0:series:3:0:1",
+            "from_user": type("User", (), {"id": 7})(),
+            "message": msg,
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        to_thread_calls = []
+
+        async def fake_to_thread(fn, *args):
+            to_thread_calls.append(fn)
+            if fn is v3_handlers.update_tracked_show_totals:
+                return True
+            if fn is v3_handlers.set_season_watched:
+                return True
+            if fn is v3_handlers.list_watched_seasons:
+                return [1]
+            return []
+
+        with (
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(return_value=("tmdb", 42, "series", 20))),
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock(return_value=details)) as get_details,
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(side_effect=fake_to_thread)),
+        ):
+            await v3_handlers.v3_callback_router(type("Update", (), {"callback_query": ep_query})(), context)
+            await v3_handlers.v3_callback_router(type("Update", (), {"callback_query": toggle_query})(), context)
+
+        get_details.assert_awaited_once_with(42, None)
+        self.assertEqual(to_thread_calls.count(v3_handlers.update_tracked_show_totals), 1)
+        self.assertIn(v3_handlers.set_season_watched, to_thread_calls)
+        labels = [
+            b.text
+            for row in msg.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertIn("✅ Season 1 · 10 eps", labels)
+        self.assertIn("⬜ Season 2 · 10 eps", labels)
+
+    async def test_series_season_provider_failure_shows_error_with_back_button(self):
+        msg = type("Message", (), {"edit_text": AsyncMock()})()
+        with (
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(return_value=("tmdb", 500, "series", 10))),
+            patch.object(v3_handlers, "get_series_details", new=AsyncMock(side_effect=TimeoutError("timeout"))),
+        ):
+            await v3_handlers._show_season_page(msg, 7, 50, 0, "series", 3, 5)
+
+        self.assertIn("temporarily unavailable", msg.edit_text.await_args.args[0])
+        callbacks = [
+            b.callback_data
+            for row in msg.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertEqual(callbacks, ["lib:series:3:5"])
+
+    async def test_overlapping_callback_taps_are_deduplicated(self):
+        import asyncio
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        msg = type("Message", (), {"message_id": 55, "edit_text": AsyncMock()})()
+        context = type("Context", (), {
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        q1 = type("CallbackQuery", (), {
+            "data": "v3toggle:99:1:0:anime:4:0:1",
+            "from_user": type("User", (), {"id": 7})(),
+            "message": msg,
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        q2 = type("CallbackQuery", (), {
+            "data": "v3toggle:99:1:0:anime:4:0:1",
+            "from_user": type("User", (), {"id": 7})(),
+            "message": msg,
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        set_calls = 0
+
+        async def slow_to_thread(fn, *args):
+            nonlocal set_calls
+            if fn is v3_handlers.set_season_watched:
+                set_calls += 1
+                started.set()
+                await release.wait()
+                return True
+            if fn is v3_handlers.get_tracked_show:
+                return (99, 4, "anilist", "anime", 21, "One Piece", 1999, None, "watching", 12)
+            if fn is v3_handlers.list_watched_seasons:
+                return [1]
+            return True
+
+        with (
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(return_value=("anilist", 21, "anime", 12))),
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(side_effect=slow_to_thread)),
+        ):
+            t1 = asyncio.create_task(v3_handlers.v3_callback_router(type("Update", (), {"callback_query": q1})(), context))
+            await started.wait()
+            await v3_handlers.v3_callback_router(type("Update", (), {"callback_query": q2})(), context)
+            release.set()
+            await t1
+
+        self.assertEqual(set_calls, 1)
+        q1.answer.assert_awaited_once()
+        q2.answer.assert_awaited_once()
+        self.assertEqual(v3_handlers._inflight_callbacks, set())
+
+    async def test_expired_query_ack_and_not_modified_error_are_handled_gracefully(self):
+        from telegram.error import BadRequest, TelegramError
+
+        msg = type("Message", (), {
+            "message_id": 77,
+            "edit_text": AsyncMock(side_effect=BadRequest("Message is not modified")),
+        })()
+        query = type("CallbackQuery", (), {
+            "data": "lib:anime:0:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "message": msg,
+            "answer": AsyncMock(side_effect=TelegramError("Query is too old")),
+            "edit_message_text": AsyncMock(),
+        })()
+        context = type("Context", (), {
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        with patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=([], 0))):
+            await v3_handlers.v3_callback_router(type("Update", (), {"callback_query": query})(), context)
+
+        query.answer.assert_awaited_once()
+        msg.edit_text.assert_awaited_once()
+        self.assertEqual(v3_handlers._inflight_callbacks, set())
+
+    async def test_database_failure_reports_error_and_releases_callback_guard(self):
+        msg = type("Message", (), {"message_id": 88, "edit_text": AsyncMock()})()
+        query = type("CallbackQuery", (), {
+            "data": "v3toggle:99:1:0:anime:4:0:1",
+            "from_user": type("User", (), {"id": 7})(),
+            "message": msg,
+            "answer": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        context = type("Context", (), {
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(side_effect=RuntimeError("database unavailable")),
+        ):
+            await v3_handlers.v3_callback_router(type("Update", (), {"callback_query": query})(), context)
+
+        rendered = query.edit_message_text.await_args.args[0]
+        self.assertIn("Something went wrong", rendered)
+        self.assertNotIn("Season progress", rendered)
+        callbacks = [
+            b.callback_data
+            for row in query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertEqual(callbacks, ["hm:home"])
+        self.assertEqual(v3_handlers._inflight_callbacks, set())
+
+    async def test_show_library_edits_caption_on_photo_message(self):
+        photo_msg = type("Message", (), {
+            "photo": [object()],
+            "edit_caption": AsyncMock(),
+            "edit_text": AsyncMock(),
+        })()
+        row = ("anime", 43, "One Piece", 1999, "watching", 0, 1, 1184, "Anime", 4)
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=([row], 1)),
+        ):
+            await v3_handlers._show_library(photo_msg, 7, "anime", 0, 0)
+
+        photo_msg.edit_caption.assert_awaited_once()
+        photo_msg.edit_text.assert_not_awaited()
+        self.assertIn("1999 · ? · ? seasons · 1,184 episodes", photo_msg.edit_caption.await_args.kwargs["caption"])
+
+    async def test_anime_episode_hydration_never_persists_synthetic_season_count(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "Cowboy Bebop", 1998, "completed", 0, None, None, "Anime", 4)
+        saved = (43, 4, "anilist", "anime", 1, "Cowboy Bebop", 1998, None, "completed", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, True]),
+            ) as to_thread,
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={"status": "FINISHED", "episodes": 26}),
+            ),
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+
+        self.assertEqual(to_thread.await_count, 3)
+        self.assertIs(to_thread.await_args_list[2].args[0], v3_handlers.update_tracked_show_totals)
+        self.assertEqual(to_thread.await_args_list[2].args[1:], (7, 43, None, 26))
+        self.assertIn("Cowboy Bebop\n1998 · Completed · ? seasons · 26 episodes", message.edit_text.await_args.args[0])
 
 
 if __name__ == "__main__":
