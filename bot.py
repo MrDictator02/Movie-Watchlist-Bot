@@ -290,7 +290,7 @@ async def _show_favourites(
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
     if not rows:
-        lines.append("No favourites yet. Open a movie and tap ⭐ Add to Favourites.")
+        lines.append("No favourites yet. Open a movie and tap ⭐ Favourite.")
     else:
         for movie_id, title, year in rows:
             year_text = f" ({year})" if year else ""
@@ -505,7 +505,7 @@ async def _show_manage_movie_groups(message: Any, user_id: int) -> None:
     group_row: list[InlineKeyboardButton] = []
     for group_id, name, count in groups:
         group_row.append(InlineKeyboardButton(
-            f"📁 {name} · {count} movies",
+            f"📁 {name} · {count} {'movie' if count == 1 else 'movies'}",
             callback_data=f"mgs:{group_id}",
         ))
         if len(group_row) == 2:
@@ -920,7 +920,7 @@ async def _edit_remove_confirmation(
     )
     await _edit_text_or_caption(
         query.message,
-        f"Remove {title} from '{group_name}'?\n\nCopies in other groups, Favourites, and History will remain unchanged.",
+        f"Remove {title} from '{group_name}'?\n\nThis removes it from your watchlist. Favourites and History will remain unchanged.",
         reply_markup=markup,
     )
 
@@ -1189,7 +1189,7 @@ async def deletegroup_command(
             ]
         ])
         await update.effective_message.reply_text(
-            f"Delete the '{group[1]}' movie group? Its movies will be removed from that group. "
+            f"Delete the '{group[1]}' movie group? Its movies will be moved to General. "
             "Favourites and History will remain unchanged.",
             reply_markup=markup,
         )
@@ -1998,20 +1998,38 @@ async def callback_router(
             if status == "added":
                 group = await asyncio.to_thread(get_group, user_id, group_id)
                 group_name = group[1] if group else "your watchlist"
-                result_text = f"✅ {title} added to {group_name}."
+                await _edit_text_or_caption(
+                    message,
+                    f"✅ {title} added to {group_name}.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("📂 Open Group", callback_data=f"wg:{group_id}:0")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    ]),
+                )
+                return
             elif status == "exists":
                 existing = await asyncio.to_thread(
                     find_group, user_id, existing_group or "General", "movie"
                 )
                 result_text = f"ℹ️ {title} is already saved in Movies → {existing_group or 'your watchlist'}."
-                markup = InlineKeyboardMarkup([
-                    [InlineKeyboardButton("📂 Open existing group", callback_data=f"wg:{existing[0]}:0")]
-                ]) if existing else None
-                await _edit_text_or_caption(message, result_text, reply_markup=markup)
+                rows = (
+                    [[InlineKeyboardButton("📂 Open existing group", callback_data=f"wg:{existing[0]}:0")]]
+                    if existing else []
+                )
+                rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
+                await _edit_text_or_caption(message, result_text, reply_markup=InlineKeyboardMarkup(rows))
                 return
             else:
-                result_text = "❌ That movie group is no longer available. Reopen Movies and try again."
-            await _edit_text_or_caption(message, result_text)
+                await _edit_text_or_caption(
+                    message,
+                    "❌ That movie group is no longer available. Reopen Movies and try again.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data="hm:moviegroups"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
             return
 
         if action == "wg" and len(data) == 3:
@@ -2057,7 +2075,16 @@ async def callback_router(
                 await _show_manage_movie_groups(message, user_id)
                 return
             if group[1].casefold() == "general":
-                await _edit_text_or_caption(message, "❌ The General group cannot be renamed.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ The General group cannot be renamed.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data="mg"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             prompt = await message.reply_text(
                 f"✏️ Enter a new name for '{group[1]}':",
@@ -2076,15 +2103,24 @@ async def callback_router(
                 await _show_manage_movie_groups(message, user_id)
                 return
             if group[1].casefold() == "general":
-                await _edit_text_or_caption(message, "❌ The General group cannot be deleted.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ The General group cannot be deleted.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data="mg"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             counts = await asyncio.to_thread(list_groups, user_id, "movie")
             count = next((item[2] for item in counts if item[0] == group_id), 0)
             await _edit_text_or_caption(
                 message,
                 f"⚠️ DELETE MOVIE GROUP\n\n"
-                f"Delete '{group[1]}' and remove its {count} movie(s) from this group?\n\n"
-                "Copies in other groups, Favourites, and History will remain unchanged.",
+                f"Delete '{group[1]}' and move its {count} {'movie' if count == 1 else 'movies'} to General?\n\n"
+                "Favourites and History will remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [
                         InlineKeyboardButton("Yes, Delete Group", callback_data=f"mgc:{group_id}"),
@@ -2104,13 +2140,19 @@ async def callback_router(
                     message,
                     "❌ The General group cannot be deleted."
                     if name and name.casefold() == "general"
-                    else "❌ That movie group no longer exists."
+                    else "❌ That movie group no longer exists.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data="mg"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
                 )
                 return
             await _edit_text_or_caption(
                 message,
-                f"✅ Deleted '{name}'. Removed {removed_count} movie(s) from that group.\n\n"
-                "Other groups, Favourites, and History are unchanged.",
+                f"✅ Deleted '{name}'. Moved {removed_count} {'movie' if removed_count == 1 else 'movies'} to General.\n\n"
+                "Favourites and History are unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("Back to Manage Movie Groups", callback_data="mg")],
                     [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
@@ -2129,7 +2171,7 @@ async def callback_router(
                 [InlineKeyboardButton(f"📁 {name} ({count})", callback_data=f"mvt:{movie_id}:{target}:{source_group}:{page}")]
                 for target, name, count in groups if target != source_group
             ]
-            choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"pg:{source_group}:{page}")])
+            choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"wi:{movie_id}:{source_group}:{page}")])
             await _edit_text_or_caption(message, "Move this movie to which group?", reply_markup=InlineKeyboardMarkup(choices))
             return
 
@@ -2137,7 +2179,16 @@ async def callback_router(
             movie_id, target_group, source_group, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[4], maximum=1_000_000))
             moved = await asyncio.to_thread(move_movie, user_id, movie_id, target_group)
             if not moved:
-                await _edit_text_or_caption(message, "❌ Could not move this movie. It may no longer be in your list.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ Could not move this movie. It may no longer be in your list.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("⬅️ Back", callback_data=f"pg:{source_group}:{page}"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
                 return
             await _show_watchlist(message, user_id, source_group, page, edit=True)
             return
@@ -2180,7 +2231,7 @@ async def callback_router(
             await _edit_text_or_caption(
                 message,
                 f"✅ Removed {title or 'the movie'} from '{group_name}'.\n\n"
-                "Copies in other groups, Favourites, and History are unchanged.",
+                "It has been removed from your watchlist. Favourites and History are unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("⬅️ Back to Movie List", callback_data=f"rn:{group_id}:{page}")],
                     [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
@@ -2205,7 +2256,7 @@ async def callback_router(
                 category = group_type.title()
                 await _edit_text_or_caption(
                     message,
-                    f"✅ Deleted '{group_name}'. Removed {moved_count} {category} title(s) from that group.\n\n"
+                    f"✅ Deleted '{group_name}'. Moved {moved_count} {category} {'title' if moved_count == 1 else 'titles'} to General.\n\n"
                     "Other categories, Favourites, and History are unchanged.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("Back to My Library", callback_data="hm:mylists")],
@@ -2213,13 +2264,40 @@ async def callback_router(
                     ]),
                 )
             elif group_name and group_name.casefold() == "general":
-                await _edit_text_or_caption(message, "❌ The General group cannot be deleted.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ The General group cannot be deleted.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
             else:
-                await _edit_text_or_caption(message, "❌ That group no longer exists.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ That group no longer exists.",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
+                    ]),
+                )
             return
 
         if action == "dn" and len(data) == 1:
-            await _edit_text_or_caption(message, "Deletion cancelled.")
+            await _edit_text_or_caption(
+                message,
+                "Deletion cancelled.",
+                reply_markup=InlineKeyboardMarkup([
+                    [
+                        InlineKeyboardButton("📚 My Library", callback_data="hm:mylists"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]
+                ]),
+            )
             return
 
         await _edit_text_or_caption(message, "This button is no longer valid. Open the bot menu and try again.")

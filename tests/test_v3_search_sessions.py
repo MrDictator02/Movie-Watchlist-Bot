@@ -506,6 +506,108 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         pick_query.edit_message_text.assert_awaited_once()
         self.assertIn("Breaking Bad", pick_query.edit_message_text.await_args.args[0])
 
+    async def test_series_pick_skips_redundant_details_fetch_when_already_enriched(self):
+        selected = {
+            "id": 1396,
+            "name": "Breaking Bad",
+            "first_air_date": "2008-01-20",
+            "overview": "A chemistry teacher turns to crime.",
+            "number_of_seasons": 5,
+            "number_of_episodes": 62,
+            "status": "Ended",
+            "genres": [{"id": 18, "name": "Drama"}],
+        }
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "tokrich": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "query": "Breaking Bad",
+                        "results": [selected],
+                    }
+                }
+            },
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        pick_query = type("CallbackQuery", (), {
+            "data": "v3pick:tokrich:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": type("Message", (), {"photo": None})(),
+            "edit_message_caption": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        with patch.object(v3_handlers, "get_series_details", new=AsyncMock()) as get_details:
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": pick_query})(), context
+            )
+        get_details.assert_not_awaited()
+        pick_query.edit_message_text.assert_awaited_once()
+
+    async def test_v3save_uses_two_column_grid_and_paired_footer(self):
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "tokgrid": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "selected": {"id": 1, "name": "Show"},
+                    }
+                }
+            }
+        })()
+        save_query = type("CallbackQuery", (), {
+            "data": "v3save:tokgrid",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": type("Message", (), {"photo": None})(),
+            "edit_message_text": AsyncMock(),
+        })()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(1, "General", 2), (2, "Drama", 3), (3, "Sci-Fi", 1)]),
+        ):
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": save_query})(), context
+            )
+        rows = save_query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual([len(row) for row in rows], [2, 1, 1, 2])
+        self.assertEqual([b.callback_data for b in rows[-1]], ["v3detail:tokgrid", "hm:home"])
+
+    async def test_duplicate_v3grp_links_to_existing_group_id(self):
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "tokdup": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "selected": {"id": 1396, "name": "Breaking Bad"},
+                    }
+                }
+            }
+        })()
+        query = type("CallbackQuery", (), {
+            "data": "v3grp:tokdup:1",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": type("Message", (), {"photo": None})(),
+            "edit_message_text": AsyncMock(),
+        })()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(side_effect=[("exists", "Drama"), (9, "Drama")]),
+        ):
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": query})(), context
+            )
+        callbacks = [
+            b.callback_data
+            for row in query.edit_message_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertEqual(callbacks, ["lib:series:9:0", "hm:home"])
+
 
 if __name__ == "__main__":
     unittest.main()

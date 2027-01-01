@@ -203,6 +203,66 @@ class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
                 message.edit_caption.assert_awaited_once()
                 message.edit_text.assert_not_awaited()
 
+    async def test_add_movie_shows_open_group_and_home_buttons(self):
+        update, context, _query, message = self.make_update("ag:tok1:2")
+        context.user_data["search_sessions"]["tok1"] = {
+            "query": "Dune",
+            "results": [],
+            "selected_movie": {"id": 42, "title": "Dune", "release_date": "2021-09-15"},
+        }
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(side_effect=[("added", None), (2, "Sci-Fi")]),
+        ):
+            await bot.callback_router(update, context)
+
+        callbacks = [
+            b.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertEqual(callbacks, ["wg:2:0", "hm:home"])
+
+    async def test_move_movie_back_returns_to_item_actions(self):
+        update, context, _query, message = self.make_update("mv:101:2:1")
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(1, "General", 3), (2, "Sci-Fi", 2)]),
+        ):
+            await bot.callback_router(update, context)
+
+        callbacks = [
+            b.callback_data
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for b in row
+        ]
+        self.assertIn("wi:101:2:1", callbacks)
+        self.assertNotIn("pg:2:1", callbacks)
+
+    async def test_group_delete_and_item_remove_copy_match_db_behavior(self):
+        update, context, _query, message = self.make_update("mgc:2")
+        with patch.object(bot.asyncio, "to_thread", new=AsyncMock(return_value=(True, 1, "Sci-Fi"))):
+            await bot.callback_router(update, context)
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("Moved 1 movie to General", text)
+        self.assertNotIn("Removed", text)
+
+        update2, context2, _query2, message2 = self.make_update("dg:series:2")
+        with patch.object(bot.asyncio, "to_thread", new=AsyncMock(return_value=(True, 2, "Drama"))):
+            await bot.callback_router(update2, context2)
+        text2 = message2.edit_text.await_args.args[0]
+        self.assertIn("Moved 2 Series titles to General", text2)
+
+        update3, context3, _query3, message3 = self.make_update("rc:101:2:0")
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(side_effect=["Dune", (2, "Sci-Fi"), True]),
+        ):
+            await bot.callback_router(update3, context3)
+        text3 = message3.edit_text.await_args.args[0]
+        self.assertNotIn("Copies in other groups", text3)
+        self.assertIn("removed from your watchlist", text3)
+
 
 if __name__ == "__main__":
     unittest.main()

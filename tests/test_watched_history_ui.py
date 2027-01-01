@@ -31,7 +31,8 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in buttons for button in row]
         self.assertIn("hist:5", callbacks)
-        self.assertIn("hist:home", callbacks)
+        self.assertIn("hm:home", callbacks)
+        self.assertNotIn("hist:home", callbacks)
         self.assertNotIn("hist:0", callbacks)
 
     async def test_later_page_shows_previous_without_next_when_at_end(self):
@@ -47,8 +48,19 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in buttons for button in row]
         self.assertIn("hist:0", callbacks)
-        self.assertIn("hist:home", callbacks)
+        self.assertIn("hm:home", callbacks)
         self.assertNotIn("hist:10", callbacks)
+
+    async def test_middle_page_pairs_previous_and_next_on_one_row(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=([], 15))
+        ):
+            await v3_handlers._show_history(message, 7, 5)
+
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual([b.callback_data for b in rows[0]], ["hist:0", "hist:10"])
+        self.assertEqual([b.callback_data for b in rows[1]], ["hm:home"])
 
     async def test_empty_history_has_no_pagination_buttons(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -63,7 +75,7 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("You haven't watched anything yet.", text)
         buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in buttons for button in row]
-        self.assertEqual(callbacks, ["hist:home"])
+        self.assertEqual(callbacks, ["hm:home"])
 
 
     async def test_back_to_results_uses_a_real_line_break(self):
@@ -144,7 +156,7 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertEqual(callbacks, ["hist:0", "hist:home"])
+        self.assertEqual(callbacks, ["hist:0", "hm:home"])
 
 
 if __name__ == "__main__":

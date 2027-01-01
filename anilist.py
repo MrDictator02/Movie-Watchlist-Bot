@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any
 
@@ -238,14 +239,14 @@ async def enrich_anime_results(
 
     # Resolve an aired count separately from the final episode total.
     # Simkl is preferred when configured; Tenrai episode history is the no-key fallback.
-    for item in normalized:
+    async def _populate_aired_count(item: dict[str, Any]) -> None:
         try:
             current_total = int(item.get("episodes") or 0)
             mal_id = int(item.get("idMal") or item.get("mal_id") or 0)
         except (TypeError, ValueError, OverflowError):
-            continue
+            return
         if current_total > 0 or mal_id <= 0:
-            continue
+            return
         aired = await get_simkl_aired_episode_count(mal_id, session=session)
         if aired is None:
             aired = await get_tenrai_aired_episode_count(mal_id, session=session)
@@ -265,6 +266,8 @@ async def enrich_anime_results(
                 item["aired_episode_source"] = source_name
             if aired.get("url"):
                 item["episode_source_url"] = str(aired["url"])
+
+    await asyncio.gather(*(_populate_aired_count(item) for item in normalized))
     return normalized
 
 
