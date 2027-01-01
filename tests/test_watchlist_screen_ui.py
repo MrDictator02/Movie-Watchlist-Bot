@@ -24,7 +24,8 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             await bot._show_watchlist(message, 7, 12, edit=True)
 
         text = message.edit_text.await_args.args[0]
-        self.assertIn("🎬 Tollywood · 2 movies", text)
+        self.assertIn("🎬 Movies", text)
+        self.assertIn("2 movies · Tollywood · Page 1/1", text)
         self.assertIn("Page 1/1", text)
         self.assertNotIn("Select a movie to manage it:", text)
         self.assertNotIn("New Movie (2025) — 🍿 Unwatched", text)
@@ -58,7 +59,8 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             await bot._show_favourites(message, 7, 0, edit=True)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("⭐ Favourites · 2 movies", rendered)
+        self.assertIn("⭐ Favourites", rendered)
+        self.assertIn("2 movies · Page 1/1", rendered)
         self.assertIn("Page 1/1", rendered)
         self.assertNotIn("• Example Movie", rendered)
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
@@ -227,7 +229,8 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.reply_text.await_args.args[0]
         self.assertIn("🍿 This Group Is Empty.", text)
         self.assertIn("Use /search", text)
-        self.assertIn("🎬 General · 0 movies", text)
+        self.assertIn("🎬 Movies", text)
+        self.assertIn("0 movies · General · Page 1/1", text)
 
 
 if __name__ == "__main__":
