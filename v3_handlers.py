@@ -346,13 +346,12 @@ async def _show_library(
             page_offset,
         )
 
-    lines = [title, f"{total} title(s)", ""]
+    page_size_label = "movie" if content_type == "movie" else "title"
+    count_label = f"{total} {page_size_label if total == 1 else page_size_label + 's'}"
+    lines = [title, f"{count_label} · Page {page + 1}/{total_pages}", ""]
     # Category selection happens in My Library. Keep each opened list focused
     # on its chosen category instead of repeating cross-category filter buttons.
     keyboard: list[list[InlineKeyboardButton]] = []
-
-    if content_type == "anime" and rows:
-        lines.append("* Anime progress is tracked as one season.")
     if not rows:
         empty_messages = {
             "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
@@ -370,50 +369,48 @@ async def _show_library(
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
         if item_type == "movie":
-            progress = status_text
+            suffix = f" · {status_text}"
         else:
-            season_total = (
-                f"{total_seasons} tracked season(s)*" if item_type == "anime" and total_seasons is not None
-                else (f"{total_seasons} Seasons" if total_seasons is not None else "Seasons unknown")
-            )
-            displayed_eps = total_eps if total_eps is not None else aired_episode_counts.get(item_id)
-            approximate = item_type == "anime" and total_eps is None and displayed_eps is not None
-            episode_total = f"{'~' if approximate else ''}{displayed_eps} Episodes" if displayed_eps is not None else "Episodes unknown"
-            season_progress = (
-                f"{watched}/{total_seasons} Seasons Watched"
-                if total_seasons is not None else f"{watched} Seasons Watched"
-            )
-            progress = f"{season_total} · {episode_total} · {season_progress}"
-        if item_type == "movie":
-            lines.append(
-                f"{icon} {name[:100]}{year_text}\n"
-                f"   {status_text}"
-            )
-        else:
-            season_label = (
-                "1S*" if item_type == "anime"
-                else (f"{total_seasons}S" if total_seasons is not None and int(total_seasons) > 0 else "?S")
-            )
-            displayed_eps = total_eps if total_eps is not None else aired_episode_counts.get(item_id)
-            approximate = item_type == "anime" and total_eps is None and displayed_eps is not None
-            episode_label = f"{'~' if approximate else ''}{displayed_eps}E" if displayed_eps is not None and int(displayed_eps) > 0 else "?E"
-            short_status = {
-                "plan_to_watch": "PTW", "watching": "Watching",
-                "completed": "Done", "on_hold": "On Hold", "dropped": "Dropped",
+            status_label = {
+                "plan_to_watch": "Plan to Watch",
+                "watching": "Watching",
+                "completed": "Completed",
+                "on_hold": "On Hold",
+                "dropped": "Dropped",
             }.get(status, status_text)
-            compact_title = str(name)
-            if len(compact_title) > 20:
-                compact_title = compact_title[:19].rstrip() + "…"
-            button_label = f"{icon} {compact_title}{year_text} · {short_status} · {season_label}/{episode_label}"
-            keyboard.append([InlineKeyboardButton(
-                button_label[:60],
-                callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
-            )])
+            if item_type == "anime":
+                displayed_eps = total_eps if total_eps is not None else aired_episode_counts.get(item_id)
+                approximate = total_eps is None and displayed_eps is not None
+                progress_label = (
+                    f"{'~' if approximate else ''}{displayed_eps} eps"
+                    if displayed_eps is not None and int(displayed_eps) > 0
+                    else "episode count unknown"
+                )
+            else:
+                progress_label = (
+                    f"{watched}/{total_seasons} seasons"
+                    if total_seasons is not None and int(total_seasons) > 0
+                    else f"{watched} seasons watched"
+                )
+            suffix = f" · {status_label} · {progress_label}"
+        prefix = f"{icon} "
+        available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
+        compact_title = str(name)
+        if len(compact_title) > available_title:
+            compact_title = compact_title[:available_title - 1].rstrip() + "…"
+        button_label = f"{prefix}{compact_title}{year_text}{suffix}"
+        keyboard.append([InlineKeyboardButton(
+            button_label,
+            callback_data=(
+                f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}"
+                if item_type != "movie"
+                else f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}:{'0' if watched else '1'}"
+            ),
+        )])
         if item_type == "movie":
-            keyboard.append([InlineKeyboardButton(
-                "↩️ Unwatch" if watched else "✅ Watched",
-                callback_data=f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}:{'0' if watched else '1'}",
-            )])
+            # Movie rows are selectable and open the same management screen;
+            # no duplicate Watched/Unwatch row is needed here.
+            pass
 
     nav: list[InlineKeyboardButton] = []
     if page > 0:
@@ -433,8 +430,6 @@ async def _show_library(
     if nav:
         keyboard.append(nav)
 
-    if content_type in {"series", "anime"}:
-        lines.append("S = seasons · E = episodes.")
     keyboard.append([
         InlineKeyboardButton("📁 Change group", callback_data=f"v3groups:{content_type}"),
         InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
