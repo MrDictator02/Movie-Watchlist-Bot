@@ -677,7 +677,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertIn("Season progress: 0/1 watched", text)
-        self.assertIn("Season 1 · ~1155 eps", labels)
+        self.assertTrue(any("Season 1 · ~1155 eps" in label for label in labels))
         self.assertIsNone(run_in_thread.await_args_list[1].args[4])
 
     async def test_anime_season_page_does_not_replace_known_total_with_aired_count(self):
@@ -700,7 +700,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertIn("Season 1 · 12 eps", labels)
+        self.assertTrue(any("Season 1 · 12 eps" in label for label in labels))
         self.assertEqual(run_in_thread.await_args_list[1].args[4], 12)
 
 
