@@ -409,7 +409,10 @@ def _add_to_group_keyboard(
         rows.append(row)
     rows.extend([
         [InlineKeyboardButton("➕ Create New Group", callback_data=f"agnew:{token}")],
-        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+        [
+            InlineKeyboardButton("⬅️ Back", callback_data=f"sback:{token}"),
+            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+        ],
     ])
     return InlineKeyboardMarkup(rows)
 
@@ -483,11 +486,10 @@ async def _show_group_menu(
     keyboard_rows = [list(row) for row in markup.inline_keyboard]
     keyboard_rows.insert(
         max(0, len(keyboard_rows) - 1),
-        [InlineKeyboardButton("➕ Create New Movie Group", callback_data="ng")],
-    )
-    keyboard_rows.insert(
-        max(0, len(keyboard_rows) - 1),
-        [InlineKeyboardButton("⚙️ Manage Movie Groups", callback_data="mg")],
+        [
+            InlineKeyboardButton("➕ Create Group", callback_data="ng"),
+            InlineKeyboardButton("⚙️ Manage Groups", callback_data="mg"),
+        ],
     )
     markup = InlineKeyboardMarkup(keyboard_rows)
     help_text = intro + "\nSelect a group to open its watchlist."
