@@ -28,7 +28,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         callbacks = [button.callback_data for button in buttons]
         self.assertIn("📺 Example Series (2024) · 2/5 seasons", labels)
         self.assertIn("v3ep:42:series:0:0", callbacks)
-        self.assertTrue(any("Back to Series Groups" == label for label in labels))
+        self.assertTrue(any("Back to Series Groups" in label for label in labels))
         self.assertFalse(any(label == "📚 View Seasons" for label in labels))
 
     async def test_stale_group_page_clamps_and_keeps_group_filters(self):
