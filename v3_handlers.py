@@ -315,8 +315,9 @@ async def _show_library(
             total_seasons, total_eps, item_group, item_group_id,
         ))
     rows = refreshed_rows
-    labels = {"all": "All Items", "movie": "Movies", "shows": "Series & Anime", "series": "Series", "anime": "Anime"}
-    title = f"📚 My Lists — {labels[content_type]}"
+    labels = {"all": "All Items", "movie": "Movie Watchlist", "shows": "Series & Anime", "series": "Series Watchlist", "anime": "Anime Watchlist"}
+    icons = {"all": "📚", "movie": "🎬", "shows": "📚", "series": "📺", "anime": "🎌"}
+    title = f"{icons[content_type]} {labels[content_type]}"
 
     group_scope = None
     if group_id:
@@ -397,6 +398,8 @@ async def _show_library(
                 if total_seasons is not None and int(total_seasons) > 0
                 else f"{watched} seasons watched"
             )
+            if total_eps is not None and int(total_eps) > 0:
+                progress_label += f" · {int(total_eps)} eps"
         suffix = f" · {status_label} · {progress_label}"
         prefix = f"{icon} "
         available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
