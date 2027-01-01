@@ -978,3 +978,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Removed technical season/episode abbreviations and the S/E legend from the search message; season metadata remains available on the selected title's details and season screens.
 - Added regression assertions for the concise label and absence of the technical legend.
 - Production was not modified. Test deployment will follow CI verification.
+
+
+## 2027-01-01 — Library and Continue Watching message cleanup
+- Replaced the technical AniList season-boundary explanation in the Anime library with a short user-facing explanation of combined season progress; retained a concise S/E legend for the existing compact count labels.
+- Simplified Continue Watching to one selectable title/progress button per item. Removed repeated episode totals, group names, and duplicate “View Seasons” labels; selecting the title still opens its season page.
+- Added regression coverage for the concise selectable rows and updated the Anime library copy assertions.
+- Test deployment and production deployment are pending CI; production remains untouched.
