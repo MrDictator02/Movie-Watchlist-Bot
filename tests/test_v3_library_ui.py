@@ -19,7 +19,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_continue_watching(message, 7, "series", 0)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertEqual(rendered, "📺 Continue Watching\\n2 titles · Page 1/1")
+        self.assertEqual(rendered, "📺 Continue Watching\n2 titles · Page 1/1")
         self.assertNotIn("Episodes unknown", rendered)
         self.assertNotIn("Drama", rendered)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
@@ -43,7 +43,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         rendered = message.edit_text.await_args.args[0]
         self.assertEqual(
             rendered,
-            "🎌 Anime Watchlist\\n1 title · Page 1/1\\nChoose a title to manage it.",
+            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.",
         )
         buttons = [
             button.text
