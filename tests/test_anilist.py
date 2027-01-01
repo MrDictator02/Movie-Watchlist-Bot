@@ -123,7 +123,7 @@ class AniListSearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Simkl", rendered)
         self.assertNotIn("Tenrai", rendered)
         self.assertNotIn("https://", rendered)
-        synopsis = rendered.split("\\n\\n", 1)[1]
+        synopsis = rendered.split("\n\n", 1)[1]
         self.assertLessEqual(len(synopsis), 360)
         self.assertTrue(synopsis.endswith("..."))
 
