@@ -51,7 +51,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any(label == "🎌 ONE PIECE (1999) · Plan to Watch" for label in buttons))
+        self.assertTrue(any(label == "📌 ONE PIECE (1999)" for label in buttons))
+        self.assertEqual(len(message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard[0]), 1)
         self.assertFalse(any("1S*" in label or "1184" in label for label in buttons))
 
     async def test_stale_group_page_clamps_and_keeps_group_filters(self):
