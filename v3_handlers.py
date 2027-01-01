@@ -880,14 +880,17 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
             get_watched_history_page, user_id, page_size, page_offset
         )
 
-    lines = ["📜 Watched History", f"{total} title(s)", ""]
+    lines = [
+        "📜 Watched History",
+        f"{total} {'title' if total == 1 else 'titles'} · Page {page + 1}/{total_pages}",
+    ]
     if not rows:
         lines.append("You haven't watched anything yet.")
     for content_type, provider, external_id, title, year, watched_count, watched_at in rows:
-        label = "🎬 Movie" if content_type == "movie" else ("🎌 Anime" if content_type == "anime" else "📺 Series")
+        icon = "🎬" if content_type == "movie" else ("🎌" if content_type == "anime" else "📺")
         year_text = f" ({year})" if year else ""
-        progress = "Watched" if content_type == "movie" else f"{watched_count} seasons watched"
-        lines.append(f"{label}: {title[:120]}{year_text}\n   {progress}")
+        progress = "Watched" if content_type == "movie" else f"{watched_count} seasons"
+        lines.append(f"{icon} {title[:100]}{year_text} · {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
     if page > 0:
         buttons.append([InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{(page - 1) * page_size}")])
