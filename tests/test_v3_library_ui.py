@@ -55,6 +55,22 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard[0]), 1)
         self.assertFalse(any("1S*" in label or "1184" in label for label in buttons))
 
+    async def test_tracked_show_actions_use_balanced_labels_and_clear_heading(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        show = (43, 4, 7, "anime", 0, "ONE PIECE")
+        with patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=show)):
+            await v3_handlers._show_tracked_show_actions(message, 7, 43, "anime", 4, 0)
+
+        self.assertEqual(
+            message.edit_text.await_args.args[0],
+            "🎌 ONE PIECE\\n\\nManage this anime:",
+        )
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(rows[0][0].text, "📚 Seasons")
+        self.assertEqual([button.text for button in rows[1]], ["⚙️ Status", "🗑 Remove"])
+        self.assertEqual(rows[2][0].text, "↔ Move Group")
+        self.assertTrue(rows[3][0].text.startswith("⬅️ Back to Anime"))
+
     async def test_stale_group_page_clamps_and_keeps_group_filters(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         remaining_row = (
