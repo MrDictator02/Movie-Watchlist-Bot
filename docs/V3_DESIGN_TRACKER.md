@@ -945,3 +945,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Added regression coverage for both Series and Anime, asserting overlong input is rejected before either provider is called and no session is created.
 - **Verified CI:** GitHub Actions run [53000166322](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53000166322) completed successfully. Python compilation passed and all **178 unit and PostgreSQL integration tests** passed.
 - No deployment, merge, database mutation, production configuration change, or Telegram message was performed.
+
+
+## 2027-01-01 — Anime search result presentation cleanup
+- Simplified Anime search results to show only title, year (when available), and a readable episode count.
+- Removed provider implementation explanations, tracking-bucket notation, and raw episode-source URLs from the user-facing search screen. Provider/source details remain internal.
+- Ongoing aired counts retain the `~` prefix; unknown counts are shown as `episode count unavailable`.
+- Added a regression test for exact/approximate/unknown labels and absence of provider jargon/URLs.
+- Corrected season-page regression assertions to inspect the season button labels (where episode counts are rendered), rather than message body text.
+- Commits: `93370635` (UI), `a6509828` (tests).
+- Test service deployment remains pending CI verification; production was not touched.
