@@ -48,7 +48,9 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         search_labels = [
             button.text for row in rendered_markup.inline_keyboard for button in row
         ]
-        self.assertTrue(any("3S" in label and "24E" in label for label in search_labels))
+        self.assertTrue(any("Series 0 (Year unknown) · 24 episodes" in label for label in search_labels))
+        self.assertFalse(any("3S" in label or "24E" in label for label in search_labels))
+        self.assertNotIn("S = seasons", status.edit_text.await_args.args[0])
 
         sessions = context.user_data["v3_search_sessions"]
         self.assertEqual(len(sessions), 8)
