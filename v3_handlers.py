@@ -315,11 +315,15 @@ async def _show_library(
             total_seasons, total_eps, item_group, item_group_id,
         ))
     rows = refreshed_rows
-    labels = {"all": "All Items", "movie": "Movie Watchlist", "shows": "Series & Anime", "series": "Series Watchlist", "anime": "Anime Watchlist"}
+    labels = {
+        "all": "All Items", "movie": "Movies", "shows": "Series & Anime",
+        "series": "Series", "anime": "Anime",
+    }
     icons = {"all": "📚", "movie": "🎬", "shows": "📚", "series": "📺", "anime": "🎌"}
-    title = f"{icons[content_type]} {labels[content_type]}"
+    title = f"{icons[content_type]} {labels[content_type]} Watchlist" if content_type not in {"all", "shows"} else f"{icons[content_type]} {labels[content_type]}"
 
     group_scope = None
+    group_name = None
     if group_id:
         if content_type == "movie":
             group_scope = "movie"
@@ -332,7 +336,7 @@ async def _show_library(
         if group is None:
             await message.edit_text("That group is no longer available. Open My Lists and choose a group again.")
             return
-        title += f" · {group[1]}"
+        group_name = group[1]
 
     total_pages = max(1, (total + LIBRARY_PAGE_SIZE - 1) // LIBRARY_PAGE_SIZE)
     page = min(max(0, offset // LIBRARY_PAGE_SIZE), total_pages - 1)
@@ -349,17 +353,19 @@ async def _show_library(
 
     page_size_label = "movie" if content_type == "movie" else "title"
     count_label = f"{total} {page_size_label if total == 1 else page_size_label + 's'}"
-    lines = [title, f"{count_label} · Page {page + 1}/{total_pages}", ""]
-    # Category selection happens in My Library. Keep each opened list focused
-    # on its chosen category instead of repeating cross-category filter buttons.
+    context_label = f" · {group_name}" if group_name else ""
+    lines = [title, f"{count_label}{context_label} · Page {page + 1}/{total_pages}"]
+    if rows:
+        lines.append("Choose a title to manage it.")
+    # Keep each list focused on its category; navigation stays below the titles.
     keyboard: list[list[InlineKeyboardButton]] = []
     if not rows:
         empty_messages = {
-            "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
-            "movie": "No movies yet. Search for a movie and add it to a watchlist.",
-            "shows": "No series or anime yet. Use /series or /anime to add one.",
-            "series": "No TV series yet. Use /series title to add one.",
-            "anime": "No anime yet. Use /anime title to add one.",
+            "all": "Your library is empty. Search for a movie, series or anime to add.",
+            "movie": "No movies yet. Search for a movie to add one.",
+            "shows": "No series or anime yet. Add a title from Search.",
+            "series": "No series yet. Search for a series to add one.",
+            "anime": "No anime yet. Search for an anime to add one.",
         }
         lines.append(empty_messages[content_type])
     for (
@@ -391,22 +397,16 @@ async def _show_library(
             "dropped": "Dropped",
         }.get(status, status_text)
         if item_type == "anime":
-            displayed_eps = total_eps if total_eps is not None else aired_episode_counts.get(item_id)
-            approximate = total_eps is None and displayed_eps is not None
-            progress_label = (
-                f"{'~' if approximate else ''}{displayed_eps} eps"
-                if displayed_eps is not None and int(displayed_eps) > 0
-                else "episode count unknown"
-            )
+            # Keep the list scannable; episode totals belong on the title/season
+            # screen where they help the user decide what to do next.
+            suffix = f" · {status_label}"
         else:
             progress_label = (
                 f"{watched}/{total_seasons} seasons"
                 if total_seasons is not None and int(total_seasons) > 0
-                else f"{watched} seasons watched"
+                else f"{watched} seasons"
             )
-            if total_eps is not None and int(total_eps) > 0:
-                progress_label += f" · {int(total_eps)} eps"
-        suffix = f" · {status_label} · {progress_label}"
+            suffix = f" · {status_label} · {progress_label}"
         prefix = f"{icon} "
         available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
         compact_title = str(name)
@@ -914,23 +914,29 @@ async def _show_continue_watching(
         rows, total = await asyncio.to_thread(
             get_library_page, user_id, None, content_type, page_size, page_offset, "watching"
         )
+    icon = "📺" if content_type == "series" else "🎌"
     lines = [
-        f"▶️ Continue Watching · {content_type.title()}",
+        f"{icon} Continue Watching",
         f"{total} {'title' if total == 1 else 'titles'} · Page {page + 1}/{total_pages}",
     ]
     keyboard: list[list[InlineKeyboardButton]] = []
     if not rows:
-        lines.append("Nothing is marked as Watching yet. Open a title and set its status to Watching.")
+        lines.append("No titles are currently marked as Watching.")
     for item_type, item_id, title, year, status, watched, total_seasons, total_eps, group_name, _group_id in rows:
-        icon = "📺" if item_type == "series" else "🎌"
         year_text = f" ({year})" if year else ""
         progress = (
-            f"{watched}/{total_seasons} seasons watched"
-            if total_seasons is not None else f"{watched} seasons watched"
+            f"{watched}/{total_seasons} seasons"
+            if total_seasons is not None else f"{watched} seasons"
         )
-        label = f"{icon} {str(title)[:34]}{year_text} · {progress}"
+        suffix = f" · {progress}"
+        prefix = f"{icon} "
+        available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
+        compact_title = str(title)
+        if len(compact_title) > available_title:
+            compact_title = compact_title[:available_title - 1].rstrip() + "…"
+        label = f"{prefix}{compact_title}{year_text}{suffix}"
         keyboard.append([InlineKeyboardButton(
-            label[:64],
+            label,
             callback_data=f"v3ep:{item_id}:{item_type}:0:0",
         )])
     nav = []
