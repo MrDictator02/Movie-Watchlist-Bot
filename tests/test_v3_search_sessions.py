@@ -545,6 +545,64 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         get_details.assert_not_awaited()
         pick_query.edit_message_text.assert_awaited_once()
 
+    async def test_series_pick_fetches_details_when_enrichment_keys_are_incomplete(self):
+        cases = (
+            {"number_of_seasons": 0, "status": None, "genres": []},
+            {"number_of_seasons": 2, "status": "   ", "genres": [{"id": 18, "name": "Drama"}]},
+            {"number_of_seasons": 2, "status": "Ended", "genres": [{"id": 18, "name": ""}]},
+            {"number_of_seasons": True, "status": "Ended", "genres": [{"id": 18, "name": "Drama"}]},
+            {"number_of_seasons": -1, "status": "Ended", "genres": [{"id": 18, "name": "Drama"}]},
+        )
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                selected = {
+                    "id": 1396,
+                    "name": "Breaking Bad",
+                    "first_air_date": "2008-01-20",
+                    "overview": "A chemistry teacher turns to crime.",
+                    **overrides,
+                }
+                context = type("Context", (), {
+                    "user_data": {
+                        "v3_search_sessions": {
+                            "tokinc": {
+                                "user_id": 7,
+                                "content_type": "series",
+                                "query": "Breaking Bad",
+                                "results": [selected],
+                            }
+                        }
+                    },
+                    "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+                })()
+                pick_query = type("CallbackQuery", (), {
+                    "data": "v3pick:tokinc:0",
+                    "from_user": type("User", (), {"id": 7})(),
+                    "answer": AsyncMock(),
+                    "message": type("Message", (), {"photo": None})(),
+                    "edit_message_caption": AsyncMock(),
+                    "edit_message_text": AsyncMock(),
+                })()
+                enriched = {
+                    "number_of_seasons": 5,
+                    "number_of_episodes": 62,
+                    "status": "Ended",
+                    "genres": [{"id": 18, "name": "Drama"}],
+                }
+                with patch.object(
+                    v3_handlers, "get_series_details",
+                    new=AsyncMock(return_value=enriched),
+                ) as get_details:
+                    await v3_handlers.v3_callback_router(
+                        type("Update", (), {"callback_query": pick_query})(), context
+                    )
+                get_details.assert_awaited_once_with(1396, None)
+                self.assertEqual(
+                    context.user_data["v3_search_sessions"]["tokinc"]["selected"]["number_of_seasons"],
+                    5,
+                )
+                pick_query.edit_message_text.assert_awaited_once()
+
     async def test_v3save_uses_two_column_grid_and_paired_footer(self):
         context = type("Context", (), {
             "user_data": {

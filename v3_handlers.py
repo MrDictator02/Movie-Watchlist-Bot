@@ -1136,7 +1136,22 @@ async def v3_callback_router(
             state["selected_index"] = index
             state["selected"] = selected
             if state["content_type"] == "series":
-                if not all(key in selected for key in ("number_of_seasons", "status", "genres")):
+                seasons = selected.get("number_of_seasons")
+                has_seasons = (
+                    not isinstance(seasons, bool)
+                    and isinstance(seasons, (int, str))
+                    and str(seasons).strip().isascii()
+                    and str(seasons).strip().isdecimal()
+                    and int(str(seasons).strip()) > 0
+                )
+                status = selected.get("status")
+                has_status = isinstance(status, str) and bool(status.strip())
+                genres = selected.get("genres")
+                has_genres = isinstance(genres, list) and any(
+                    isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip()
+                    for item in genres
+                )
+                if not (has_seasons and has_status and has_genres):
                     try:
                         details = await get_series_details(
                             int(selected["id"]),
