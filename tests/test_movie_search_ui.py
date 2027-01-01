@@ -286,12 +286,55 @@ class CompactMovieCardTests(unittest.TestCase):
     def test_movie_card_actions_use_compact_two_column_rows(self):
         keyboard = bot._movie_details_keyboard("token", {"id": 1}, (False, None))
         rows = keyboard.inline_keyboard
-        self.assertEqual(len(rows), 3)
+        self.assertEqual([len(row) for row in rows], [1, 1, 2, 2])
         self.assertEqual([button.text for button in rows[0]], ["📥 Add to Watchlist"])
-        self.assertEqual([button.text for button in rows[1]], ["⭐ Favourite", "👍 Like", "👎 Dislike"])
-        self.assertEqual([button.text for button in rows[2]], ["⬅️ Back", "🏠 Home"])
-        self.assertEqual(rows[2][0].callback_data, "sback:token")
-        self.assertEqual(rows[2][1].callback_data, "hm:home")
+        self.assertEqual([button.text for button in rows[1]], ["⭐ Favourite"])
+        self.assertEqual([button.text for button in rows[2]], ["👍 Like", "👎 Dislike"])
+        self.assertEqual([button.text for button in rows[3]], ["⬅️ Back", "🏠 Home"])
+        self.assertEqual(
+            [[button.callback_data for button in row] for row in rows],
+            [
+                ["ad:token"],
+                ["mf:token"],
+                ["mr:like:token", "mr:dislike:token"],
+                ["sback:token", "hm:home"],
+            ],
+        )
+
+    def test_movie_card_preference_combinations_and_surprise_navigation(self):
+        cases = (
+            ((False, None), "⭐ Favourite", "👍 Like", "👎 Dislike"),
+            ((True, None), "⭐ Favourited", "👍 Like", "👎 Dislike"),
+            ((False, "like"), "⭐ Favourite", "👍 Liked", "👎 Dislike"),
+            ((True, "like"), "⭐ Favourited", "👍 Liked", "👎 Dislike"),
+            ((False, "dislike"), "⭐ Favourite", "👍 Like", "👎 Disliked"),
+            ((True, "dislike"), "⭐ Favourited", "👍 Like", "👎 Disliked"),
+        )
+        for pref, fav_label, like_label, dislike_label in cases:
+            with self.subTest(preference=pref):
+                rows = bot._movie_details_keyboard("tok1", {"id": 1}, pref).inline_keyboard
+                self.assertEqual([len(row) for row in rows], [1, 1, 2, 2])
+                self.assertEqual(rows[1][0].text, fav_label)
+                self.assertEqual([rows[2][0].text, rows[2][1].text], [like_label, dislike_label])
+                self.assertEqual(rows[3][0].callback_data, "sback:tok1")
+                self.assertEqual(rows[3][1].callback_data, "hm:home")
+
+        surprise_rows = bot._movie_details_keyboard("tok1", {"id": 1}, (True, "like"), surprise=True).inline_keyboard
+        self.assertEqual([len(row) for row in surprise_rows], [1, 1, 2, 2])
+        self.assertEqual([b.text for b in surprise_rows[3]], ["🎲 Next Surprise", "⬅️ Discover"])
+        self.assertEqual([b.callback_data for b in surprise_rows[3]], ["dsurprise:n", "hm:discover"])
+
+    def test_movie_label_handles_long_unicode_indic_and_missing_year_titles(self):
+        indic = bot._movie_label({"title": "ఆర్ఆర్ఆర్ — రౌద్రం రణం రుధిరం 🎬", "release_date": "2022-03-25"})
+        self.assertIn("(2022)", indic)
+        self.assertLessEqual(len(indic), 64)
+
+        missing_year = bot._movie_label({"title": "Untitled Story", "release_date": ""})
+        self.assertEqual(missing_year, "Untitled Story (Year unknown)")
+
+        long_title = bot._movie_label({"title": "A" * 90, "release_date": ""})
+        self.assertEqual(len(long_title), 60)
+        self.assertTrue(long_title.endswith("..."))
 
     def test_movie_card_truncates_long_overview_and_omits_external_links(self):
         movie = {
@@ -311,3 +354,45 @@ class CompactMovieCardTests(unittest.TestCase):
         self.assertTrue(overview.endswith("..."))
         self.assertNotIn("imdb.com", text)
         self.assertNotIn("youtube.com", text)
+
+
+class FavouritesCopyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_favourites_shows_clear_guidance_without_pagination(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(bot.asyncio, "to_thread", new=AsyncMock(return_value=([], 0))):
+            await bot._show_favourites(message, 7, 0, edit=True)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            text,
+            "⭐ FAVOURITES\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+            "You haven't added any favourites yet.\n\n"
+            "Tap ⭐ Favourite on a movie to save it here.",
+        )
+        self.assertNotIn("watchlist", text.lower())
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(
+            [(b.text, b.callback_data) for b in rows[0]],
+            [("⬅️ My Library", "hm:mylists"), ("🏠 Home", "hm:home")],
+        )
+
+    async def test_populated_favourites_copy_and_pagination(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        sample = [(i, f"Movie {i}", 2020 + i) for i in range(1, 6)]
+        with patch.object(bot.asyncio, "to_thread", new=AsyncMock(return_value=(sample, 7))):
+            await bot._show_favourites(message, 7, 0, edit=True)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("Movies you marked to watch again.", text)
+        self.assertIn("7 movies · Page 1/2", text)
+        self.assertIn("Tap a movie to see its details.", text)
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        callbacks = [b.callback_data for row in rows for b in row]
+        self.assertIn("mfav:1", callbacks)
+        self.assertNotIn("mfav:-1", callbacks)
+        self.assertEqual(
+            [(b.text, b.callback_data) for b in rows[-1]],
+            [("⬅️ My Library", "hm:mylists"), ("🏠 Home", "hm:home")],
+        )

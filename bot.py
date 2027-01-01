@@ -173,33 +173,36 @@ def _discover_keyboard(token: str, state: dict[str, Any]) -> InlineKeyboardMarku
         nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"dp:{token}:n"))
     if nav:
         rows.append(nav)
-    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    rows.append([InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")])
     return InlineKeyboardMarkup(rows)
 
 
 def _discover_text(state: dict[str, Any]) -> str:
     labels = {
-        "popular": "Popular Movies",
-        "top_rated": "Top Rated Movies",
-        "upcoming": "Upcoming Movies",
-        "now_playing": "Now Playing in India",
-        "genre": f"{state.get('genre_name', 'Genre')} Movies",
-        "year": f"Movies Released in {state.get('year', 'Selected Year')}",
-        "runtime": f"Movies • {state.get('runtime_label', 'Runtime Filter')}",
+        "popular": ("🔥", "Popular Movies"),
+        "top_rated": ("⭐", "Top Rated Movies"),
+        "upcoming": ("📅", "Upcoming Movies"),
+        "now_playing": ("🎥", "Now Playing in India"),
+        "genre": ("🎭", f"{state.get('genre_name', 'Genre')} Movies"),
+        "year": ("📆", f"Movies Released in {state.get('year', 'Selected Year')}"),
+        "runtime": ("⏱", f"Movies • {state.get('runtime_label', 'Runtime Filter')}"),
     }
+    icon, heading = labels.get(state["category"], ("🧭", "Discover Movies"))
+    total_results = int(state["total_results"])
+    movie_word = "movie" if total_results == 1 else "movies"
     return (
-        f"🧭 {labels.get(state['category'], 'Discover Movies').upper()}\n"
+        f"{icon} {heading.upper()}\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
-        "Choose a movie to view its details."
+        f"Page {state['page']} of {state['total_pages']} • {total_results} {movie_word}\n\n"
+        "Tap a movie to see details."
     )
 
 def _runtime_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("Under 90 minutes", callback_data="drun:0:90")],
+        [InlineKeyboardButton("90 minutes or less", callback_data="drun:0:90")],
         [InlineKeyboardButton("91–120 minutes", callback_data="drun:91:120")],
-        [InlineKeyboardButton("Over 120 minutes", callback_data="drun:121:0")],
-        [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+        [InlineKeyboardButton("More than 120 minutes", callback_data="drun:121:0")],
+        [InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")],
     ])
 
 
@@ -212,7 +215,7 @@ def _year_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton(str(year), callback_data=f"dyr:{year}")
             for year in years[index:index + 2]
         ])
-    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    rows.append([InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -230,7 +233,7 @@ def _genre_keyboard(genres: list[dict[str, Any]]) -> InlineKeyboardMarkup:
             row = []
     if row:
         rows.append(row)
-    rows.append([InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")])
+    rows.append([InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -245,11 +248,11 @@ def _movie_details_keyboard(
     is_favorite, reaction = preference
     rows = [
         [InlineKeyboardButton("📥 Add to Watchlist", callback_data=f"ad:{token}")],
+        [InlineKeyboardButton(
+            "⭐ Favourited" if is_favorite else "⭐ Favourite",
+            callback_data=f"mf:{token}",
+        )],
         [
-            InlineKeyboardButton(
-                "⭐ Favourited" if is_favorite else "⭐ Favourite",
-                callback_data=f"mf:{token}",
-            ),
             InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
             InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
         ],
@@ -286,12 +289,21 @@ async def _show_favourites(
     lines = [
         "⭐ FAVOURITES",
         "━━━━━━━━━━━━━━━━━━",
-        f"{total} {'movie' if total == 1 else 'movies'} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
     if not rows:
-        lines.append("No favourites yet. Open a movie and tap ⭐ Favourite.")
+        lines.extend([
+            "You haven't added any favourites yet.",
+            "",
+            "Tap ⭐ Favourite on a movie to save it here.",
+        ])
     else:
+        lines.extend([
+            "Movies you marked to watch again.",
+            f"{total} {'movie' if total == 1 else 'movies'} · Page {page + 1}/{total_pages}",
+            "",
+            "Tap a movie to see its details.",
+        ])
         for movie_id, title, year in rows:
             year_text = f" ({year})" if year else ""
             label = f"🎬 {title}{year_text}"
@@ -308,7 +320,7 @@ async def _show_favourites(
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([
-        InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
+        InlineKeyboardButton("⬅️ My Library", callback_data="hm:mylists"),
         InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
     ])
     text = "\n".join(lines)
@@ -934,14 +946,14 @@ async def start_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     await update.effective_message.reply_text(
-        "🎬 WATCHLIST\n"
+        "🎬 MY WATCHLIST\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        "Find something. Save it. Keep track.\n\n"
-        "Choose where to go:",
+        "Find something to watch, save it, and keep track.\n\n"
+        "What would you like to do?",
         reply_markup=InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+                    InlineKeyboardButton("🔍 Search", callback_data="hm:search"),
                     InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                 ],
                 [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
@@ -1276,33 +1288,30 @@ async def callback_router(
                 await _edit_text_or_caption(message,
                     "📚 MY LIBRARY\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Your saved titles, all in one place.\n"
-                    "Choose what you want to browse:",
+                    "Everything you have saved, watched or enjoyed.\n\n"
+                    "What would you like to open?",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups")],
                         [
                             InlineKeyboardButton("📺 Series", callback_data="lib:series:0:0"),
-                            InlineKeyboardButton("🎌 Anime", callback_data="lib:anime:0:0"),
+                            InlineKeyboardButton("🍥 Anime", callback_data="lib:anime:0:0"),
                         ],
-                        [
-                            InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0"),
-                            InlineKeyboardButton("📜 History", callback_data="hist:0"),
-                        ],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("⭐ Favourites", callback_data="mfav:0")],
+                        [InlineKeyboardButton("🕘 Watched History", callback_data="hist:0")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
                 return
             if choice == "search":
                 await _edit_text_or_caption(message,
-                    "🔎 SEARCH TITLES\n"
+                    "🔍 FIND SOMETHING TO WATCH\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Find a movie or show by typing its name.\n\n"
-                    "🎬 MOVIES\n/search Interstellar\n\n"
-                    "📺 TV SERIES\n/series Breaking Bad\n\n"
-                    "🎌 ANIME\n/anime Naruto\n\n"
-                    "Tip: Use the command followed by the title.",
+                    "Search by title and add it to your watchlist.\n\n"
+                    "🎬 /search Interstellar\n"
+                    "📺 /series Breaking Bad\n"
+                    "🍥 /anime Naruto",
                     reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
                     ]),
                 )
                 return
@@ -1310,25 +1319,26 @@ async def callback_router(
                 await _edit_text_or_caption(message,
                     "🧭 DISCOVER MOVIES\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Explore curated movie lists:",
+                    "Not sure what to watch?\n"
+                    "Browse a list or narrow it down.",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
                             InlineKeyboardButton("⭐ Top Rated", callback_data="dcat:top_rated"),
                         ],
                         [
-                            InlineKeyboardButton("🗓 Upcoming", callback_data="dcat:upcoming"),
-                            InlineKeyboardButton("🎟 Now Playing", callback_data="dcat:now_playing"),
+                            InlineKeyboardButton("📅 Upcoming", callback_data="dcat:upcoming"),
+                            InlineKeyboardButton("🎥 Now Playing", callback_data="dcat:now_playing"),
                         ],
                         [
-                            InlineKeyboardButton("🎭 Genre", callback_data="dgenres"),
-                            InlineKeyboardButton("📅 Release Year", callback_data="dyears"),
+                            InlineKeyboardButton("🎭 By Genre", callback_data="dgenres"),
+                            InlineKeyboardButton("📆 By Year", callback_data="dyears"),
                         ],
                         [
-                            InlineKeyboardButton("⏱ Runtime", callback_data="druntimes"),
+                            InlineKeyboardButton("⏱ By Runtime", callback_data="druntimes"),
                             InlineKeyboardButton("🎲 Surprise Me", callback_data="dsurprise"),
                         ],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
                 return
@@ -1337,28 +1347,28 @@ async def callback_router(
                     message,
                     "⚙️ SETTINGS\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Manage your bot experience.",
+                    "Choose what the bot should remember and notify you about.",
                     InlineKeyboardMarkup([
                         [InlineKeyboardButton("🔔 Notifications", callback_data="sett:notifications")],
-                        [InlineKeyboardButton("📚 Watchlist Preferences", callback_data="sett:watchlist")],
+                        [InlineKeyboardButton("📋 Watchlist Preferences", callback_data="sett:watchlist")],
                         [InlineKeyboardButton("ℹ️ About & Help", callback_data="sett:about")],
-                        [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")],
+                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
                     ]),
                 )
                 return
             if choice == "home":
                 await _edit_text_or_caption(message,
-                    "🎬 WATCHLIST\n"
+                    "🎬 MY WATCHLIST\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Find something. Save it. Keep track.\n\n"
-                    "Choose where to go:",
+                    "Find something to watch, save it, and keep track.\n\n"
+                    "What would you like to do?",
                     reply_markup=InlineKeyboardMarkup([
                         [
-                            InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+                            InlineKeyboardButton("🔍 Search", callback_data="hm:search"),
                             InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
                         ],
                         [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
-                [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
+                        [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
                     ]),
                 )
                 return
