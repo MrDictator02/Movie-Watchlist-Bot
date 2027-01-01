@@ -26,7 +26,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         buttons = [button for row in markup.inline_keyboard for button in row]
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
-        self.assertIn("📺 Example Series (2024) · Watching · 2/5 seasons", labels)
+        self.assertIn("📺 Example Series (2024) · 2/5 seasons", labels)
+        self.assertIn("🎌 Example Anime (2025) · 1/1 seasons", labels)
         self.assertIn("v3ep:42:series:0:0", callbacks)
         self.assertTrue(any("Back to Series Groups" in label for label in labels))
         self.assertFalse(any(label == "📚 View Seasons" for label in labels))
