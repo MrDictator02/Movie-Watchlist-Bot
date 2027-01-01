@@ -83,8 +83,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "Choose a group to view your movies.\n"
-            "Manage groups with /newgroup, /renamegroup or /deletegroup.",
+            "Choose a group to view your movies.",
         )
 
     async def test_show_group_picker_uses_compact_management_hint(self):
