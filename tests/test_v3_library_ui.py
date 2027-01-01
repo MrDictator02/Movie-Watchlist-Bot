@@ -596,7 +596,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("Anime progress is tracked together as one season.", rendered)
+        self.assertIn("Anime progress is tracked as one season.", rendered)
         labels = [
             button.text
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
