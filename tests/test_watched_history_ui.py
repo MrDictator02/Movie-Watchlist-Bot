@@ -23,11 +23,11 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         message.edit_text.assert_awaited_once()
         text = message.edit_text.await_args.args[0]
         self.assertIn("Watched History", text)
-        self.assertIn("🎬 Movie: Example Movie (2024)", text)
-        self.assertIn("🎌 Anime: Example Anime (2023)", text)
-        self.assertIn("📺 Series: Example Series (2022)", text)
-        self.assertIn("8 seasons watched", text)
-        self.assertIn("Example Movie (2024)\n   Watched", text)
+        self.assertIn("🎬 Example Movie (2024) · Watched", text)
+        self.assertIn("🎌 Example Anime (2023) · 8 seasons", text)
+        self.assertIn("📺 Example Series (2022) · 3 seasons", text)
+        self.assertIn("7 titles · Page 1/2", text)
+        self.assertIn("Example Movie (2024) · Watched", text)
         buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in buttons for button in row]
         self.assertIn("hist:5", callbacks)
@@ -59,7 +59,7 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_history(message, 7, 0)
 
         text = message.edit_text.await_args.args[0]
-        self.assertIn("0 title(s)", text)
+        self.assertIn("0 titles · Page 1/1", text)
         self.assertIn("You haven't watched anything yet.", text)
         buttons = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         callbacks = [button.callback_data for row in buttons for button in row]
