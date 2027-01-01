@@ -653,5 +653,45 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("5S/62E" in label for label in labels))
 
 
+    async def test_anime_season_page_refreshes_missing_count_with_aired_fallback(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        saved_show = (None, None, "anime", None, None, "One Piece")
+        with (
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(
+                return_value=("anilist", 21, "anime", None)
+            )),
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(
+                side_effect=[saved_show, None, []]
+            )) as run_in_thread,
+            patch.object(v3_handlers, "get_anime_details", new=AsyncMock(
+                return_value={"aired_episodes": 1155}
+            )) as get_details,
+        ):
+            await v3_handlers._show_season_page(message, 7, 99)
+
+        get_details.assert_awaited_once_with(21, session=None)
+        text = message.edit_text.await_args.args[0]
+        self.assertIn("Season 1 · ~1155 eps", text)
+        self.assertIsNone(run_in_thread.await_args_list[1].args[4])
+
+    async def test_anime_season_page_does_not_replace_known_total_with_aired_count(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        saved_show = (None, None, "anime", 12, None, "One Piece")
+        with (
+            patch.object(v3_handlers, "_get_owned_show", new=AsyncMock(
+                return_value=("anilist", 21, "anime", 12)
+            )),
+            patch.object(v3_handlers.asyncio, "to_thread", new=AsyncMock(
+                side_effect=[saved_show, None, []]
+            )) as run_in_thread,
+            patch.object(v3_handlers, "get_anime_details", new=AsyncMock()) as get_details,
+        ):
+            await v3_handlers._show_season_page(message, 7, 99)
+
+        get_details.assert_not_awaited()
+        self.assertIn("Season 1 · 12 eps", message.edit_text.await_args.args[0])
+        self.assertEqual(run_in_thread.await_args_list[1].args[4], 12)
+
+
 if __name__ == "__main__":
     unittest.main()
