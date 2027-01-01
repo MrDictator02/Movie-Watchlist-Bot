@@ -19,7 +19,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_continue_watching(message, 7, "series", 0)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("Continue Watching · Series", rendered)
+        self.assertEqual(rendered, "📺 Continue Watching\\n2 titles · Page 1/1")
         self.assertNotIn("Episodes unknown", rendered)
         self.assertNotIn("Drama", rendered)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
@@ -527,7 +527,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         callbacks = [button.callback_data for button in buttons]
         self.assertFalse(any("Move" in label for label in labels))
         self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
-        self.assertTrue(any("Watching" in label and "2/5 seasons" in label for label in labels))
+        self.assertTrue(any("Watching · 2/5 seasons" in label for label in labels))
         self.assertIn("v3item:42:series:0:0", callbacks)
         self.assertNotIn("📚 View Seasons", labels)
         self.assertNotIn("🗑 Remove", labels)
