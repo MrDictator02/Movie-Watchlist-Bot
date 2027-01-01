@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from typing import Any
 
 import aiohttp
@@ -93,6 +94,74 @@ SEARCH_PAGE_SIZE = 5
 WATCHLIST_PAGE_SIZE = 5
 MAX_SEARCH_SESSIONS = 8
 MAX_TELEGRAM_TEXT_LENGTH = 3900
+SEARCH_PROMPT_TTL_SECONDS = 10 * 60
+SEARCH_REPEAT_TAP_SECONDS = 5.0
+MAX_CLOSED_SEARCH_PROMPTS = 8
+_SEARCH_PROMPT_SPECS: dict[str, tuple[str, str, str, str]] = {
+    "movie": ("🎬", "SEARCH MOVIES", "a movie title", "Interstellar"),
+    "series": ("📺", "SEARCH SERIES", "a series title", "Breaking Bad"),
+    "anime": ("🍥", "SEARCH ANIME", "an anime title", "Naruto"),
+}
+
+
+def _search_menu_text() -> str:
+    return (
+        "🔍 FIND SOMETHING TO WATCH\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Search by title and add it to your watchlist.\n\n"
+        "What would you like to find?"
+    )
+
+
+def _search_menu_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🎬 Movies", callback_data="srch:movie")],
+        [
+            InlineKeyboardButton("📺 Series", callback_data="srch:series"),
+            InlineKeyboardButton("🍥 Anime", callback_data="srch:anime"),
+        ],
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    ])
+
+
+def _search_recovery_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("🔍 Search", callback_data="hm:search"),
+            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+        ]
+    ])
+
+
+def _close_search_prompt(user_data: Any, prompt_message_id: Any) -> None:
+    if not isinstance(user_data, dict) or prompt_message_id is None:
+        return
+    closed = user_data.setdefault("closed_search_prompt_ids", [])
+    if prompt_message_id in closed:
+        closed.remove(prompt_message_id)
+    closed.append(prompt_message_id)
+    while len(closed) > MAX_CLOSED_SEARCH_PROMPTS:
+        closed.pop(0)
+
+
+def _clear_pending_search_prompt(user_data: Any) -> None:
+    if not isinstance(user_data, dict):
+        return
+    pending = user_data.pop("pending_search_prompt", None)
+    if isinstance(pending, dict):
+        _close_search_prompt(user_data, pending.get("prompt_message_id"))
+
+
+async def _safe_edit_search_menu(
+    message: Any,
+    text: str,
+    reply_markup: InlineKeyboardMarkup,
+) -> None:
+    try:
+        await _edit_text_or_caption(message, text, reply_markup=reply_markup)
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
 
 
 # ---------------------------------------------------------------------------
@@ -583,6 +652,67 @@ async def movie_group_rename_text(update: Update, context: ContextTypes.DEFAULT_
             pending_key, pending = key, candidate
             break
     if not pending:
+        pending_search = context.user_data.get("pending_search_prompt")
+        if (
+            isinstance(pending_search, dict)
+            and reply.message_id is not None
+            and reply.message_id == pending_search.get("prompt_message_id")
+        ):
+            if pending_search.get("user_id") not in (None, update.effective_user.id):
+                return
+            context.user_data.pop("pending_search_prompt", None)
+            _close_search_prompt(context.user_data, reply.message_id)
+            created_at = pending_search.get("created_at")
+            if (
+                not isinstance(created_at, (int, float))
+                or time.monotonic() - created_at > SEARCH_PROMPT_TTL_SECONDS
+            ):
+                await update.effective_message.reply_text(
+                    "⌛ This search prompt expired. Open Search to try again.",
+                    reply_markup=_search_recovery_markup(),
+                )
+                return
+            query_text = (update.effective_message.text or "").strip()
+            if not query_text:
+                await update.effective_message.reply_text(
+                    "❌ Please enter a title to search.",
+                    reply_markup=_search_recovery_markup(),
+                )
+                return
+            handler = {
+                "movie": search_command,
+                "series": series_command,
+                "anime": anime_command,
+            }.get(str(pending_search.get("content_type") or ""))
+            if handler is None:
+                await update.effective_message.reply_text(
+                    "⌛ This search prompt expired. Open Search to try again.",
+                    reply_markup=_search_recovery_markup(),
+                )
+                return
+            had_args = hasattr(context, "args")
+            previous_args = context.args if had_args else None
+            context.args = query_text.split()
+            try:
+                await handler(update, context)
+            finally:
+                if had_args:
+                    context.args = previous_args
+                else:
+                    delattr(context, "args")
+            return
+
+        closed_search_ids = context.user_data.get("closed_search_prompt_ids")
+        if (
+            isinstance(closed_search_ids, list)
+            and reply.message_id is not None
+            and reply.message_id in closed_search_ids
+        ):
+            await update.effective_message.reply_text(
+                "⌛ This search prompt expired. Open Search to try again.",
+                reply_markup=_search_recovery_markup(),
+            )
+            return
         return
     context.user_data.pop(pending_key, None)
     group_type = str(pending.get("content_type") or "movie")
@@ -1304,16 +1434,11 @@ async def callback_router(
                 )
                 return
             if choice == "search":
-                await _edit_text_or_caption(message,
-                    "🔍 FIND SOMETHING TO WATCH\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    "Search by title and add it to your watchlist.\n\n"
-                    "🎬 /search Interstellar\n"
-                    "📺 /series Breaking Bad\n"
-                    "🍥 /anime Naruto",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
-                    ]),
+                _clear_pending_search_prompt(getattr(context, "user_data", None))
+                await _safe_edit_search_menu(
+                    message,
+                    _search_menu_text(),
+                    reply_markup=_search_menu_markup(),
                 )
                 return
             if choice == "discover":
@@ -1370,6 +1495,80 @@ async def callback_router(
                         ],
                         [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
                         [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
+                    ]),
+                )
+                return
+
+        if action == "srch":
+            if len(data) == 3 and data[1] == "cancel":
+                user_data = getattr(context, "user_data", None)
+                if isinstance(user_data, dict):
+                    pending = user_data.get("pending_search_prompt")
+                    if isinstance(pending, dict) and pending.get("token") == data[2]:
+                        user_data.pop("pending_search_prompt", None)
+                        _close_search_prompt(user_data, pending.get("prompt_message_id"))
+                if message is not None:
+                    await _safe_edit_search_menu(
+                        message,
+                        _search_menu_text(),
+                        reply_markup=_search_menu_markup(),
+                    )
+                return
+            if len(data) == 2 and data[1] in _SEARCH_PROMPT_SPECS:
+                if message is None:
+                    return
+                category = data[1]
+                user_data = context.user_data
+                source_message_id = getattr(message, "message_id", None)
+                now = time.monotonic()
+                existing = user_data.get("pending_search_prompt")
+                if (
+                    isinstance(existing, dict)
+                    and existing.get("content_type") == category
+                    and existing.get("user_id") in (None, user_id)
+                    and existing.get("source_message_id") is not None
+                    and existing.get("source_message_id") == source_message_id
+                    and isinstance(existing.get("created_at"), (int, float))
+                    and now - existing["created_at"] < SEARCH_REPEAT_TAP_SECONDS
+                ):
+                    return
+                _clear_pending_search_prompt(user_data)
+                token = secrets.token_urlsafe(6).rstrip("=")
+                user_data["pending_search_prompt"] = {
+                    "content_type": category,
+                    "token": token,
+                    "prompt_message_id": None,
+                    "source_message_id": source_message_id,
+                    "user_id": user_id,
+                    "created_at": now,
+                }
+                icon, heading, noun, example = _SEARCH_PROMPT_SPECS[category]
+                try:
+                    prompt = await message.reply_text(
+                        f"{icon} Enter {noun} to search (e.g. {example}):",
+                        reply_markup=ForceReply(selective=True),
+                    )
+                except Exception:
+                    current = user_data.get("pending_search_prompt")
+                    if isinstance(current, dict) and current.get("token") == token:
+                        user_data.pop("pending_search_prompt", None)
+                    raise
+                prompt_message_id = getattr(prompt, "message_id", None)
+                current = user_data.get("pending_search_prompt")
+                if not isinstance(current, dict) or current.get("token") != token:
+                    _close_search_prompt(user_data, prompt_message_id)
+                    return
+                current["prompt_message_id"] = prompt_message_id
+                await _safe_edit_search_menu(
+                    message,
+                    f"{icon} {heading}\n"
+                    "━━━━━━━━━━━━━━━━━━\n"
+                    f"Reply to the prompt below with a title (e.g. {example}).",
+                    reply_markup=InlineKeyboardMarkup([
+                        [
+                            InlineKeyboardButton("❌ Cancel", callback_data=f"srch:cancel:{token}"),
+                            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                        ]
                     ]),
                 )
                 return
