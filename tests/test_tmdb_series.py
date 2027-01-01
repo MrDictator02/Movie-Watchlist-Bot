@@ -99,7 +99,7 @@ class TMDbSeriesTests(unittest.IsolatedAsyncioTestCase):
             "name": "Long Series",
             "overview": "A detailed synopsis. " * 50,
         })
-        overview = rendered.split("\\n\\n", 1)[1]
+        overview = rendered.split("\n\n", 1)[1]
         self.assertLessEqual(len(overview), 360)
         self.assertTrue(overview.endswith("..."))
 
