@@ -745,9 +745,7 @@ async def _show_watchlist(
 
     text_lines = [
         f"🎬 {group_name} · {total} {'movie' if total == 1 else 'movies'}",
-        f"Page {page + 1} /{total_pages}",
-        "",
-        "Select a movie to manage it:",
+        f"Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
 
@@ -762,7 +760,7 @@ async def _show_watchlist(
             year_text = f" ({year})" if year else ""
             status = "✅ Watched" if watched else "🍿 Unwatched"
 
-            label = f"{status} · {title}{year_text}"
+            label = f"🎬 {title}{year_text} · {status}"
             if len(label) > 60:
                 label = label[:57] + "..."
             keyboard_rows.append([
