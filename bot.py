@@ -504,7 +504,7 @@ async def _show_manage_movie_groups(message: Any, user_id: int) -> None:
     group_row: list[InlineKeyboardButton] = []
     for group_id, name, count in groups:
         group_row.append(InlineKeyboardButton(
-            f"📁 {name} · {count}",
+            f"📁 {name} · {count} movies",
             callback_data=f"mgs:{group_id}",
         ))
         if len(group_row) == 2:
@@ -809,7 +809,7 @@ async def _show_watchlist(
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([
-        InlineKeyboardButton("⬅️ Groups", callback_data="gl"),
+        InlineKeyboardButton("⬅️ Back to groups", callback_data="gl"),
         InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
     ])
     markup = InlineKeyboardMarkup(keyboard_rows)
