@@ -50,7 +50,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         rendered = message.edit_text.await_args.args[0]
         self.assertEqual(
             rendered,
-            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · 1 season · 1,184 episodes",
+            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · ? seasons · 1,184 episodes",
         )
         buttons = [
             button.text
@@ -675,8 +675,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(
                 v3_handlers.asyncio, "to_thread",
-                new=AsyncMock(side_effect=[([row], 1), saved, True]),
-            ),
+                new=AsyncMock(side_effect=[([row], 1), saved]),
+            ) as to_thread,
             patch.object(v3_handlers, "get_anime_details", new=AsyncMock(return_value=None)),
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
@@ -687,7 +687,10 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertIn("📌 ONE PIECE (1999)", labels)
         self.assertIn("🏠 Home", labels)
-        self.assertNotIn("S = seasons · E = episodes.", message.edit_text.await_args.args[0])
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("ONE PIECE\n1999 · ? · ? seasons · ? episodes", rendered)
+        self.assertNotIn("S = seasons · E = episodes.", rendered)
+        self.assertEqual(to_thread.await_count, 2)
 
     async def test_anime_library_shows_approximate_aired_count_without_saving_as_final_total(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -711,6 +714,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertIn("📌 ONE PIECE (1999)", labels)
+        self.assertIn("ONE PIECE\n1999 · ? · ? seasons · ~1,180 episodes", message.edit_text.await_args.args[0])
         self.assertEqual(to_thread.await_count, 2)
 
 
@@ -888,7 +892,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         get_details.assert_awaited_once_with(21, session=None)
         self.assertEqual(to_thread.await_count, 3)
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("One Piece\n1999 · Ongoing · 1 season · ~1,180 episodes", rendered)
+        self.assertIn("One Piece\n1999 · Ongoing · ? seasons · ~1,180 episodes", rendered)
         self.assertNotIn("AniList", rendered)
         self.assertNotIn("Simkl", rendered)
         self.assertNotIn("Tenrai", rendered)
@@ -1163,7 +1167,28 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         photo_msg.edit_caption.assert_awaited_once()
         photo_msg.edit_text.assert_not_awaited()
-        self.assertIn("1999 · ? · 1 season · 1,184 episodes", photo_msg.edit_caption.await_args.kwargs["caption"])
+        self.assertIn("1999 · ? · ? seasons · 1,184 episodes", photo_msg.edit_caption.await_args.kwargs["caption"])
+
+    async def test_anime_episode_hydration_never_persists_synthetic_season_count(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "Cowboy Bebop", 1998, "completed", 0, None, None, "Anime", 4)
+        saved = (43, 4, "anilist", "anime", 1, "Cowboy Bebop", 1998, None, "completed", None)
+        with (
+            patch.object(
+                v3_handlers.asyncio, "to_thread",
+                new=AsyncMock(side_effect=[([row], 1), saved, True]),
+            ) as to_thread,
+            patch.object(
+                v3_handlers, "get_anime_details",
+                new=AsyncMock(return_value={"status": "FINISHED", "episodes": 26}),
+            ),
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+
+        self.assertEqual(to_thread.await_count, 3)
+        self.assertIs(to_thread.await_args_list[2].args[0], v3_handlers.update_tracked_show_totals)
+        self.assertEqual(to_thread.await_args_list[2].args[1:], (7, 43, None, 26))
+        self.assertIn("Cowboy Bebop\n1998 · Completed · ? seasons · 26 episodes", message.edit_text.await_args.args[0])
 
 
 if __name__ == "__main__":

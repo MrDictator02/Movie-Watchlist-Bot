@@ -662,9 +662,7 @@ async def _show_library(
         existing_eps = _positive_int(total_eps)
         provider_key = _show_id_to_provider_key.get((user_id, item_id))
         if item_type == "anime":
-            if existing_seasons is None or existing_eps is None:
-                if existing_seasons is None:
-                    total_seasons = 1
+            if existing_eps is None:
                 fetched_total = None
                 ext_id = provider_key[1] if provider_key and provider_key[0] == "anilist" else None
                 if ext_id is None:
@@ -682,15 +680,11 @@ async def _show_library(
                     if isinstance(meta, dict):
                         display_meta[(item_type, item_id)] = meta
                         fetched_total = _positive_int(meta.get("total_episodes"))
-                if (
-                    (fetched_total is not None and fetched_total != existing_eps)
-                    or existing_seasons is None
-                ):
+                if fetched_total is not None and fetched_total != existing_eps:
                     await asyncio.to_thread(
                         update_tracked_show_totals, user_id, item_id,
-                        total_seasons, fetched_total,
+                        None, fetched_total,
                     )
-                if fetched_total is not None:
                     total_eps = fetched_total
             elif provider_key and provider_key[0] == "anilist":
                 cached = _cache_get(_metadata_cache, provider_key)
@@ -783,7 +777,13 @@ async def _show_library(
         meta = display_meta.get((item_type, item_id)) or {}
         effective_total_eps = _positive_int(total_eps) or _positive_int(meta.get("total_episodes"))
         effective_aired_eps = None if effective_total_eps else _positive_int(meta.get("aired_episodes"))
-        effective_seasons = _positive_int(total_seasons) or _positive_int(meta.get("total_seasons"))
+        # Anime rows store a synthetic 1-season tracking bucket, not a verified
+        # real-season count; show "? seasons" unless provider metadata verifies one.
+        effective_seasons = (
+            _positive_int(meta.get("total_seasons"))
+            if item_type == "anime"
+            else (_positive_int(total_seasons) or _positive_int(meta.get("total_seasons")))
+        )
         meta_line = _format_library_metadata(
             year,
             meta.get("airing_status"),
