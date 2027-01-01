@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import secrets
 from typing import Any
 
@@ -373,7 +374,6 @@ async def _show_library(
         lines.append("Choose a title to manage it.")
     # Keep each list focused on its category; navigation stays below the titles.
     keyboard: list[list[InlineKeyboardButton]] = []
-    show_button_row: list[InlineKeyboardButton] = []
     if not rows:
         empty_messages = {
             "all": "Your library is empty. Search for a movie, series or anime to add.",
@@ -390,9 +390,10 @@ async def _show_library(
         icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🎌")
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
+        clean_name = " ".join(str(name).split())
         if item_type == "movie":
             status_label = "✅ Watched" if watched else "🍿 Unwatched"
-            label = f"🎬 {name}{year_text} · {status_label}"
+            label = f"🎬 {clean_name}{year_text} · {status_label}"
             if len(label) > 60:
                 label = label[:57] + "..."
             # Reuse the approved Movie management screen and its existing
@@ -411,26 +412,21 @@ async def _show_library(
             "on_hold": "On Hold",
             "dropped": "Dropped",
         }.get(status, status_text)
-        # Compact status marker + two columns avoid full-width title bars.
+        # Keep each title on its own full-width, single-line button.
         status_icon = {
             "plan_to_watch": "📌", "watching": "▶️", "completed": "✅",
             "on_hold": "⏸", "dropped": "🚫",
         }.get(status, "•")
-        compact_title = str(name)
-        max_title = 23 if year else 27
+        prefix = f"{status_icon} "
+        max_title = max(8, 60 - len(prefix) - len(year_text))
+        compact_title = clean_name
         if len(compact_title) > max_title:
             compact_title = compact_title[:max_title - 1].rstrip() + "…"
-        button_label = f"{status_icon} {compact_title}{year_text}"
-        show_button_row.append(InlineKeyboardButton(
+        button_label = f"{prefix}{compact_title}{year_text}"
+        keyboard.append([InlineKeyboardButton(
             button_label,
             callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
-        ))
-        if len(show_button_row) == 2:
-            keyboard.append(show_button_row)
-            show_button_row = []
-
-    if show_button_row:
-        keyboard.append(show_button_row)
+        )])
 
 
     nav: list[InlineKeyboardButton] = []
@@ -600,6 +596,31 @@ async def _show_library_group_picker(
     )
     await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
 
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.isascii() and stripped.isdecimal():
+            parsed = int(stripped)
+            return parsed if parsed > 0 else None
+    return None
+
+
+def _clean_short_description(raw: Any, max_len: int = 200) -> str:
+    text = re.sub(r"<[^>]*>", " ", str(raw or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return "No description available."
+    if len(text) > max_len:
+        cutoff = max_len - 3
+        trimmed = text[:cutoff].rsplit(" ", 1)[0].rstrip(".,;: ")
+        return (trimmed or text[:cutoff].rstrip()) + "..."
+    return text
+
+
 async def _show_tracked_show_actions(
     message: Any,
     user_id: int,
@@ -607,8 +628,9 @@ async def _show_tracked_show_actions(
     content_type: str,
     group_id: int,
     offset: int,
+    session: Any = None,
 ) -> None:
-    """Show the selected Series/Anime title's available management actions."""
+    """Show the selected Series/Anime title's details and management actions."""
     show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
     if not show or show[3] != content_type or (group_id and show[1] != group_id):
         await message.edit_text(
@@ -622,6 +644,47 @@ async def _show_tracked_show_actions(
         )
         return
     title = str(show[5] or content_type.title())
+    external_id = _positive_int(show[4]) if len(show) >= 5 else None
+    db_total_eps = _positive_int(show[9]) if len(show) >= 10 else None
+    details: dict[str, Any] = {}
+    if external_id is not None:
+        try:
+            fetched = (
+                await get_series_details(external_id, session=session)
+                if content_type == "series"
+                else await get_anime_details(external_id, session=session)
+            )
+            if isinstance(fetched, dict):
+                details = fetched
+        except Exception as exc:
+            logger.warning(
+                "%s management details fetch failed for tracked_show_id=%s (%s)",
+                content_type.title(),
+                tracked_show_id,
+                type(exc).__name__,
+            )
+
+    if content_type == "series":
+        seasons_val = _positive_int(details.get("number_of_seasons"))
+        episodes_val = _positive_int(details.get("number_of_episodes")) or db_total_eps
+        seasons_text = f"{seasons_val:,}" if seasons_val is not None else "?"
+        episodes_text = f"{episodes_val:,}" if episodes_val is not None else "?"
+        description = _clean_short_description(details.get("overview"))
+        icon = "📺"
+    else:
+        # AniList does not provide verified real-season boundaries; never invent one.
+        seasons_text = "?"
+        episodes_val = _positive_int(details.get("episodes")) or db_total_eps
+        aired_val = None if episodes_val is not None else _positive_int(details.get("aired_episodes"))
+        if episodes_val is not None:
+            episodes_text = f"{episodes_val:,}"
+        elif aired_val is not None:
+            episodes_text = f"~{aired_val:,}"
+        else:
+            episodes_text = "?"
+        description = _clean_short_description(details.get("description"))
+        icon = "🎌"
+
     rows = [
         [InlineKeyboardButton(
             "📚 Seasons",
@@ -647,7 +710,10 @@ async def _show_tracked_show_actions(
         )],
     ]
     await message.edit_text(
-        f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nManage this {content_type}:",
+        f"{icon} {title}\n"
+        f"Seasons: {seasons_text} · Episodes: {episodes_text}\n\n"
+        f"{description}\n\n"
+        f"Manage this {content_type}:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -1320,9 +1386,11 @@ async def v3_callback_router(
             offset = _callback_int(data[4], maximum=1_000_000)
             if content_type not in {"series", "anime"}:
                 raise ValueError("Invalid show type")
+            application = getattr(context, "application", None)
+            session = getattr(application, "bot_data", {}).get("tmdb_session")
             await _show_tracked_show_actions(
                 query.message, user_id, tracked_show_id,
-                content_type, group_id, offset,
+                content_type, group_id, offset, session=session,
             )
             return
 

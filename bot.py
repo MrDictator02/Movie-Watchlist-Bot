@@ -797,10 +797,11 @@ async def _show_watchlist(
         ])
     else:
         for movie_id, title, year, watched in movies:
+            clean_title = " ".join(str(title).split())
             year_text = f" ({year})" if year else ""
             status = "✅ Watched" if watched else "🍿 Unwatched"
 
-            label = f"🎬 {title}{year_text} · {status}"
+            label = f"🎬 {clean_title}{year_text} · {status}"
             if len(label) > 60:
                 label = label[:57] + "..."
             keyboard_rows.append([

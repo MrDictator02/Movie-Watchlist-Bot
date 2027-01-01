@@ -254,6 +254,32 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("🎬 MOVIES", text)
         self.assertIn("0 movies · General · Page 1/1", text)
 
+    async def test_movie_watchlist_uses_full_width_single_line_title_buttons(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        movies = [
+            (101, "Spider-Man: No Way Home", 2021, True),
+            (102, "Avatar: The Way of Water", 2022, False),
+            (103, "Interstellar\nExtended Special Edition " * 3, 2014, False),
+        ]
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=("Action", movies, 7)),
+        ):
+            await bot._show_watchlist(message, 7, 12, page=0, edit=True)
+
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        title_rows = rows[:3]
+        self.assertEqual([len(row) for row in title_rows], [1, 1, 1])
+        self.assertIn("Spider-Man: No Way Home (2021) · ✅ Watched", title_rows[0][0].text)
+        self.assertIn("Avatar: The Way of Water (2022) · 🍿 Unwatched", title_rows[1][0].text)
+        for idx, row in enumerate(title_rows):
+            self.assertNotIn("\n", row[0].text)
+            self.assertLessEqual(len(row[0].text), 60)
+            self.assertEqual(row[0].callback_data, f"wi:{movies[idx][0]}:12:0")
+        self.assertTrue(title_rows[2][0].text.endswith("..."))
+        self.assertEqual([b.callback_data for b in rows[3]], ["pg:12:1"])
+        self.assertEqual([b.callback_data for b in rows[4]], ["gl", "hm:home"])
+
 
 if __name__ == "__main__":
     unittest.main()
