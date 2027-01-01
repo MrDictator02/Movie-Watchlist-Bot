@@ -386,6 +386,126 @@ class V3SearchSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(f"v3pick:{token}:10", callbacks)
         self.assertIn(f"v3pick:{token}:14", callbacks)
 
+    async def test_series_photo_card_save_and_add_edit_caption(self):
+        selected = {
+            "id": 1396,
+            "name": "Breaking Bad",
+            "first_air_date": "2008-01-20",
+            "number_of_seasons": 5,
+            "number_of_episodes": 62,
+            "poster_path": "/poster.jpg",
+        }
+        photo_message = type("PhotoMessage", (), {"photo": [object()]})()
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "tokphoto": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "query": "Breaking Bad",
+                        "results": [selected],
+                        "selected": selected,
+                    }
+                }
+            }
+        })()
+
+        save_query = type("CallbackQuery", (), {
+            "data": "v3save:tokphoto",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": photo_message,
+            "edit_message_caption": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=[(3, "Drama", 1)]),
+        ):
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": save_query})(), context
+            )
+        save_query.edit_message_caption.assert_awaited_once()
+        save_query.edit_message_text.assert_not_awaited()
+
+        add_query = type("CallbackQuery", (), {
+            "data": "v3grp:tokphoto:3",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": photo_message,
+            "edit_message_caption": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(side_effect=[("added", None), (3, "Drama")]),
+        ):
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": add_query})(), context
+            )
+        add_query.edit_message_caption.assert_awaited_once()
+        add_query.edit_message_text.assert_not_awaited()
+        self.assertIn("Breaking Bad added", add_query.edit_message_caption.await_args.kwargs["caption"])
+
+    async def test_series_photo_card_expired_callbacks_edit_caption(self):
+        photo_message = type("PhotoMessage", (), {"photo": [object()]})()
+        context = type("Context", (), {"user_data": {"v3_search_sessions": {}}})()
+        for callback_data in ("v3save:expired", "v3results:expired", "v3detail:expired", "v3ngsave:series:expired"):
+            with self.subTest(callback_data=callback_data):
+                query = type("CallbackQuery", (), {
+                    "data": callback_data,
+                    "from_user": type("User", (), {"id": 7})(),
+                    "answer": AsyncMock(),
+                    "message": photo_message,
+                    "edit_message_caption": AsyncMock(),
+                    "edit_message_text": AsyncMock(),
+                })()
+                await v3_handlers.v3_callback_router(
+                    type("Update", (), {"callback_query": query})(), context
+                )
+                query.edit_message_caption.assert_awaited_once()
+                query.edit_message_text.assert_not_awaited()
+
+    async def test_series_pick_falls_back_when_details_request_fails(self):
+        selected = {
+            "id": 1396,
+            "name": "Breaking Bad",
+            "first_air_date": "2008-01-20",
+            "overview": "A chemistry teacher turns to crime.",
+            "number_of_seasons": 5,
+            "number_of_episodes": 62,
+        }
+        context = type("Context", (), {
+            "user_data": {
+                "v3_search_sessions": {
+                    "tokpick": {
+                        "user_id": 7,
+                        "content_type": "series",
+                        "query": "Breaking Bad",
+                        "results": [selected],
+                    }
+                }
+            },
+            "application": type("Application", (), {"bot_data": {"tmdb_session": None}})(),
+        })()
+        pick_query = type("CallbackQuery", (), {
+            "data": "v3pick:tokpick:0",
+            "from_user": type("User", (), {"id": 7})(),
+            "answer": AsyncMock(),
+            "message": type("Message", (), {"photo": None})(),
+            "edit_message_caption": AsyncMock(),
+            "edit_message_text": AsyncMock(),
+        })()
+        with patch.object(
+            v3_handlers, "get_series_details",
+            new=AsyncMock(side_effect=RuntimeError("provider timeout")),
+        ):
+            await v3_handlers.v3_callback_router(
+                type("Update", (), {"callback_query": pick_query})(), context
+            )
+        pick_query.edit_message_text.assert_awaited_once()
+        self.assertIn("Breaking Bad", pick_query.edit_message_text.await_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

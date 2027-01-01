@@ -63,7 +63,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             message.edit_text.await_args.args[0],
-            "🎌 ONE PIECE\\n\\nManage this anime:",
+            "🎌 ONE PIECE\n\nManage this anime:",
         )
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         self.assertEqual(rows[0][0].text, "📚 Seasons")

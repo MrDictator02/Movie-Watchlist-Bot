@@ -128,6 +128,50 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
         )
         send_details.assert_not_awaited()
 
+    async def test_discover_callbacks_edit_caption_on_photo_cards(self):
+        for callback_data in ("dcat:popular", "druntimes", "dyears", "dgenres"):
+            with self.subTest(callback_data=callback_data):
+                status_message = type("StatusPhotoMessage", (), {
+                    "photo": [object()],
+                    "edit_caption": AsyncMock(),
+                    "edit_text": AsyncMock(),
+                })()
+                message = type("PhotoMessage", (), {
+                    "photo": [object()],
+                    "edit_caption": AsyncMock(return_value=status_message),
+                    "edit_text": AsyncMock(),
+                })()
+                query = type("CallbackQuery", (), {
+                    "data": callback_data,
+                    "from_user": type("User", (), {"id": 7})(),
+                    "answer": AsyncMock(),
+                    "message": message,
+                })()
+                context = type("Context", (), {
+                    "user_data": {"discover_sessions": {}},
+                    "application": type("Application", (), {
+                        "bot_data": {"tmdb_session": None},
+                    })(),
+                })()
+                update = type("Update", (), {"callback_query": query})()
+                with (
+                    patch.object(
+                        bot, "discover_movies",
+                        new=AsyncMock(return_value={"results": [], "page": 1, "total_pages": 1, "total_results": 0}),
+                    ),
+                    patch.object(
+                        bot, "get_movie_genres",
+                        new=AsyncMock(return_value=[{"id": 28, "name": "Action"}]),
+                    ),
+                ):
+                    await bot.callback_router(update, context)
+
+                message.edit_caption.assert_awaited_once()
+                message.edit_text.assert_not_awaited()
+                if callback_data == "dcat:popular":
+                    status_message.edit_caption.assert_awaited_once()
+                    status_message.edit_text.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

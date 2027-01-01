@@ -313,7 +313,7 @@ async def _show_favourites(
     ])
     text = "\n".join(lines)
     if edit:
-        await message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
+        await _edit_text_or_caption(message, text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
     else:
         await message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
 
@@ -462,16 +462,15 @@ async def _edit_text_or_caption(
     message: Any,
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
-) -> None:
+) -> Any:
     """Edit either a photo caption or a text message."""
     if getattr(message, "photo", None):
-        await message.edit_caption(caption=text[:1024], reply_markup=reply_markup)
-    else:
-        await message.edit_text(
-            text[:MAX_TELEGRAM_TEXT_LENGTH],
-            reply_markup=reply_markup,
-            disable_web_page_preview=True,
-        )
+        return await message.edit_caption(caption=text[:1024], reply_markup=reply_markup)
+    return await message.edit_text(
+        text[:MAX_TELEGRAM_TEXT_LENGTH],
+        reply_markup=reply_markup,
+        disable_web_page_preview=True,
+    )
 
 
 async def _show_group_menu(
@@ -1520,7 +1519,8 @@ async def callback_router(
             return
 
         if action == "druntimes" and len(data) == 1:
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 "⏱ FILTER MOVIES BY RUNTIME\n"
                 "━━━━━━━━━━━━━━━━━━\n"
                 "Choose a length:",
@@ -1541,7 +1541,8 @@ async def callback_router(
                 session=context.application.bot_data.get("tmdb_session"),
             )
             if not payload["results"]:
-                await message.edit_text(
+                await _edit_text_or_caption(
+                    message,
                     "No movies found for that runtime.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -1558,15 +1559,16 @@ async def callback_router(
             state["runtime_label"] = labels[(runtime_min, runtime_max)]
             state["runtime_min"] = runtime_min or None
             state["runtime_max"] = runtime_max or None
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 _discover_text(state),
                 reply_markup=_discover_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
         if action == "dyears" and len(data) == 1:
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 "📅 BROWSE MOVIES BY RELEASE YEAR\n"
                 "━━━━━━━━━━━━━━━━━━\n"
                 "Choose a year:",
@@ -1585,7 +1587,8 @@ async def callback_router(
                 session=context.application.bot_data.get("tmdb_session"),
             )
             if not payload["results"]:
-                await message.edit_text(
+                await _edit_text_or_caption(
+                    message,
                     f"No movies found for {year}.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -1599,10 +1602,10 @@ async def callback_router(
             state = _get_discover_sessions(context).get(token)
             assert state is not None
             state["year"] = year
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 _discover_text(state),
                 reply_markup=_discover_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
@@ -1610,7 +1613,8 @@ async def callback_router(
             genres = await get_movie_genres(
                 session=context.application.bot_data.get("tmdb_session")
             )
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 "🎭 BROWSE MOVIES BY GENRE\n"
                 "━━━━━━━━━━━━━━━━━━\n"
                 "Choose a genre:",
@@ -1632,7 +1636,8 @@ async def callback_router(
                 session=context.application.bot_data.get("tmdb_session"),
             )
             if not payload["results"]:
-                await message.edit_text(
+                await _edit_text_or_caption(
+                    message,
                     f"No {genre['name']} movies found.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -1646,10 +1651,10 @@ async def callback_router(
             state = _get_discover_sessions(context).get(token)
             assert state is not None
             state.update({"genre_id": genre_id, "genre_name": str(genre["name"])})
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 _discover_text(state),
                 reply_markup=_discover_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
@@ -1658,13 +1663,14 @@ async def callback_router(
             if category not in {"popular", "top_rated", "upcoming", "now_playing"}:
                 await _edit_text_or_caption(message, "That Discover category is not available.")
                 return
-            status_message = await message.edit_text("🧭 Loading movies…")
+            status_message = await _edit_text_or_caption(message, "🧭 Loading movies…")
             payload = await discover_movies(
                 category, page=1, region="IN",
                 session=context.application.bot_data.get("tmdb_session"),
             )
             if not payload["results"]:
-                await status_message.edit_text(
+                await _edit_text_or_caption(
+                    status_message,
                     "No movies found in this collection.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")]
@@ -1674,10 +1680,10 @@ async def callback_router(
             token = _new_discover_session(context, category, payload)
             state = _get_discover_sessions(context).get(token)
             assert state is not None
-            await status_message.edit_text(
+            await _edit_text_or_caption(
+                status_message,
                 _discover_text(state),
                 reply_markup=_discover_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
@@ -1704,10 +1710,10 @@ async def callback_router(
                 "total_results": int(payload.get("total_results") or 0),
                 "results": payload.get("results") or [],
             })
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 _discover_text(state),
                 reply_markup=_discover_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
@@ -1811,7 +1817,7 @@ async def callback_router(
             return
 
         if action == "sr" and len(data) == 3:
-            token, index = data[1], _callback_int(data[2], maximum=SEARCH_PAGE_SIZE - 1)
+            token, index = data[1], _callback_int(data[2], maximum=1_000_000)
             state = _get_search_session(context, token)
             if not state or not 0 <= index < len(state["results"]):
                 await _edit_text_or_caption(
@@ -1899,10 +1905,10 @@ async def callback_router(
                             "offset": max(0, ((len(results) - 1) // SEARCH_PAGE_SIZE) * SEARCH_PAGE_SIZE),
                         }
                     )
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 _search_results_text(state),
                 reply_markup=_search_results_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
@@ -1925,7 +1931,7 @@ async def callback_router(
             token = data[1]
             state = _get_search_session(context, token)
             if not state:
-                await message.edit_text("⌛ This search expired. Please search again.")
+                await _edit_text_or_caption(message, "⌛ This search expired. Please search again.")
                 return
             payload = await search_movie(
                 state["query"], page=1,
@@ -1933,7 +1939,7 @@ async def callback_router(
             )
             movies = payload.get("results") or []
             if not movies:
-                await message.edit_text("❌ No movies found. Try a different title.")
+                await _edit_text_or_caption(message, "❌ No movies found. Try a different title.")
                 return
             state.update({
                 "results": movies,
@@ -1942,10 +1948,10 @@ async def callback_router(
                 "total_results": int(payload.get("total_results") or len(movies)),
                 "offset": 0,
             })
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 _search_results_text(state),
                 reply_markup=_search_results_keyboard(token, state),
-                disable_web_page_preview=True,
             )
             return
 
@@ -2051,7 +2057,7 @@ async def callback_router(
                 await _show_manage_movie_groups(message, user_id)
                 return
             if group[1].casefold() == "general":
-                await message.edit_text("❌ The General group cannot be renamed.")
+                await _edit_text_or_caption(message, "❌ The General group cannot be renamed.")
                 return
             prompt = await message.reply_text(
                 f"✏️ Enter a new name for '{group[1]}':",
@@ -2070,11 +2076,12 @@ async def callback_router(
                 await _show_manage_movie_groups(message, user_id)
                 return
             if group[1].casefold() == "general":
-                await message.edit_text("❌ The General group cannot be deleted.")
+                await _edit_text_or_caption(message, "❌ The General group cannot be deleted.")
                 return
             counts = await asyncio.to_thread(list_groups, user_id, "movie")
             count = next((item[2] for item in counts if item[0] == group_id), 0)
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 f"⚠️ DELETE MOVIE GROUP\n\n"
                 f"Delete '{group[1]}' and remove its {count} movie(s) from this group?\n\n"
                 "Copies in other groups, Favourites, and History will remain unchanged.",
@@ -2093,13 +2100,15 @@ async def callback_router(
                 delete_movie_group, user_id, group_id
             )
             if not success:
-                await message.edit_text(
+                await _edit_text_or_caption(
+                    message,
                     "❌ The General group cannot be deleted."
                     if name and name.casefold() == "general"
                     else "❌ That movie group no longer exists."
                 )
                 return
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 f"✅ Deleted '{name}'. Removed {removed_count} movie(s) from that group.\n\n"
                 "Other groups, Favourites, and History are unchanged.",
                 reply_markup=InlineKeyboardMarkup([
@@ -2121,14 +2130,14 @@ async def callback_router(
                 for target, name, count in groups if target != source_group
             ]
             choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"pg:{source_group}:{page}")])
-            await message.edit_text("Move this movie to which group?", reply_markup=InlineKeyboardMarkup(choices))
+            await _edit_text_or_caption(message, "Move this movie to which group?", reply_markup=InlineKeyboardMarkup(choices))
             return
 
         if action == "mvt" and len(data) == 5:
             movie_id, target_group, source_group, page = (_callback_int(data[1], minimum=1, maximum=2_147_483_647), _callback_int(data[2], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[3], minimum=1, maximum=9_223_372_036_854_775_807), _callback_int(data[4], maximum=1_000_000))
             moved = await asyncio.to_thread(move_movie, user_id, movie_id, target_group)
             if not moved:
-                await message.edit_text("❌ Could not move this movie. It may no longer be in your list.")
+                await _edit_text_or_caption(message, "❌ Could not move this movie. It may no longer be in your list.")
                 return
             await _show_watchlist(message, user_id, source_group, page, edit=True)
             return
@@ -2168,7 +2177,8 @@ async def callback_router(
                 await _show_watchlist(message, user_id, group_id, page, edit=True)
                 return
             group_name = group[1] if group else "this group"
-            await message.edit_text(
+            await _edit_text_or_caption(
+                message,
                 f"✅ Removed {title or 'the movie'} from '{group_name}'.\n\n"
                 "Copies in other groups, Favourites, and History are unchanged.",
                 reply_markup=InlineKeyboardMarkup([
@@ -2193,7 +2203,8 @@ async def callback_router(
             )
             if success:
                 category = group_type.title()
-                await message.edit_text(
+                await _edit_text_or_caption(
+                    message,
                     f"✅ Deleted '{group_name}'. Removed {moved_count} {category} title(s) from that group.\n\n"
                     "Other categories, Favourites, and History are unchanged.",
                     reply_markup=InlineKeyboardMarkup([
@@ -2202,13 +2213,13 @@ async def callback_router(
                     ]),
                 )
             elif group_name and group_name.casefold() == "general":
-                await message.edit_text("❌ The General group cannot be deleted.")
+                await _edit_text_or_caption(message, "❌ The General group cannot be deleted.")
             else:
-                await message.edit_text("❌ That group no longer exists.")
+                await _edit_text_or_caption(message, "❌ That group no longer exists.")
             return
 
         if action == "dn" and len(data) == 1:
-            await message.edit_text("Deletion cancelled.")
+            await _edit_text_or_caption(message, "Deletion cancelled.")
             return
 
         await _edit_text_or_caption(message, "This button is no longer valid. Open the bot menu and try again.")
