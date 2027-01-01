@@ -57,6 +57,7 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
             for button in row
         ]
         self.assertIn("hm:home", callbacks)
+        self.assertEqual([len(row) for row in markup.inline_keyboard], [1, 3, 2])
 
     def test_surprise_movie_card_has_next_surprise_and_discover_buttons(self):
         markup = bot._movie_details_keyboard(
@@ -73,6 +74,7 @@ class DiscoverNavigationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("dsurprise:n", callbacks)
         self.assertIn("hm:discover", callbacks)
         self.assertNotIn("sback:token", callbacks)
+        self.assertEqual([len(row) for row in markup.inline_keyboard], [1, 3, 2])
 
 
     async def test_expired_discover_page_button_shows_recovery_message(self):
