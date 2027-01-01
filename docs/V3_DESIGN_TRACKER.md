@@ -964,3 +964,10 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Startup logs confirm the idempotent DB migration ran, the webhook server started, the TMDb session initialized, and the Telegram application started.
 - Runtime interactive verification of the updated Telegram Anime search/One Piece Season screen remains pending a real Telegram interaction; no Telegram message was sent as part of deployment verification.
 - Production service was not modified or deployed.
+
+
+## 2027-01-01 — Anime episode-source fallback regression coverage
+- Added direct regression tests proving that missing ongoing AniList totals use Simkl's verified aired-episode count first, and fall back to Tenrai episode history when Simkl has no result.
+- The tests assert that the approximate aired count is kept separate from a final episode total and that Simkl's source link remains metadata rather than search-result UI.
+- **Verified CI:** [run 53110040328](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53110040328) passed Python compilation and all **183 tests**, including PostgreSQL integration tests.
+- The deployed test-service code is unchanged by this test-only commit; the live deployment remains commit `24fd4f0972f45785d904dff263da3f7b66adf52f`.
