@@ -407,7 +407,7 @@ async def _show_library(
                 else f"{watched} seasons"
             )
             suffix = f" · {status_label} · {progress_label}"
-        prefix = f"{item_icon} "
+        prefix = f"{icon} "
         available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
         compact_title = str(name)
         if len(compact_title) > available_title:
@@ -936,7 +936,7 @@ async def _show_continue_watching(
             if total_seasons is not None else f"{watched} seasons"
         )
         suffix = f" · {progress}"
-        prefix = f"{icon} "
+        prefix = f"{item_icon} "
         available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
         compact_title = str(title)
         if len(compact_title) > available_title:
