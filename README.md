@@ -99,6 +99,13 @@ A successful run sends one message to that private chat and prints a confirmatio
 
 Anime and TV-series episode reminders are postponed by product decision and are not part of the active V3 release scope. Do not enable scheduled workflows, add production secrets for reminder delivery, or rely on reminder-worker behaviour. Older workflow/code may remain in the branch for historical context; it is not approved for use. Revisit this section only if the user explicitly reopens episode reminders.
 
+### Test bot
+
+The Render test service currently runs as @Movie_Watchlist1_Bot:
+https://t.me/Movie_Watchlist1_Bot
+
+Do not assume the test bot is the same as the production bot. Verify the bot identity in Render startup logs (Telegram bot identity verified) before asking someone to test a deployment. The test service is movie-watchlist-v3-test and deploys from feature/v3-series-anime; production remains separate and must not be changed without explicit approval.
+
 ## Render deployment
 
 - Build command: `pip install -r requirements.txt`
