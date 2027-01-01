@@ -60,6 +60,24 @@ def _session_token(sessions: dict[str, dict[str, Any]]) -> str:
             return token
 
 
+async def _edit_query_text_or_caption(
+    query: Any,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+    *,
+    disable_web_page_preview: bool = False,
+) -> Any:
+    """Edit either a photo caption or text message for a callback query."""
+    message = getattr(query, "message", None)
+    kwargs: dict[str, Any] = {}
+    if reply_markup is not None:
+        kwargs["reply_markup"] = reply_markup
+    if message is not None and getattr(message, "photo", None):
+        return await query.edit_message_caption(caption=text[:1024], **kwargs)
+    if disable_web_page_preview:
+        kwargs["disable_web_page_preview"] = True
+    return await query.edit_message_text(text[:3900], **kwargs)
+
 
 async def _render_search_results(
     message: Any,
@@ -622,7 +640,7 @@ async def _show_tracked_show_actions(
         )],
     ]
     await message.edit_text(
-        f"{'📺' if content_type == 'series' else '🎌'} {title}\\n\\nManage this {content_type}:",
+        f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nManage this {content_type}:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -1065,7 +1083,7 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
-                await query.edit_message_text("This search expired. Please search again.")
+                await _edit_query_text_or_caption(query, "This search expired. Please search again.")
                 return
             callback_message = getattr(query, "message", None) or query
             await _render_search_results(
@@ -1078,43 +1096,47 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
-                await query.edit_message_text("This selection expired. Please search again.")
+                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
                 return
             selected = state["selected"]
             description = format_series(selected) if state["content_type"] == "series" else format_anime(selected)
-            if getattr(query.message, "photo", None):
-                await query.edit_message_caption(
-                    caption=description[:1024],
-                    reply_markup=_show_add_keyboard(token),
-                )
-            else:
-                await query.edit_message_text(
-                    description[:3900],
-                    reply_markup=_show_add_keyboard(token),
-                    disable_web_page_preview=True,
-                )
+            await _edit_query_text_or_caption(
+                query,
+                description,
+                reply_markup=_show_add_keyboard(token),
+                disable_web_page_preview=True,
+            )
             return
 
         if action == "v3pick" and len(data) == 3:
             token, index = data[1], _callback_int(data[2], maximum=1_000_000)
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
-                await query.edit_message_text("This search expired. Please search again.")
+                await _edit_query_text_or_caption(query, "This search expired. Please search again.")
                 return
             results = state["results"]
             if not 0 <= index < len(results):
-                await query.edit_message_text("This selection is no longer valid.")
+                await _edit_query_text_or_caption(query, "This selection is no longer valid.")
                 return
             selected = results[index]
             state["selected_index"] = index
             state["selected"] = selected
             if state["content_type"] == "series":
-                details = await get_series_details(
-                    int(selected["id"]),
-                    context.application.bot_data.get("tmdb_session"),
-                )
-                state["selected"] = details
-                description = format_series(details)
+                try:
+                    details = await get_series_details(
+                        int(selected["id"]),
+                        context.application.bot_data.get("tmdb_session"),
+                    )
+                    if isinstance(details, dict):
+                        selected = {**selected, **details}
+                except Exception as exc:
+                    logger.warning(
+                        "Series details fetch failed for TMDb ID %s (%s); using search result data",
+                        selected.get("id"),
+                        type(exc).__name__,
+                    )
+                state["selected"] = selected
+                description = format_series(selected)
             else:
                 description = format_anime(selected)
             poster_path = selected.get("poster_path") if state["content_type"] == "series" else None
@@ -1127,14 +1149,16 @@ async def v3_callback_router(
                     )
                     await query.message.delete()
                 except TelegramError:
-                    await query.edit_message_text(
-                        description[:3900],
+                    await _edit_query_text_or_caption(
+                        query,
+                        description,
                         reply_markup=_show_add_keyboard(token),
                         disable_web_page_preview=True,
                     )
             else:
-                await query.edit_message_text(
-                    description[:3900],
+                await _edit_query_text_or_caption(
+                    query,
+                    description,
                     reply_markup=_show_add_keyboard(token),
                     disable_web_page_preview=True,
                 )
@@ -1144,7 +1168,7 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
-                await query.edit_message_text("This selection expired. Please search again.")
+                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
                 return
             groups = await asyncio.to_thread(list_groups, user_id, state["content_type"])
             keyboard = [
@@ -1164,7 +1188,8 @@ async def v3_callback_router(
                 [InlineKeyboardButton("⬅️ Back to Details", callback_data=f"v3detail:{token}")],
                 [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
             ])
-            await query.edit_message_text(
+            await _edit_query_text_or_caption(
+                query,
                 "Choose a group for this title:",
                 reply_markup=InlineKeyboardMarkup(keyboard),
             )
@@ -1174,7 +1199,7 @@ async def v3_callback_router(
             token, group_id = data[1], _callback_int(data[2])
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
-                await query.edit_message_text("This selection expired. Please search again.")
+                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
                 return
             item = state["selected"]
             content_type = state["content_type"]
@@ -1213,7 +1238,8 @@ async def v3_callback_router(
             if result == "added":
                 group = await asyncio.to_thread(get_group, user_id, group_id, content_type)
                 group_name = group[1] if group else "Selected group"
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     f"✅ {title} added to {content_type.title()} Watchlist.\n"
                     f"Group: {group_name} · Status: Plan To Watch",
                     reply_markup=InlineKeyboardMarkup([
@@ -1225,7 +1251,8 @@ async def v3_callback_router(
                     ]),
                 )
             elif result == "exists":
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     f"ℹ️ {title} is already saved in '{existing_group or 'another group'}'.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton(f"📚 Open {content_type.title()} Watchlist", callback_data=f"lib:{content_type}:0:0")],
@@ -1233,7 +1260,10 @@ async def v3_callback_router(
                     ]),
                 )
             else:
-                await query.edit_message_text("❌ Could not add this title. Check the group and try again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "❌ Could not add this title. Check the group and try again.",
+                )
             return
 
         if action == "v3item" and len(data) == 5:
@@ -1391,7 +1421,7 @@ async def v3_callback_router(
             content_type, token = data[1], data[2]
             state = _sessions(context).get(token)
             if content_type not in {"series", "anime"} or not state or state.get("user_id") != user_id or not state.get("selected"):
-                await query.edit_message_text("This selection expired. Please search again.")
+                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
                 return
             prompt = await query.message.reply_text(
                 f"➕ Enter a name for your new {content_type} group:",
@@ -1669,11 +1699,11 @@ async def v3_callback_router(
             )
             return
 
-        await query.edit_message_text("This button is no longer valid. Please open /library.")
+        await _edit_query_text_or_caption(query, "This button is no longer valid. Please open /library.")
     except (ValueError, TypeError, IndexError):
-        await query.edit_message_text("This button is invalid or expired. Please try again.")
+        await _edit_query_text_or_caption(query, "This button is invalid or expired. Please try again.")
     except TelegramError:
         raise
     except Exception as exc:
         logger.error("V3 callback failed for action=%s (%s)", action, type(exc).__name__)
-        await query.edit_message_text("❌ Something went wrong. Please try again.")
+        await _edit_query_text_or_caption(query, "❌ Something went wrong. Please try again.")

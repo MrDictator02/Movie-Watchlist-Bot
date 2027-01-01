@@ -63,7 +63,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             message.edit_text.await_args.args[0],
-            "🎌 ONE PIECE\\n\\nManage this anime:",
+            "🎌 ONE PIECE\n\nManage this anime:",
         )
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         self.assertEqual(rows[0][0].text, "📚 Seasons")
@@ -97,7 +97,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Drama", text)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         labels = [button.text for row in markup.inline_keyboard for button in row]
-        self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
+        self.assertTrue(any(label == "▶️ Example Series (2024)" for label in labels))
 
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         callbacks = [
@@ -544,8 +544,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
         self.assertFalse(any("Move" in label for label in labels))
-        self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
-        self.assertTrue(any("Watching · 2/5 seasons" in label for label in labels))
+        self.assertIn("▶️ Example Series (2024)", labels)
         self.assertIn("v3item:42:series:0:0", callbacks)
         self.assertNotIn("📚 View Seasons", labels)
         self.assertNotIn("🗑 Remove", labels)
@@ -659,8 +658,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any(label.startswith("🎌 Example Anime (2025)") for label in labels))
-        self.assertTrue(any("Plan to Watch" in label for label in labels))
+        self.assertIn("📌 Example Anime (2025)", labels)
         self.assertNotIn("📖 Episodes", labels)
 
 
@@ -681,7 +679,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("Plan to Watch" in label for label in labels))
+        self.assertIn("📌 ONE PIECE (1999)", labels)
         self.assertIn("🏠 Home", labels)
         self.assertNotIn("S = seasons · E = episodes.", message.edit_text.await_args.args[0])
 
@@ -706,7 +704,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("Plan to Watch" in label for label in labels))
+        self.assertIn("📌 ONE PIECE (1999)", labels)
         self.assertEqual(to_thread.await_count, 2)
 
 
@@ -718,7 +716,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 v3_handlers.asyncio, "to_thread",
                 new=AsyncMock(side_effect=[([row], 1), saved, True]),
-            ),
+            ) as to_thread,
             patch.object(
                 v3_handlers, "get_series_details",
                 new=AsyncMock(return_value={"number_of_seasons": 5, "number_of_episodes": 62}),
@@ -730,7 +728,8 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("0/5 seasons" in label for label in labels))
+        self.assertIn("✅ Breaking Bad (2008)", labels)
+        self.assertEqual(to_thread.await_args_list[2].args[1:], (7, 42, 5, 62))
 
 
     async def test_anime_season_page_refreshes_missing_count_with_aired_fallback(self):

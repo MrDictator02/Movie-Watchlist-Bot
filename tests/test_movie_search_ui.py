@@ -106,6 +106,103 @@ class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
         get_preference.assert_not_awaited()
         set_reaction.assert_not_awaited()
 
+    async def test_page_two_and_last_movie_search_results_open_details(self):
+        results = [
+            {"id": 100 + i, "title": f"Movie {i}", "release_date": "2024-01-01"}
+            for i in range(20)
+        ]
+        for index in (5, 19):
+            with self.subTest(index=index):
+                update, context, query, _message = self.make_update(f"sr:tok1:{index}")
+                query.edit_message_reply_markup = AsyncMock()
+                context.user_data["search_sessions"]["tok1"] = {
+                    "query": "Movie",
+                    "tmdb_page": 1,
+                    "total_pages": 1,
+                    "total_results": 20,
+                    "results": results,
+                    "offset": 5,
+                    "selected_movie": None,
+                }
+                with patch.object(bot, "_send_movie_details", new=AsyncMock()) as send_details:
+                    await bot.callback_router(update, context)
+
+                send_details.assert_awaited_once()
+                self.assertEqual(send_details.await_args.args[1], results[index])
+                self.assertEqual(
+                    context.user_data["search_sessions"]["tok1"]["selected_movie"],
+                    results[index],
+                )
+
+    async def test_out_of_range_and_expired_page_two_movie_search_results_do_not_open_details(self):
+        results = [{"id": 100 + i, "title": f"Movie {i}"} for i in range(20)]
+        for callback_data in ("sr:tok1:20", "sr:expired:5"):
+            with self.subTest(callback_data=callback_data):
+                update, context, _query, message = self.make_update(callback_data)
+                context.user_data["search_sessions"]["tok1"] = {
+                    "query": "Movie",
+                    "tmdb_page": 1,
+                    "total_pages": 1,
+                    "total_results": 20,
+                    "results": results,
+                    "offset": 15,
+                    "selected_movie": None,
+                }
+                with patch.object(bot, "_send_movie_details", new=AsyncMock()) as send_details:
+                    await bot.callback_router(update, context)
+
+                self.assertIn("search expired", message.edit_text.await_args.args[0].lower())
+                send_details.assert_not_awaited()
+
+    async def test_malformed_movie_search_index_is_rejected(self):
+        update, context, _query, message = self.make_update("sr:tok1:abc")
+        with patch.object(bot, "_send_movie_details", new=AsyncMock()) as send_details:
+            await bot.callback_router(update, context)
+
+        self.assertIn("invalid or expired", message.edit_text.await_args.args[0].lower())
+        send_details.assert_not_awaited()
+
+    async def test_movie_photo_card_callbacks_edit_caption_instead_of_text(self):
+        cases = (
+            ("mfav:0", bot.get_favourites_page, ([], 0)),
+            ("mgd:2", bot.get_group, (2, "Sci-Fi")),
+            ("mgc:2", bot.delete_movie_group, (True, 1, "Sci-Fi")),
+            ("dg:series:2", bot.delete_group, (True, 1, "Drama")),
+            ("dn", None, None),
+        )
+        for callback_data, target, return_value in cases:
+            with self.subTest(callback_data=callback_data):
+                message = type("PhotoMessage", (), {
+                    "photo": [object()],
+                    "edit_caption": AsyncMock(),
+                    "edit_text": AsyncMock(),
+                })()
+                query = type("CallbackQuery", (), {
+                    "data": callback_data,
+                    "from_user": type("User", (), {"id": 7})(),
+                    "answer": AsyncMock(),
+                    "message": message,
+                })()
+                context = type("Context", (), {
+                    "user_data": {"search_sessions": {}},
+                    "application": type("Application", (), {
+                        "bot_data": {"tmdb_session": None},
+                    })(),
+                })()
+                update = type("Update", (), {"callback_query": query})()
+                if callback_data == "mgd:2":
+                    side_effect = [(2, "Sci-Fi"), [(2, "Sci-Fi", 3)]]
+                    mock_thread = AsyncMock(side_effect=side_effect)
+                elif target is not None:
+                    mock_thread = AsyncMock(return_value=return_value)
+                else:
+                    mock_thread = AsyncMock()
+                with patch.object(bot.asyncio, "to_thread", new=mock_thread):
+                    await bot.callback_router(update, context)
+
+                message.edit_caption.assert_awaited_once()
+                message.edit_text.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()
