@@ -745,7 +745,7 @@ async def _show_watchlist(
 
     text_lines = [
         f"🎬 {group_name} · {total} {'movie' if total == 1 else 'movies'}",
-        f"Page {page + 1} of {total_pages}",
+        f"Page {page + 1} /{total_pages}",
         "",
         "Select a movie to manage it:",
     ]
@@ -761,8 +761,8 @@ async def _show_watchlist(
         for movie_id, title, year, watched in movies:
             year_text = f" ({year})" if year else ""
             status = "✅ Watched" if watched else "🍿 Unwatched"
-            text_lines.append(f"• {title[:150]}{year_text} — {status}")
-            label = f"{'✅' if watched else '🍿'} {title}{year_text}"
+
+            label = f"{status} · {title}{year_text}"
             if len(label) > 60:
                 label = label[:57] + "..."
             keyboard_rows.append([
@@ -943,7 +943,7 @@ async def _search_command(
         )
         return
 
-    status_message = await update.effective_message.reply_text("🔎 Searching TMDb…")
+    status_message = await update.effective_message.reply_text("🔎 Searching…")
     try:
         session = context.application.bot_data.get("tmdb_session")
         payload = await search_movie(query_text, page=1, session=session)
@@ -987,7 +987,7 @@ async def _search_command(
             context, query_text, {"results": [], "page": 1, "total_pages": 1, "total_results": 0}
         )
         await status_message.edit_text(
-            "❌ TMDb is temporarily unavailable. Your search is saved; try again.",
+            "❌ Search is temporarily unavailable. Your search is saved; try again.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔄 Retry search", callback_data=f"sretry:{token}")],
                 [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
@@ -999,7 +999,7 @@ async def _search_command(
             context, query_text, {"results": [], "page": 1, "total_pages": 1, "total_results": 0}
         )
         await status_message.edit_text(
-            "❌ Movie search failed. Check your TMDb connection or API key, then retry.",
+            "❌ Search failed. Please try again.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔄 Retry search", callback_data=f"sretry:{token}")],
                 [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
@@ -2174,7 +2174,7 @@ async def callback_router(
         try:
             await _edit_text_or_caption(
                 message,
-                "❌ TMDb is temporarily unavailable. Please try again."
+                "❌ Search service is temporarily unavailable. Please try again."
             )
         except TelegramError:
             pass
