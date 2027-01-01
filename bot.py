@@ -282,16 +282,21 @@ async def _show_favourites(
         rows, total = await asyncio.to_thread(
             get_favourites_page, user_id, WATCHLIST_PAGE_SIZE, page * WATCHLIST_PAGE_SIZE
         )
-    lines = [f"⭐ Your Favourites ({total})", ""]
+    lines = [
+        f"⭐ Favourites · {total} {'movie' if total == 1 else 'movies'}",
+        f"Page {page + 1}/{total_pages}",
+    ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
     if not rows:
         lines.append("No favourites yet. Open a movie and tap ⭐ Add to Favourites.")
     else:
         for movie_id, title, year in rows:
             year_text = f" ({year})" if year else ""
-            lines.append(f"• {title}{year_text}")
+            label = f"🎬 {title}{year_text}"
+            if len(label) > 60:
+                label = label[:57] + "..."
             keyboard_rows.append([
-                InlineKeyboardButton(f"🎬 {title[:45]}", callback_data=f"mfo:{movie_id}")
+                InlineKeyboardButton(label, callback_data=f"mfo:{movie_id}")
             ])
     nav: list[InlineKeyboardButton] = []
     if page > 0:
