@@ -7,6 +7,30 @@ import v3_handlers
 
 
 class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
+    async def test_continue_watching_uses_compact_selectable_title_rows(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        rows = [
+            ("series", 42, "Example Series", 2024, "watching", 2, 5, 62, "Drama", 3),
+            ("anime", 43, "Example Anime", 2025, "watching", 1, 1, 24, "Anime", 4),
+        ]
+        with patch.object(
+            v3_handlers.asyncio, "to_thread", new=AsyncMock(return_value=(rows, 2))
+        ):
+            await v3_handlers._show_continue_watching(message, 7, "series", 0)
+
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("Continue Watching — Series", rendered)
+        self.assertNotIn("Episodes unknown", rendered)
+        self.assertNotIn("Drama", rendered)
+        markup = message.edit_text.await_args.kwargs["reply_markup"]
+        buttons = [button for row in markup.inline_keyboard for button in row]
+        labels = [button.text for button in buttons]
+        callbacks = [button.callback_data for button in buttons]
+        self.assertIn("📺 Example Series (2024) · 2/5 seasons", labels)
+        self.assertIn("v3ep:42:series:0:0", callbacks)
+        self.assertTrue(any("Back to Series Groups" == label for label in labels))
+        self.assertFalse(any(label == "📚 View Seasons" for label in labels))
+
     async def test_stale_group_page_clamps_and_keeps_group_filters(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         remaining_row = (
@@ -573,7 +597,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("AniList doesn't provide reliable season splits", rendered)
+        self.assertIn("Anime progress is tracked together as one season.", rendered)
         labels = [
             button.text
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
@@ -603,7 +627,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertTrue(any("1S*/?E" in label for label in labels))
         self.assertIn("🏠 Home", labels)
-        self.assertIn("S = seasons/tracked seasons · E = total episodes.", message.edit_text.await_args.args[0])
+        self.assertIn("S = seasons · E = episodes.", message.edit_text.await_args.args[0])
 
     async def test_anime_library_shows_approximate_aired_count_without_saving_as_final_total(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
