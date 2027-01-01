@@ -186,6 +186,57 @@ class TenraiEnrichmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(session.calls), 1)
         self.assertEqual(session.calls[0][1], {"ids": "22"})
 
+    async def test_uses_simkl_aired_count_for_ongoing_anime_without_total(self):
+        with (
+            patch.object(anilist, "request_json", new=AsyncMock(return_value={})),
+            patch.object(anilist, "get_simkl_aired_episode_count", new=AsyncMock(
+                return_value={
+                    "count": 1155,
+                    "source": "Simkl",
+                    "url": "https://simkl.com/anime/38636/one-piece",
+                }
+            )) as simkl,
+            patch.object(anilist, "get_tenrai_aired_episode_count", new=AsyncMock()) as tenrai,
+        ):
+            results = await anilist.enrich_anime_results([{
+                "id": 21,
+                "idMal": 21,
+                "episodes": None,
+                "status": "RELEASING",
+            }])
+
+        self.assertEqual(results[0]["aired_episodes"], 1155)
+        self.assertEqual(results[0]["aired_episode_source"], "Simkl")
+        self.assertEqual(
+            results[0]["episode_source_url"],
+            "https://simkl.com/anime/38636/one-piece",
+        )
+        simkl.assert_awaited_once_with(21, session=None)
+        tenrai.assert_not_awaited()
+
+    async def test_uses_tenrai_aired_history_when_simkl_has_no_result(self):
+        with (
+            patch.object(anilist, "request_json", new=AsyncMock(return_value={})),
+            patch.object(anilist, "get_simkl_aired_episode_count", new=AsyncMock(return_value=None)) as simkl,
+            patch.object(anilist, "get_tenrai_aired_episode_count", new=AsyncMock(
+                return_value={"count": 1155, "source": "MyAnimeList via Tenrai"}
+            )) as tenrai,
+        ):
+            results = await anilist.enrich_anime_results([{
+                "id": 21,
+                "idMal": 21,
+                "episodes": None,
+                "status": "RELEASING",
+            }])
+
+        self.assertEqual(results[0]["aired_episodes"], 1155)
+        self.assertEqual(
+            results[0]["aired_episode_source"],
+            "MyAnimeList via Tenrai",
+        )
+        simkl.assert_awaited_once_with(21, session=None)
+        tenrai.assert_awaited_once_with(21, session=None)
+
     async def test_tenrai_failure_keeps_anilist_results_usable(self):
         class BrokenSession:
             closed = False
