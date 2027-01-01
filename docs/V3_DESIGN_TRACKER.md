@@ -955,3 +955,12 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Corrected season-page regression assertions to inspect the season button labels (where episode counts are rendered), rather than message body text.
 - Commits: `93370635` (UI), `a6509828` (tests).
 - Test service deployment remains pending CI verification; production was not touched.
+
+
+## 2027-01-01 — Anime results cleanup and test deployment verification
+- Fixed three CI test failures caused by two season-button assertions omitting the checkbox prefix and one legacy search test expecting the removed technical label. The assertions now validate the readable title/year/episode-count output and absence of provider jargon.
+- **Verified CI:** [run 53109790875](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53109790875) passed Python compilation and all **181 tests**, including PostgreSQL integration tests.
+- Deployed commit `24fd4f0972f45785d904dff263da3f7b66adf52f` to Render service `movie-watchlist-v3-test` (deploy `dep-dcrlok0m7kps739qcdng`); Render reports status **live**.
+- Startup logs confirm the idempotent DB migration ran, the webhook server started, the TMDb session initialized, and the Telegram application started.
+- Runtime interactive verification of the updated Telegram Anime search/One Piece Season screen remains pending a real Telegram interaction; no Telegram message was sent as part of deployment verification.
+- Production service was not modified or deployed.
