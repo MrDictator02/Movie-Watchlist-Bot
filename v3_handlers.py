@@ -359,6 +359,7 @@ async def _show_library(
         lines.append("Choose a title to manage it.")
     # Keep each list focused on its category; navigation stays below the titles.
     keyboard: list[list[InlineKeyboardButton]] = []
+    show_button_row: list[InlineKeyboardButton] = []
     if not rows:
         empty_messages = {
             "all": "Your library is empty. Search for a movie, series or anime to add.",
@@ -396,27 +397,27 @@ async def _show_library(
             "on_hold": "On Hold",
             "dropped": "Dropped",
         }.get(status, status_text)
-        if item_type == "anime":
-            # Keep the list scannable; episode totals belong on the title/season
-            # screen where they help the user decide what to do next.
-            suffix = f" · {status_label}"
-        else:
-            progress_label = (
-                f"{watched}/{total_seasons} seasons"
-                if total_seasons is not None and int(total_seasons) > 0
-                else f"{watched} seasons"
-            )
-            suffix = f" · {status_label} · {progress_label}"
-        prefix = f"{icon} "
-        available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
+        # Compact status marker + two columns avoid full-width title bars.
+        status_icon = {
+            "plan_to_watch": "📌", "watching": "▶️", "completed": "✅",
+            "on_hold": "⏸", "dropped": "🚫",
+        }.get(status, "•")
         compact_title = str(name)
-        if len(compact_title) > available_title:
-            compact_title = compact_title[:available_title - 1].rstrip() + "…"
-        button_label = f"{prefix}{compact_title}{year_text}{suffix}"
-        keyboard.append([InlineKeyboardButton(
+        max_title = 23 if year else 27
+        if len(compact_title) > max_title:
+            compact_title = compact_title[:max_title - 1].rstrip() + "…"
+        button_label = f"{status_icon} {compact_title}{year_text}"
+        show_button_row.append(InlineKeyboardButton(
             button_label,
             callback_data=f"v3item:{item_id}:{item_type}:{group_id}:{page_offset}",
-        )])
+        ))
+        if len(show_button_row) == 2:
+            keyboard.append(show_button_row)
+            show_button_row = []
+
+    if show_button_row:
+        keyboard.append(show_button_row)
+
 
     nav: list[InlineKeyboardButton] = []
     if page > 0:
@@ -598,12 +599,12 @@ async def _show_tracked_show_actions(
     title = str(show[5] or content_type.title())
     rows = [
         [InlineKeyboardButton(
-            "📚 View Seasons",
+            "📚 Seasons",
             callback_data=f"v3ep:{tracked_show_id}:{content_type}:{group_id}:{offset}",
         )],
         [
             InlineKeyboardButton(
-                "⚙️ Change Status",
+                "⚙️ Status",
                 callback_data=f"v3sm:{tracked_show_id}:{content_type}:{group_id}:{offset}",
             ),
             InlineKeyboardButton(
@@ -612,16 +613,16 @@ async def _show_tracked_show_actions(
             ),
         ],
         [InlineKeyboardButton(
-            "↔ Move to Another Group",
+            "↔ Move Group",
             callback_data=f"v3move:{tracked_show_id}:{content_type}:{group_id}:{offset}",
         )],
         [InlineKeyboardButton(
-            f"⬅️ Back to {content_type.title()} Watchlist",
+            f"⬅️ Back to {content_type.title()} List",
             callback_data=f"lib:{content_type}:{group_id}:{offset}",
         )],
     ]
     await message.edit_text(
-        f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nChoose an action:",
+        f"{'📺' if content_type == 'series' else '🎌'} {title}\\n\\nManage this {content_type}:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
