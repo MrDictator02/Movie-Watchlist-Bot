@@ -105,7 +105,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "Choose a group to view your movies.",
+            "📁 Movie Groups\\n1 groups\\nChoose a group to view your movies.",
         )
 
     async def test_show_group_picker_uses_compact_management_hint(self):
@@ -151,7 +151,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             new=AsyncMock(return_value=[(31, "General", 2), (32, "Drama", 4)]),
         ):
             await v3_handlers._show_manage_category_groups(message, 7, "series")
-        self.assertIn("MANAGE SERIES GROUPS", message.edit_text.await_args.args[0])
+        self.assertIn("Manage Series Groups", message.edit_text.await_args.args[0])
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         self.assertEqual(rows[0][0].callback_data, "v3mgs:series:31")
         self.assertIn("Drama · 4 titles", rows[1][0].text)
