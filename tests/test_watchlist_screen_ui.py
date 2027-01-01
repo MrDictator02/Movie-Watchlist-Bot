@@ -126,6 +126,30 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         message.edit_text.assert_not_awaited()
         self.assertIn("New Movie", message.edit_caption.await_args.kwargs["caption"])
 
+    async def test_group_menu_pairs_create_and_manage_actions(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=[
+                (1, "General", 2), (2, "Sci-Fi", 4), (3, "Comedy", 1),
+            ]),
+        ):
+            await bot._show_group_menu(message, 7, edit=True)
+
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual([button.callback_data for button in rows[0]], ["wg:1:0", "wg:2:0"])
+        self.assertEqual([button.callback_data for button in rows[1]], ["wg:3:0"])
+        self.assertEqual([button.callback_data for button in rows[2]], ["ng", "mg"])
+        self.assertEqual([button.callback_data for button in rows[3]], ["hm:home"])
+
+    def test_add_to_group_pairs_back_to_results_with_home(self):
+        rows = bot._add_to_group_keyboard(
+            "token", [(1, "General", 2), (2, "Sci-Fi", 4)]
+        ).inline_keyboard
+        self.assertEqual([button.callback_data for button in rows[-1]], [
+            "sback:token", "hm:home",
+        ])
+
     async def test_manage_movie_groups_screen_lists_counts_and_navigation(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         with patch.object(
