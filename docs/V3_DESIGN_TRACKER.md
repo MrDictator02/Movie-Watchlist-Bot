@@ -985,3 +985,17 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Simplified Continue Watching to one selectable title/progress button per item. Removed repeated episode totals, group names, and duplicate “View Seasons” labels; selecting the title still opens its season page.
 - Added regression coverage for the concise selectable rows and updated the Anime library copy assertions.
 - Test deployment and production deployment are pending CI; production remains untouched.
+
+
+## 2027-01-01 — Cross-screen message and layout consistency pass
+- Movie watchlist entries now show watched status inside each selectable title button, removing duplicate title/status text while preserving the approved one-message, paginated selection flow and the existing management screen.
+- Movie, Series and Anime searches now use provider-neutral loading and failure messages; user-facing errors no longer mention API keys or provider internals.
+- Series and Anime search labels remain concise: title, year when known, and episode count/status.
+- Continue Watching now uses one selectable title/progress row per show; title selection still opens the season progress screen.
+- Series/Anime group pickers show group title counts and no longer repeat command-line management hints when inline actions are available.
+- Anime library and season screens explain the single-season progress model in plain language.
+- Movie and Series detail cards use a consistent generic rating label; Series synopsis is capped at 360 characters. Anime detail cards hide episode-source names/raw URLs and cap synopsis at 360 characters while retaining approximate aired counts.
+- Watched History uses the readable “N seasons watched” phrasing.
+- Regression tests cover selectable status labels, neutral search errors, compact detail cards, provider-detail suppression, concise group picker copy, and Continue Watching navigation.
+- **Verified CI:** [run 53116529057](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53116529057) passed Python compilation and all **187 tests**, including PostgreSQL integration tests.
+- Test-service deployment is pending final tracker commit and deployment verification. Production remains untouched.
