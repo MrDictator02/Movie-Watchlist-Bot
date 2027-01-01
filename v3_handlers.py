@@ -370,10 +370,16 @@ async def _show_library(
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
         if item_type == "movie":
-            lines.append(f"{icon} {name[:100]}{year_text} · {status_text}")
+            status_label = "✅ Watched" if watched else "🍿 Unwatched"
+            label = f"🎬 {name}{year_text} · {status_label}"
+            if len(label) > 60:
+                label = label[:57] + "..."
+            # Reuse the approved Movie management screen and its existing
+            # watched/remove/move actions; page is the legacy watchlist page index.
+            movie_group_id = int(item_group_id or group_id or 0)
             keyboard.append([InlineKeyboardButton(
-                "↩️ Unwatch" if watched else "✅ Watched",
-                callback_data=f"v3mw:{item_id}:{item_group_id}:{group_id}:{page_offset}:{content_type}:{'0' if watched else '1'}",
+                label,
+                callback_data=f"wi:{item_id}:{movie_group_id}:{page}",
             )])
             continue
 
