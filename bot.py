@@ -250,19 +250,19 @@ def _movie_details_keyboard(
                 callback_data=f"mf:{token}",
             ),
             InlineKeyboardButton("👍 Liked" if reaction == "like" else "👍 Like", callback_data=f"mr:like:{token}"),
-        ],
-        [
             InlineKeyboardButton("👎 Disliked" if reaction == "dislike" else "👎 Dislike", callback_data=f"mr:dislike:{token}"),
-            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
         ],
     ]
     if surprise:
-        rows.extend([
-            [InlineKeyboardButton("🎲 Next Surprise", callback_data="dsurprise:n")],
-            [InlineKeyboardButton("⬅️ Discover menu", callback_data="hm:discover")],
+        rows.append([
+            InlineKeyboardButton("🎲 Next Surprise", callback_data="dsurprise:n"),
+            InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
         ])
     else:
-        rows.append([InlineKeyboardButton("⬅️ Back to Results", callback_data=f"sback:{token}")])
+        rows.append([
+            InlineKeyboardButton("⬅️ Back", callback_data=f"sback:{token}"),
+            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+        ])
     return InlineKeyboardMarkup(rows)
 
 
@@ -305,7 +305,10 @@ async def _show_favourites(
         nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"mfav:{page + 1}"))
     if nav:
         keyboard_rows.append(nav)
-    keyboard_rows.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
+    keyboard_rows.append([
+        InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
+        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+    ])
     text = "\n".join(lines)
     if edit:
         await message.edit_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
@@ -365,16 +368,21 @@ def _group_keyboard(
     back_callback: str = "hm:home",
 ) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
+    row: list[InlineKeyboardButton] = []
     for group_id, name, count in groups:
-        rows.append(
-            [
-                InlineKeyboardButton(
-                    f"📁 {name} ({count})",
-                    callback_data=f"{prefix}:{group_id}:0",
-                )
-            ]
-        )
-    rows.append([InlineKeyboardButton("⬅️ Back", callback_data=back_callback)])
+        row.append(InlineKeyboardButton(
+            f"📁 {name} ({count})",
+            callback_data=f"{prefix}:{group_id}:0",
+        ))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([
+        InlineKeyboardButton("⬅️ Back", callback_data=back_callback),
+        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+    ])
     return InlineKeyboardMarkup(rows)
 
 
@@ -382,18 +390,24 @@ def _add_to_group_keyboard(
     token: str,
     groups: list[tuple[int, str, int]],
 ) -> InlineKeyboardMarkup:
-    rows = [
-        [
-            InlineKeyboardButton(
-                f"📁 {name} ({count})",
-                callback_data=f"ag:{token}:{group_id}",
-            )
-        ]
-        for group_id, name, count in groups
-    ]
+    rows: list[list[InlineKeyboardButton]] = []
+    row: list[InlineKeyboardButton] = []
+    for group_id, name, count in groups:
+        row.append(InlineKeyboardButton(
+            f"📁 {name} ({count})",
+            callback_data=f"ag:{token}:{group_id}",
+        ))
+        if len(row) == 2:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
     rows.extend([
         [InlineKeyboardButton("➕ Create New Group", callback_data=f"agnew:{token}")],
-        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+        [
+            InlineKeyboardButton("⬅️ Back", callback_data="hm:home"),
+            InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+        ],
     ])
     return InlineKeyboardMarkup(rows)
 
@@ -484,16 +498,21 @@ async def _show_group_menu(
 
 async def _show_manage_movie_groups(message: Any, user_id: int) -> None:
     groups = await asyncio.to_thread(list_groups, user_id, "movie")
-    rows = [
-        [InlineKeyboardButton(
-            f"📁 {name} · {count} movies",
+    rows: list[list[InlineKeyboardButton]] = []
+    group_row: list[InlineKeyboardButton] = []
+    for group_id, name, count in groups:
+        group_row.append(InlineKeyboardButton(
+            f"📁 {name} · {count}",
             callback_data=f"mgs:{group_id}",
-        )]
-        for group_id, name, count in groups
-    ]
-    rows.extend([
-        [InlineKeyboardButton("⬅️ Back to Movie Groups", callback_data="hm:moviegroups")],
-        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+        ))
+        if len(group_row) == 2:
+            rows.append(group_row)
+            group_row = []
+    if group_row:
+        rows.append(group_row)
+    rows.append([
+        InlineKeyboardButton("⬅️ Back", callback_data="hm:moviegroups"),
+        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
     ])
     await _edit_text_or_caption(
         message,
@@ -518,9 +537,9 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
             [InlineKeyboardButton("✏️ Rename Group", callback_data=f"mgr:{group_id}")],
             [InlineKeyboardButton("🗑 Delete Group", callback_data=f"mgd:{group_id}")],
         ])
-    rows.extend([
-        [InlineKeyboardButton("⬅️ Back to Manage Movie Groups", callback_data="mg")],
-        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+    rows.append([
+        InlineKeyboardButton("⬅️ Back", callback_data="mg"),
+        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
     ])
     protected_note = "\n\nThis is the protected General group." if protected else ""
     await _edit_text_or_caption(
@@ -787,7 +806,8 @@ async def _show_watchlist(
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([
-        InlineKeyboardButton("⬅️ Back to groups", callback_data="gl")
+        InlineKeyboardButton("⬅️ Groups", callback_data="gl"),
+        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
     ])
     markup = InlineKeyboardMarkup(keyboard_rows)
     text = "\n".join(text_lines)
@@ -1286,15 +1306,7 @@ async def callback_router(
                 await _edit_text_or_caption(message,
                     "🧭 DISCOVER MOVIES\n"
                     "━━━━━━━━━━━━━━━━━━\n"
-                    "Need something to watch? Explore curated movie lists.\n\n"
-                    "🔥 Popular  — Trending with viewers\n"
-                    "⭐ Top Rated  — Highest-rated movies\n"
-                    "🗓 Upcoming  — Coming soon\n"
-                    "🎟 Now Playing  — In theatres\n"
-                    "🎭 Genre / 📅 Year  — Narrow your search\n"
-                    "⏱ Runtime  — Match your available time\n"
-                    "🎲 Surprise Me  — Pick something at random\n\n"
-                    "Choose how you want to explore:",
+                    "Explore curated movie lists:",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
@@ -1369,8 +1381,10 @@ async def callback_router(
                         f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
                         callback_data=f"sett:updates:{0 if updates_enabled else 1}",
                     )],
-                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
-                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    [
+                        InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ],
                 ]),
             )
             return
@@ -1398,8 +1412,10 @@ async def callback_router(
                         f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
                         callback_data=f"sett:updates:{0 if updates_enabled else 1}",
                     )],
-                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
-                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    [
+                        InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ],
                 ]),
             )
             return
@@ -1414,8 +1430,10 @@ async def callback_router(
                 "• Series and Anime progress is tracked by season, not episode.\n"
                 "• Favourites and History stay separate from watchlists.",
                 InlineKeyboardMarkup([
-                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
-                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    [
+                        InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ],
                 ]),
             )
             return
@@ -1439,8 +1457,10 @@ async def callback_router(
                         "TMDB Logo & Attribution",
                         url="https://www.themoviedb.org/about/logos-attribution",
                     )],
-                    [InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings")],
-                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
+                    [
+                        InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ],
                 ]),
             )
             return
