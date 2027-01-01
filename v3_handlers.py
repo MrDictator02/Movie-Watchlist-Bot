@@ -113,12 +113,16 @@ async def _render_search_results(
             start_date = item.get("startDate") or {}
             year = start_date.get("year") if isinstance(start_date, dict) else None
             episodes = item.get("episodes")
-            episode_text = f"{int(episodes)}E" if episodes is not None and str(episodes).isdigit() and int(episodes) > 0 else "?E"
-            if episode_text == "?E":
+            if episodes is not None and str(episodes).isdigit() and int(episodes) > 0:
+                episode_text = f"{int(episodes)} episodes"
+            else:
                 aired_episodes = item.get("aired_episodes")
                 if aired_episodes is not None and str(aired_episodes).isdigit() and int(aired_episodes) > 0:
-                    episode_text = f"~{int(aired_episodes)}E"
-            label = f"{title[:35]} ({year or '????'}) · 1S*/{episode_text}"
+                    episode_text = f"~{int(aired_episodes)} episodes"
+                else:
+                    episode_text = "episode count unavailable"
+            year_text = f" ({year})" if year else ""
+            label = f"{title[:35]}{year_text} · {episode_text}"
         rows.append([InlineKeyboardButton(label[:64], callback_data=f"v3pick:{token}:{index}")])
 
     navigation = []
@@ -132,12 +136,7 @@ async def _render_search_results(
 
     page_label = f" (page {offset // SEARCH_LIMIT + 1})" if offset > 0 else ""
     results_text = f"🔎 {content_type.title()} results for: {state['query']}{page_label}\nChoose the correct title:"
-    if content_type == "anime":
-        results_text += "\nS = tracked season, E = episodes. ~E means latest verified aired episode, not the final total. AniList totals are preferred; Simkl (if configured) or Tenrai episode history fills missing ongoing counts. 1S* is one tracking bucket."
-        sources = [item["episode_source_url"] for item in page if item.get("episode_source_url")]
-        if sources:
-            results_text += "\n" + "\n".join(f"Episode source: {url}" for url in sources)
-    else:
+    if content_type == "series":
         results_text += "\nS = seasons · E = episodes."
 
     if getattr(message, "photo", None):
