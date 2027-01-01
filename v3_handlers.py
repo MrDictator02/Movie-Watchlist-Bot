@@ -407,7 +407,7 @@ async def _show_library(
                 else f"{watched} seasons"
             )
             suffix = f" · {status_label} · {progress_label}"
-        prefix = f"{icon} "
+        prefix = f"{item_icon} "
         available_title = max(8, 60 - len(prefix) - len(year_text) - len(suffix))
         compact_title = str(name)
         if len(compact_title) > available_title:
@@ -929,6 +929,7 @@ async def _show_continue_watching(
     if not rows:
         lines.append("No titles are currently marked as Watching.")
     for item_type, item_id, title, year, status, watched, total_seasons, total_eps, group_name, _group_id in rows:
+        item_icon = "📺" if item_type == "series" else "🎌"
         year_text = f" ({year})" if year else ""
         progress = (
             f"{watched}/{total_seasons} seasons"
