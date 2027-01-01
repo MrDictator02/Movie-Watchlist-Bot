@@ -481,9 +481,9 @@ async def _show_manage_category_groups(
     ])
     total_pages = max(1, (len(groups) + GROUP_PAGE_SIZE - 1) // GROUP_PAGE_SIZE)
     await message.edit_text(
-        f"⚙️ MANAGE {content_type.upper()} GROUPS · Page {offset // GROUP_PAGE_SIZE + 1}/{total_pages}\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "Select a group to rename or delete it.",
+        f"⚙️ Manage {content_type.title()} Groups\n"
+        f"{len(groups)} groups · Page {offset // GROUP_PAGE_SIZE + 1}/{total_pages}\n"
+        "Choose a group to rename or delete it.",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -510,7 +510,8 @@ async def _show_category_group_actions(
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
     await message.edit_text(
-        f"📁 {name}{note}\n\nTitles: {count}\n\nChoose a group action:",
+        f"📁 {name}{note}\n{count} {'title' if count == 1 else 'titles'}\n"
+        "Choose an action:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -554,7 +555,7 @@ async def _show_library_group_picker(
     group_scope = content_type
     groups = await asyncio.to_thread(list_groups, user_id, group_scope)
     keyboard = [[
-        InlineKeyboardButton("📚 All groups", callback_data=f"lib:{content_type}:0:0")
+        InlineKeyboardButton("📚 All titles", callback_data=f"lib:{content_type}:0:0")
     ]]
     for group_id, name, count in groups:
         keyboard.append([
@@ -567,6 +568,8 @@ async def _show_library_group_picker(
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data=f"v3continue:{content_type}:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
     instructions = (
+        f"📁 {content_type.title()} Groups\n"
+        f"{len(groups)} groups\n"
         f"Choose a group to view your {label}."
     )
     await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
