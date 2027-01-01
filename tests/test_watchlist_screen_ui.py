@@ -47,6 +47,25 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         ))
         self.assertIn("⬅️ Back to groups", [button.text for row in rows for button in row])
 
+    async def test_favourites_use_compact_selectable_rows_without_duplicate_titles(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        with patch.object(
+            bot.asyncio, "to_thread",
+            new=AsyncMock(return_value=(
+                [(101, "Example Movie", 2025), (102, "Another Movie", None)], 2
+            )),
+        ):
+            await bot._show_favourites(message, 7, 0, edit=True)
+
+        rendered = message.edit_text.await_args.args[0]
+        self.assertIn("⭐ Favourites · 2 movies", rendered)
+        self.assertIn("Page 1/1", rendered)
+        self.assertNotIn("• Example Movie", rendered)
+        rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+        buttons = [button for row in rows for button in row]
+        self.assertIn("🎬 Example Movie (2025)", [button.text for button in buttons])
+        self.assertIn("mfo:101", [button.callback_data for button in buttons])
+
     async def test_selected_movie_has_action_screen_and_returns_to_same_page(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         with patch.object(
