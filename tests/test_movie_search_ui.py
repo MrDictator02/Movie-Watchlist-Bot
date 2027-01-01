@@ -8,6 +8,29 @@ from tmdb import format_movie
 
 
 class MovieSearchSessionExpiryTests(unittest.IsolatedAsyncioTestCase):
+
+    async def test_movie_search_uses_provider_neutral_messages(self):
+        status = type("Status", (), {"edit_text": AsyncMock()})()
+        message = type("Message", (), {"reply_text": AsyncMock(return_value=status)})()
+        update = type("Update", (), {
+            "effective_user": type("User", (), {"id": 7})(),
+            "effective_message": message,
+        })()
+        context = type("Context", (), {
+            "args": ["Dune"],
+            "application": type("Application", (), {
+                "bot_data": {"tmdb_session": None},
+            })(),
+        })()
+        with patch.object(bot, "search_movie", new=AsyncMock(side_effect=RuntimeError("provider unavailable"))):
+            await bot._search_command(update, context)
+
+        self.assertEqual(message.reply_text.await_args.args[0], "🔎 Searching…")
+        error_text = status.edit_text.await_args.args[0]
+        self.assertIn("Search failed", error_text)
+        self.assertNotIn("TMDb", error_text)
+        self.assertNotIn("API key", error_text)
+
     def make_update(self, callback_data):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         query = type("CallbackQuery", (), {
