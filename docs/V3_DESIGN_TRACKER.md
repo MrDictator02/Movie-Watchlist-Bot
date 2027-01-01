@@ -1011,3 +1011,13 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Existing callbacks, group selection, pagination, season-level tracking, and category separation remain intact.
 - **Verified CI:** [run 53117697093](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53117697093) passed Python compilation and all **188 tests**, including PostgreSQL integration tests.
 - Test-service deployment pending; production remains untouched.
+
+
+## 2027-01-01 — Test bot identity and watchlist interaction correction
+- Render startup now logs the verified Telegram bot username and numeric bot ID after getMe; no token or secret is logged.
+- Verified test service movie-watchlist-v3-test runs as @Movie_Watchlist1_Bot. Use https://t.me/Movie_Watchlist1_Bot for test interactions; the previously shared test-bot link was incorrect.
+- V3 Movie library rows now open the existing Movie management screen via the established wi callback, preserving Watched/Unwatch, Remove, Move, and Back actions rather than using a legacy direct toggle.
+- Added regression coverage for the V3 Movie row callback.
+- Verified CI: run 53118793349 passed compilation and all tests on commit a6cc2953667420872387769391281f5ad2f3d6ab.
+- Verified test deployment: Render deploy dep-dcrn238m7kps739uroq0 is live on commit a6cc2953667420872387769391281f5ad2f3d6ab. Startup logs confirm getMe returned @Movie_Watchlist1_Bot (ID 9139060641), the webhook server started, and the application started.
+- Actual private-chat interactions remain unverified; user-visible screenshots/messages are needed to verify the final Telegram UI. Production remains suspended and untouched.
