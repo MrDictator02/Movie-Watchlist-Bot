@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 import logging
 import secrets
+import time
 from typing import Any
 
 from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import TelegramError
+from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
 from anilist import anime_title, enrich_anime_results, format_anime, get_anime_details, search_anime
@@ -28,6 +30,306 @@ SEARCH_LIMIT = 5
 LIBRARY_PAGE_SIZE = 5
 GROUP_PAGE_SIZE = 5
 SEARCH_QUERY_MAX_LENGTH = 100
+
+_CACHE_MAX_ENTRIES = 2048
+_METADATA_CACHE_TTL_SECONDS = 6 * 60 * 60
+_METADATA_FAILURE_TTL_SECONDS = 90
+_SERIES_SEASONS_CACHE_TTL_SECONDS = 30 * 60
+_MISSING = object()
+
+_metadata_cache: OrderedDict[tuple[str, int], tuple[float, dict[str, Any] | None]] = OrderedDict()
+_series_seasons_cache: OrderedDict[int, tuple[float, dict[str, Any]]] = OrderedDict()
+_show_id_to_provider_key: OrderedDict[tuple[int, int], tuple[str, int]] = OrderedDict()
+_inflight_metadata: dict[tuple[int, str, int], asyncio.Task[dict[str, Any] | None]] = {}
+_inflight_callbacks: set[tuple[Any, ...]] = set()
+
+
+def _clear_runtime_caches() -> None:
+    """Reset process-local metadata caches and guards (used by tests)."""
+    _metadata_cache.clear()
+    _series_seasons_cache.clear()
+    _show_id_to_provider_key.clear()
+    _inflight_metadata.clear()
+    _inflight_callbacks.clear()
+
+
+def _positive_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.isascii() and stripped.isdecimal():
+            parsed = int(stripped)
+            return parsed if parsed > 0 else None
+    return None
+
+
+def _cache_get(cache: OrderedDict[Any, tuple[float, Any]], key: Any) -> Any:
+    entry = cache.get(key)
+    if entry is None:
+        return _MISSING
+    cache.move_to_end(key)
+    expires_at, value = entry
+    if expires_at <= time.monotonic():
+        cache.pop(key, None)
+        return _MISSING
+    return dict(value) if isinstance(value, dict) else value
+
+
+def _cache_put(
+    cache: OrderedDict[Any, tuple[float, Any]],
+    key: Any,
+    value: Any,
+    ttl_seconds: float,
+) -> None:
+    stored = dict(value) if isinstance(value, dict) else value
+    cache[key] = (time.monotonic() + ttl_seconds, stored)
+    cache.move_to_end(key)
+    while len(cache) > _CACHE_MAX_ENTRIES:
+        cache.popitem(last=False)
+
+
+def _remember_show_provider_key(
+    user_id: int,
+    tracked_show_id: int,
+    provider: Any,
+    external_id: Any,
+) -> tuple[str, int] | None:
+    prov = str(provider or "").strip().lower()
+    ext_id = _positive_int(external_id)
+    if prov not in {"anilist", "tmdb"} or ext_id is None:
+        return None
+    key = (int(user_id), int(tracked_show_id))
+    value = (prov, ext_id)
+    _show_id_to_provider_key[key] = value
+    _show_id_to_provider_key.move_to_end(key)
+    while len(_show_id_to_provider_key) > _CACHE_MAX_ENTRIES:
+        _show_id_to_provider_key.popitem(last=False)
+    return value
+
+
+def _normalize_airing_status(
+    provider: str,
+    raw_status: Any,
+    fallback_status: Any = None,
+) -> str | None:
+    status_text = str(raw_status or "").strip()
+    if provider == "anilist":
+        upper = status_text.upper()
+        if upper == "RELEASING":
+            return "Ongoing"
+        if upper == "FINISHED":
+            return "Completed"
+        fallback = str(fallback_status or "").strip().lower()
+        if "currently airing" in fallback:
+            return "Ongoing"
+        if "finished airing" in fallback:
+            return "Completed"
+        return None
+    if provider == "tmdb":
+        lower = status_text.lower()
+        if lower in {"returning series", "in production"}:
+            return "Ongoing"
+        if lower == "ended":
+            return "Completed"
+        return None
+    return None
+
+
+def _extract_series_seasons(details: dict[str, Any]) -> list[dict[str, Any]]:
+    seasons: list[dict[str, Any]] = []
+    for item in details.get("seasons") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            season_number = int(item.get("season_number", -1))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if season_number >= 0:
+            seasons.append({
+                "number": season_number,
+                "episodes": int(item.get("episode_count") or 0),
+                "name": str(item.get("name") or f"Season {season_number}"),
+            })
+    return seasons
+
+
+def _store_provider_metadata(
+    provider: str,
+    external_id: Any,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    ext_id = _positive_int(external_id)
+    if provider not in {"anilist", "tmdb"} or ext_id is None or not isinstance(payload, dict):
+        return None
+    if provider == "tmdb":
+        airing_status = _normalize_airing_status("tmdb", payload.get("status"))
+        total_seasons = _positive_int(payload.get("number_of_seasons"))
+        total_episodes = _positive_int(payload.get("number_of_episodes"))
+        aired_episodes = None
+        if isinstance(payload.get("seasons"), list) and payload.get("seasons"):
+            _cache_put(
+                _series_seasons_cache,
+                ext_id,
+                {
+                    "title": str(payload.get("name") or "Series"),
+                    "seasons": _extract_series_seasons(payload),
+                    "total_episodes": total_episodes,
+                },
+                _SERIES_SEASONS_CACHE_TTL_SECONDS,
+            )
+    else:
+        airing_status = _normalize_airing_status(
+            "anilist",
+            payload.get("status"),
+            payload.get("tenrai_status"),
+        )
+        total_seasons = None
+        total_episodes = _positive_int(payload.get("episodes"))
+        aired_episodes = None if total_episodes else _positive_int(payload.get("aired_episodes"))
+
+    fresh = {
+        "airing_status": airing_status,
+        "total_seasons": total_seasons,
+        "total_episodes": total_episodes,
+        "aired_episodes": aired_episodes,
+    }
+    if not any(value is not None for value in fresh.values()):
+        return None
+    existing = _cache_get(_metadata_cache, (provider, ext_id))
+    if isinstance(existing, dict):
+        merged = {
+            "airing_status": fresh["airing_status"] or existing.get("airing_status"),
+            "total_seasons": fresh["total_seasons"] or existing.get("total_seasons"),
+            "total_episodes": fresh["total_episodes"] or existing.get("total_episodes"),
+            "aired_episodes": (
+                None
+                if (fresh["total_episodes"] or existing.get("total_episodes"))
+                else (fresh["aired_episodes"] or existing.get("aired_episodes"))
+            ),
+        }
+    else:
+        merged = fresh
+    _cache_put(_metadata_cache, (provider, ext_id), merged, _METADATA_CACHE_TTL_SECONDS)
+    return dict(merged)
+
+
+def _store_metadata_failure(provider: str, external_id: Any) -> None:
+    ext_id = _positive_int(external_id)
+    if provider not in {"anilist", "tmdb"} or ext_id is None:
+        return
+    _cache_put(_metadata_cache, (provider, ext_id), None, _METADATA_FAILURE_TTL_SECONDS)
+
+
+async def _fetch_provider_metadata(
+    provider: str,
+    external_id: int,
+    session: Any = None,
+    *,
+    tracked_show_id: int | None = None,
+) -> dict[str, Any] | None:
+    ext_id = _positive_int(external_id)
+    if provider not in {"anilist", "tmdb"} or ext_id is None:
+        return None
+    cached = _cache_get(_metadata_cache, (provider, ext_id))
+    if cached is not _MISSING:
+        return cached
+
+    loop_key = (id(asyncio.get_running_loop()), provider, ext_id)
+    task = _inflight_metadata.get(loop_key)
+    if task is None or task.done():
+        async def _load() -> dict[str, Any] | None:
+            cached_inner = _cache_get(_metadata_cache, (provider, ext_id))
+            if cached_inner is not _MISSING:
+                return cached_inner
+            try:
+                if provider == "anilist":
+                    details = await get_anime_details(ext_id, session=session)
+                else:
+                    details = await get_series_details(ext_id, session)
+                if isinstance(details, dict):
+                    stored = _store_provider_metadata(provider, ext_id, details)
+                    if stored is not None:
+                        return stored
+                _store_metadata_failure(provider, ext_id)
+                return None
+            except Exception as exc:
+                label = "Anime" if provider == "anilist" else "Series"
+                if tracked_show_id is not None:
+                    logger.warning(
+                        "%s metadata refresh failed for tracked_show_id=%s (%s)",
+                        label,
+                        tracked_show_id,
+                        type(exc).__name__,
+                    )
+                else:
+                    logger.warning(
+                        "%s metadata fetch failed for %s ID %s (%s)",
+                        label,
+                        provider,
+                        ext_id,
+                        type(exc).__name__,
+                    )
+                _store_metadata_failure(provider, ext_id)
+                return None
+            finally:
+                if _inflight_metadata.get(loop_key) is task_ref:
+                    _inflight_metadata.pop(loop_key, None)
+
+        task = asyncio.create_task(_load())
+        task_ref = task
+        _inflight_metadata[loop_key] = task
+
+    result = await asyncio.shield(task)
+    return dict(result) if isinstance(result, dict) else None
+
+
+def _format_library_metadata(
+    year: Any,
+    airing_status: str | None,
+    total_seasons: Any,
+    total_episodes: Any,
+    aired_episodes: Any = None,
+) -> str:
+    """Format compact watchlist metadata without inventing unknown values."""
+    year_int = _positive_int(year)
+    year_text = str(year_int) if year_int else "?"
+    status_text = airing_status if airing_status in {"Ongoing", "Completed"} else "?"
+    seasons_int = _positive_int(total_seasons)
+    if seasons_int:
+        seasons_text = f"{seasons_int:,} {'season' if seasons_int == 1 else 'seasons'}"
+    else:
+        seasons_text = "? seasons"
+    episodes_int = _positive_int(total_episodes)
+    aired_int = _positive_int(aired_episodes)
+    if episodes_int:
+        episodes_text = f"{episodes_int:,} {'episode' if episodes_int == 1 else 'episodes'}"
+    elif aired_int:
+        episodes_text = f"~{aired_int:,} {'episode' if aired_int == 1 else 'episodes'}"
+    else:
+        episodes_text = "? episodes"
+    return f"{year_text} · {status_text} · {seasons_text} · {episodes_text}"
+
+
+def _is_not_modified_error(exc: Exception) -> bool:
+    return isinstance(exc, BadRequest) and "message is not modified" in str(exc).lower()
+
+
+async def _safe_answer_query(
+    query: Any,
+    text: str | None = None,
+    *,
+    show_alert: bool = False,
+) -> None:
+    try:
+        if text is None:
+            await query.answer()
+        else:
+            await query.answer(text, show_alert=show_alert)
+    except TelegramError as exc:
+        logger.debug("Callback query answer skipped (%s)", type(exc).__name__)
 
 
 def _callback_int(
@@ -58,6 +360,24 @@ def _session_token(sessions: dict[str, dict[str, Any]]) -> str:
         token = secrets.token_urlsafe(5).replace("-", "").replace("_", "")[:8]
         if token and token not in sessions:
             return token
+
+
+async def _edit_message_text_or_caption(
+    message: Any,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+    *,
+    disable_web_page_preview: bool = False,
+) -> Any:
+    """Edit either a photo caption or a plain text message."""
+    kwargs: dict[str, Any] = {}
+    if reply_markup is not None:
+        kwargs["reply_markup"] = reply_markup
+    if getattr(message, "photo", None):
+        return await message.edit_caption(caption=text[:1024], **kwargs)
+    if disable_web_page_preview:
+        kwargs["disable_web_page_preview"] = True
+    return await message.edit_text(text[:3900], **kwargs)
 
 
 async def _edit_query_text_or_caption(
@@ -102,18 +422,39 @@ async def _render_search_results(
     session = getattr(application, "bot_data", {}).get("tmdb_session")
 
     if enrich:
-        if content_type == "series":
-            async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
-                try:
-                    details = await get_series_details(int(item.get("id") or 0), session)
-                    return {**item, **details}
-                except Exception as exc:
-                    logger.warning("Series metadata enrichment failed for TMDb ID %s (%s)", item.get("id"), type(exc).__name__)
-                    return item
-            page = await asyncio.gather(*(enrich_series(item) for item in page))
-        else:
-            page = await enrich_anime_results(page, session=session)
-        state["results"][offset:offset + len(page)] = page
+        enriched_indices = state.setdefault("enriched_indices", set())
+        missing_positions = [
+            idx for idx in range(len(page))
+            if (offset + idx) not in enriched_indices
+        ]
+        if missing_positions:
+            if content_type == "series":
+                async def enrich_series(item: dict[str, Any]) -> dict[str, Any]:
+                    try:
+                        details = await get_series_details(int(item.get("id") or 0), session)
+                        merged = {**item, **details}
+                        _store_provider_metadata("tmdb", merged.get("id"), merged)
+                        return merged
+                    except Exception as exc:
+                        logger.warning("Series metadata enrichment failed for TMDb ID %s (%s)", item.get("id"), type(exc).__name__)
+                        return item
+                enriched_items = await asyncio.gather(*(enrich_series(page[pos]) for pos in missing_positions))
+                for pos, enriched_item in zip(missing_positions, enriched_items):
+                    page[pos] = enriched_item
+                    enriched_indices.add(offset + pos)
+            else:
+                subset = [page[pos] for pos in missing_positions]
+                enriched_items = await enrich_anime_results(subset, session=session)
+                for pos, enriched_item in zip(missing_positions, enriched_items):
+                    page[pos] = enriched_item
+                    enriched_indices.add(offset + pos)
+                    _store_provider_metadata("anilist", enriched_item.get("id"), enriched_item)
+            state["results"][offset:offset + len(page)] = page
+    else:
+        provider = "tmdb" if content_type == "series" else "anilist"
+        for item in page:
+            if isinstance(item, dict):
+                _store_provider_metadata(provider, item.get("id"), item)
 
     rows = []
     for index, item in enumerate(page, start=offset):
@@ -264,7 +605,7 @@ async def _show_library(
 ) -> None:
     """Render the separate Series & Anime library."""
     if content_type not in {"all", "movie", "shows", "series", "anime"}:
-        await message.edit_text("Invalid list filter. Open My Lists and try again.")
+        await _edit_message_text_or_caption(message, "Invalid list filter. Open My Lists and try again.")
         return
 
     rows, total = await asyncio.to_thread(
@@ -290,11 +631,11 @@ async def _show_library(
         elif content_type in {"series", "anime"}:
             group_scope = content_type
         else:
-            await message.edit_text("Choose Series or Anime to open its separate groups.")
+            await _edit_message_text_or_caption(message, "Choose Series or Anime to open its separate groups.")
             return
         group = await asyncio.to_thread(get_group, user_id, group_id, group_scope)
         if group is None:
-            await message.edit_text("That group is no longer available. Open My Lists and choose a group again.")
+            await _edit_message_text_or_caption(message, "That group is no longer available. Open My Lists and choose a group again.")
             return
         group_name = group[1]
 
@@ -311,52 +652,87 @@ async def _show_library(
             page_offset,
         )
 
-    # Repair missing totals lazily and concurrently for the visible page only.
+    display_meta: dict[tuple[str, int], dict[str, Any]] = {}
+
+    # Repair missing totals lazily and concurrently for the visible page only,
+    # reusing bounded runtime metadata caches to avoid hammering APIs on every tap.
     async def _refresh_row(row: tuple[Any, ...]) -> tuple[Any, ...]:
         item_type, item_id, name, year, status, watched, total_seasons, total_eps, item_group, item_group_id = row
-        if item_type == "anime" and (
-            total_seasons is None or int(total_seasons or 0) <= 0
-            or total_eps is None or int(total_eps or 0) <= 0
-        ):
-            if total_seasons is None or int(total_seasons or 0) <= 0:
-                total_seasons = 1
-            fetched_total = None
-            try:
-                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
-                if saved:
-                    details = await get_anime_details(int(saved[4]), session=session)
-                    if details:
-                        candidate = details.get("episodes")
-                        if candidate is not None and int(candidate or 0) > 0:
-                            fetched_total = int(candidate)
-            except Exception as exc:
-                logger.warning("Anime metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
-                # Library browsing remains available if an external metadata source fails.
-            if fetched_total is not None or row[6] is None or int(row[6] or 0) <= 0:
-                await asyncio.to_thread(
-                    update_tracked_show_totals, user_id, item_id,
-                    total_seasons, fetched_total,
-                )
-            if fetched_total is not None:
-                total_eps = fetched_total
-        elif item_type == "series" and (total_seasons is None or int(total_seasons or 0) <= 0):
-            try:
-                saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
-                if saved:
-                    details = await get_series_details(saved[4], session=session)
-                    fetched_seasons = details.get("number_of_seasons")
-                    fetched_episodes = details.get("number_of_episodes")
-                    if fetched_seasons is not None and int(fetched_seasons) > 0:
-                        await asyncio.to_thread(
-                            update_tracked_show_totals, user_id, item_id,
-                            int(fetched_seasons),
-                            int(fetched_episodes) if fetched_episodes is not None else total_eps,
-                        )
-                        total_seasons = int(fetched_seasons)
-                        if fetched_episodes is not None:
-                            total_eps = int(fetched_episodes)
-            except Exception as exc:
-                logger.warning("Series metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
+        existing_seasons = _positive_int(total_seasons)
+        existing_eps = _positive_int(total_eps)
+        provider_key = _show_id_to_provider_key.get((user_id, item_id))
+        if item_type == "anime":
+            if existing_seasons is None or existing_eps is None:
+                if existing_seasons is None:
+                    total_seasons = 1
+                fetched_total = None
+                ext_id = provider_key[1] if provider_key and provider_key[0] == "anilist" else None
+                if ext_id is None:
+                    try:
+                        saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
+                        if saved:
+                            remembered = _remember_show_provider_key(user_id, item_id, saved[2], saved[4])
+                            ext_id = remembered[1] if remembered and remembered[0] == "anilist" else _positive_int(saved[4])
+                    except Exception as exc:
+                        logger.warning("Anime metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
+                if ext_id is not None:
+                    meta = await _fetch_provider_metadata(
+                        "anilist", ext_id, session=session, tracked_show_id=item_id,
+                    )
+                    if isinstance(meta, dict):
+                        display_meta[(item_type, item_id)] = meta
+                        fetched_total = _positive_int(meta.get("total_episodes"))
+                if (
+                    (fetched_total is not None and fetched_total != existing_eps)
+                    or existing_seasons is None
+                ):
+                    await asyncio.to_thread(
+                        update_tracked_show_totals, user_id, item_id,
+                        total_seasons, fetched_total,
+                    )
+                if fetched_total is not None:
+                    total_eps = fetched_total
+            elif provider_key and provider_key[0] == "anilist":
+                cached = _cache_get(_metadata_cache, provider_key)
+                if isinstance(cached, dict):
+                    display_meta[(item_type, item_id)] = cached
+        elif item_type == "series":
+            if existing_seasons is None or existing_eps is None:
+                ext_id = provider_key[1] if provider_key and provider_key[0] == "tmdb" else None
+                if ext_id is None:
+                    try:
+                        saved = await asyncio.to_thread(get_tracked_show, user_id, item_id)
+                        if saved:
+                            remembered = _remember_show_provider_key(user_id, item_id, saved[2], saved[4])
+                            ext_id = remembered[1] if remembered and remembered[0] == "tmdb" else _positive_int(saved[4])
+                    except Exception as exc:
+                        logger.warning("Series metadata refresh failed for tracked_show_id=%s (%s)", item_id, type(exc).__name__)
+                if ext_id is not None:
+                    meta = await _fetch_provider_metadata(
+                        "tmdb", ext_id, session=session, tracked_show_id=item_id,
+                    )
+                    if isinstance(meta, dict):
+                        display_meta[(item_type, item_id)] = meta
+                        fetched_seasons = _positive_int(meta.get("total_seasons"))
+                        fetched_episodes = _positive_int(meta.get("total_episodes"))
+                        next_seasons = fetched_seasons if fetched_seasons is not None else existing_seasons
+                        next_episodes = fetched_episodes if fetched_episodes is not None else existing_eps
+                        if next_seasons is not None and (
+                            next_seasons != existing_seasons
+                            or (fetched_episodes is not None and next_episodes != existing_eps)
+                        ):
+                            await asyncio.to_thread(
+                                update_tracked_show_totals, user_id, item_id,
+                                next_seasons,
+                                fetched_episodes if fetched_episodes is not None else total_eps,
+                            )
+                            total_seasons = next_seasons
+                            if fetched_episodes is not None:
+                                total_eps = fetched_episodes
+            elif provider_key and provider_key[0] == "tmdb":
+                cached = _cache_get(_metadata_cache, provider_key)
+                if isinstance(cached, dict):
+                    display_meta[(item_type, item_id)] = cached
         return (
             item_type, item_id, name, year, status, watched,
             total_seasons, total_eps, item_group, item_group_id,
@@ -403,6 +779,19 @@ async def _show_library(
                 callback_data=f"wi:{item_id}:{movie_group_id}:{page}",
             )])
             continue
+
+        meta = display_meta.get((item_type, item_id)) or {}
+        effective_total_eps = _positive_int(total_eps) or _positive_int(meta.get("total_episodes"))
+        effective_aired_eps = None if effective_total_eps else _positive_int(meta.get("aired_episodes"))
+        effective_seasons = _positive_int(total_seasons) or _positive_int(meta.get("total_seasons"))
+        meta_line = _format_library_metadata(
+            year,
+            meta.get("airing_status"),
+            effective_seasons,
+            effective_total_eps,
+            effective_aired_eps,
+        )
+        lines.extend(["", str(name), meta_line])
 
         status_label = {
             "plan_to_watch": "Plan to Watch",
@@ -456,7 +845,8 @@ async def _show_library(
         InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists"),
     ])
     keyboard.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
-    await message.edit_text(
+    await _edit_message_text_or_caption(
+        message,
         "\n".join(lines),
         reply_markup=InlineKeyboardMarkup(keyboard),
         disable_web_page_preview=True,
@@ -611,7 +1001,8 @@ async def _show_tracked_show_actions(
     """Show the selected Series/Anime title's available management actions."""
     show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
     if not show or show[3] != content_type or (group_id and show[1] != group_id):
-        await message.edit_text(
+        await _edit_message_text_or_caption(
+            message,
             f"That {content_type} title is no longer in this watchlist.",
             reply_markup=InlineKeyboardMarkup([[
                 InlineKeyboardButton(
@@ -621,6 +1012,8 @@ async def _show_tracked_show_actions(
             ]]),
         )
         return
+    if len(show) >= 5:
+        _remember_show_provider_key(user_id, tracked_show_id, show[2], show[4])
     title = str(show[5] or content_type.title())
     rows = [
         [InlineKeyboardButton(
@@ -646,7 +1039,8 @@ async def _show_tracked_show_actions(
             callback_data=f"lib:{content_type}:{group_id}:{offset}",
         )],
     ]
-    await message.edit_text(
+    await _edit_message_text_or_caption(
+        message,
         f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nManage this {content_type}:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
@@ -698,7 +1092,8 @@ async def _show_status_menu(
             )
         ],
     ]
-    await message.edit_text(
+    await _edit_message_text_or_caption(
+        message,
         "Choose a tracking status:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
@@ -753,6 +1148,7 @@ async def _get_owned_show(user_id: int, tracked_show_id: int):
     row = await asyncio.to_thread(read)
     if not row:
         return None
+    _remember_show_provider_key(user_id, tracked_show_id, row[0], row[1])
     return str(row[0]), int(row[1]), str(row[2]), int(row[3]) if row[3] is not None else None
 
 
@@ -765,32 +1161,57 @@ async def _show_season_page(
     return_group_id: int = 0,
     return_offset: int = 0,
     session: Any = None,
+    *,
+    refresh_totals: bool = True,
 ) -> None:
     """Render season-only progress; no individual episode controls."""
     show = await _get_owned_show(user_id, tracked_show_id)
     if not show:
-        await message.edit_text("This series/anime is no longer in your library.")
+        await _edit_message_text_or_caption(message, "This series/anime is no longer in your library.")
         return
     provider, external_id, content_type, total_episodes = show
+    _remember_show_provider_key(user_id, tracked_show_id, provider, external_id)
     if content_type == "series":
-        details = await get_series_details(external_id, session)
-        title = str(details.get("name") or "Series")
-        seasons = [
-            {
-                "number": int(item.get("season_number", -1)),
-                "episodes": int(item.get("episode_count") or 0),
-                "name": str(item.get("name") or f"Season {item.get('season_number')}"),
-            }
-            for item in (details.get("seasons") or [])
-            if int(item.get("season_number", -1)) >= 0
-        ]
-        await asyncio.to_thread(
-            update_tracked_show_totals,
-            user_id,
-            tracked_show_id,
-            len(seasons),
-            int(details.get("number_of_episodes")) if details.get("number_of_episodes") is not None else total_episodes,
-        )
+        cached_seasons = _cache_get(_series_seasons_cache, _positive_int(external_id))
+        if isinstance(cached_seasons, dict):
+            title = str(cached_seasons.get("title") or "Series")
+            seasons = list(cached_seasons.get("seasons") or [])
+        else:
+            try:
+                details = await get_series_details(external_id, session)
+            except Exception as exc:
+                logger.warning(
+                    "Series season fetch failed for tracked_show_id=%s (%s)",
+                    tracked_show_id,
+                    type(exc).__name__,
+                )
+                _store_metadata_failure("tmdb", external_id)
+                await _edit_message_text_or_caption(
+                    message,
+                    "Season details are temporarily unavailable. Please try again.",
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton(
+                            f"⬅️ Back to {content_type.title()} Watchlist",
+                            callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
+                        )
+                    ]]),
+                )
+                return
+            if isinstance(details, dict):
+                _store_provider_metadata("tmdb", external_id, details)
+            else:
+                details = {}
+            title = str(details.get("name") or "Series")
+            seasons = _extract_series_seasons(details)
+            if refresh_totals:
+                fetched_episodes = _positive_int(details.get("number_of_episodes"))
+                await asyncio.to_thread(
+                    update_tracked_show_totals,
+                    user_id,
+                    tracked_show_id,
+                    len(seasons),
+                    fetched_episodes if fetched_episodes is not None else total_episodes,
+                )
     else:
         saved_show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
         title = str(saved_show[5] or "Anime") if saved_show else "Anime"
@@ -802,22 +1223,20 @@ async def _show_season_page(
         # completed-series total.
         season_episode_count: int | str | None = total_episodes
         if total_episodes is None:
-            try:
-                details = await get_anime_details(external_id, session=session)
-                if details:
-                    candidate = details.get("episodes")
-                    if candidate is not None and int(candidate or 0) > 0:
-                        season_episode_count = int(candidate)
-                    else:
-                        aired = details.get("aired_episodes")
-                        if aired is not None and int(aired or 0) > 0:
-                            season_episode_count = f"~{int(aired)}"
-            except Exception as exc:
-                logger.warning(
-                    "Anime season episode refresh failed for tracked_show_id=%s (%s)",
-                    tracked_show_id,
-                    type(exc).__name__,
-                )
+            meta = await _fetch_provider_metadata(
+                "anilist",
+                external_id,
+                session=session,
+                tracked_show_id=tracked_show_id,
+            )
+            if isinstance(meta, dict):
+                candidate = _positive_int(meta.get("total_episodes"))
+                if candidate is not None:
+                    season_episode_count = candidate
+                else:
+                    aired = _positive_int(meta.get("aired_episodes"))
+                    if aired is not None:
+                        season_episode_count = f"~{aired}"
         seasons = [{
             "number": 1,
             "episodes": season_episode_count,
@@ -825,17 +1244,18 @@ async def _show_season_page(
         }]
         # Persist only AniList's actual total; an approximate aired count
         # must never become the saved final episode total.
-        await asyncio.to_thread(
-            update_tracked_show_totals,
-            user_id,
-            tracked_show_id,
-            1 if total_episodes is not None else None,
-            total_episodes,
-        )
+        if refresh_totals:
+            await asyncio.to_thread(
+                update_tracked_show_totals,
+                user_id,
+                tracked_show_id,
+                1 if total_episodes is not None else None,
+                total_episodes,
+            )
 
     watched = await asyncio.to_thread(list_watched_seasons, user_id, tracked_show_id)
     if watched is None:
-        await message.edit_text("This series/anime is no longer in your library.")
+        await _edit_message_text_or_caption(message, "This series/anime is no longer in your library.")
         return
     watched_set = set(watched)
     size = 6
@@ -890,7 +1310,7 @@ async def _show_season_page(
         f"⬅️ Back to {content_type.title()} Watchlist",
         callback_data=f"lib:{return_type}:{return_group_id}:{return_offset}",
     )])
-    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+    await _edit_message_text_or_caption(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 
 async def history_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -998,14 +1418,24 @@ async def v3_callback_router(
     if query is None:
         return
     if not is_valid_callback_data(query.data):
-        await query.answer("Invalid button. Please reopen the menu.", show_alert=True)
+        await _safe_answer_query(query, "Invalid button. Please reopen the menu.", show_alert=True)
         return
     data = query.data.split(":")
     action = data[0]
     user_id = query.from_user.id
-    await query.answer()
+    message_id = getattr(getattr(query, "message", None), "message_id", None)
+    inflight_key: tuple[Any, ...] = (
+        (user_id, "msg", message_id)
+        if isinstance(message_id, int)
+        else (user_id, "data", query.data)
+    )
+    if inflight_key in _inflight_callbacks:
+        await _safe_answer_query(query)
+        return
+    _inflight_callbacks.add(inflight_key)
 
     try:
+        await _safe_answer_query(query)
         if action == "v3continue" and len(data) == 3:
             content_type = data[1]
             if content_type not in {"series", "anime"}:
@@ -1045,6 +1475,7 @@ async def v3_callback_router(
                 await query.edit_message_text(f"No {content_type} results found for: {state['query']}")
                 return
             state["results"] = results
+            state["enriched_indices"] = set()
             state["offset"] = 0
             state["provider_page"] = int(payload.get("page") or 1)
             state["has_more"] = (
@@ -1166,8 +1597,10 @@ async def v3_callback_router(
                             type(exc).__name__,
                         )
                 state["selected"] = selected
+                _store_provider_metadata("tmdb", selected.get("id"), selected)
                 description = format_series(selected)
             else:
+                _store_provider_metadata("anilist", selected.get("id"), selected)
                 description = format_anime(selected)
             poster_path = selected.get("poster_path") if state["content_type"] == "series" else None
             if poster_path:
@@ -1362,6 +1795,7 @@ async def v3_callback_router(
                 return_group_id,
                 return_offset,
                 context.application.bot_data.get("tmdb_session"),
+                refresh_totals=False,
             )
             return
 
@@ -1396,6 +1830,7 @@ async def v3_callback_router(
                 return_group_id,
                 return_offset,
                 context.application.bot_data.get("tmdb_session"),
+                refresh_totals=False,
             )
             return
 
@@ -1694,6 +2129,7 @@ async def v3_callback_router(
                     ]),
                 )
                 return
+            _show_id_to_provider_key.pop((user_id, tracked_show_id), None)
             label = "Series" if content_type == "series" else "Anime"
             back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🎌 Back to Anime Watchlist"
             await query.edit_message_text(
@@ -1793,8 +2229,22 @@ async def v3_callback_router(
         await _edit_query_text_or_caption(query, "This button is no longer valid. Please open /library.")
     except (ValueError, TypeError, IndexError):
         await _edit_query_text_or_caption(query, "This button is invalid or expired. Please try again.")
-    except TelegramError:
+    except TelegramError as exc:
+        if _is_not_modified_error(exc):
+            return
         raise
     except Exception as exc:
         logger.error("V3 callback failed for action=%s (%s)", action, type(exc).__name__)
-        await _edit_query_text_or_caption(query, "❌ Something went wrong. Please try again.")
+        try:
+            await _edit_query_text_or_caption(
+                query,
+                "❌ Something went wrong. Please try again.",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+                ]),
+            )
+        except TelegramError as edit_exc:
+            if not _is_not_modified_error(edit_exc):
+                logger.debug("V3 error message edit failed (%s)", type(edit_exc).__name__)
+    finally:
+        _inflight_callbacks.discard(inflight_key)

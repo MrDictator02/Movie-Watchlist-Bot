@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import unittest
 from unittest.mock import patch
@@ -75,6 +76,11 @@ class FakeTenraiSession:
 class AnimeEpisodeSourceTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         anime_episode_sources._episode_cache.clear()
+        anime_episode_sources._inflight_lookups.clear()
+
+    def tearDown(self):
+        anime_episode_sources._episode_cache.clear()
+        anime_episode_sources._inflight_lookups.clear()
 
     def test_episode_cache_is_bounded_and_evicts_least_recently_used(self):
         cache = anime_episode_sources._episode_cache
@@ -127,6 +133,53 @@ class AnimeEpisodeSourceTests(unittest.IsolatedAsyncioTestCase):
         session = FakeTenraiSession()
         self.assertIsNone(await get_tenrai_aired_episode_count(0, session=session))
         self.assertEqual(session.calls, [])
+
+    async def test_transient_failures_enter_short_cooldown_cache(self):
+        call_count = 0
+
+        async def fail_request(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            raise TimeoutError("timed out")
+
+        with (
+            patch.object(anime_episode_sources, "request_json", side_effect=fail_request),
+            patch.object(anime_episode_sources, "_simkl_request", side_effect=fail_request),
+            patch.dict(os.environ, {"SIMKL_CLIENT_ID": "test-client"}),
+        ):
+            self.assertIsNone(await get_tenrai_aired_episode_count(99))
+            self.assertIsNone(await get_tenrai_aired_episode_count(99))
+            self.assertIsNone(await get_simkl_aired_episode_count(99))
+            self.assertIsNone(await get_simkl_aired_episode_count(99))
+
+        self.assertEqual(call_count, 2)
+
+    async def test_concurrent_tenrai_lookups_deduplicate_into_one_request(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        call_count = 0
+
+        async def slow_request(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            started.set()
+            await release.wait()
+            return {"data": [{"mal_id": 120, "aired": "2020-01-01T00:00:00Z"}]}
+
+        with patch.object(anime_episode_sources, "request_json", side_effect=slow_request):
+            task1 = asyncio.create_task(get_tenrai_aired_episode_count(777))
+            await started.wait()
+            task2 = asyncio.create_task(get_tenrai_aired_episode_count(777))
+            await asyncio.sleep(0)
+            task1.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task1
+            release.set()
+            result = await task2
+
+        self.assertEqual(call_count, 1)
+        self.assertEqual(result, {"count": 120, "source": "MyAnimeList via Tenrai"})
+        self.assertEqual(anime_episode_sources._inflight_lookups, {})
 
 
 if __name__ == "__main__":
