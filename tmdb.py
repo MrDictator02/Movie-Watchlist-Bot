@@ -99,7 +99,7 @@ def format_movie(movie: dict[str, Any]) -> str:
     except (TypeError, ValueError):
         rating_text = "N/A"
 
-    lines = [f"🎬 {title} ({year})", f"⭐ TMDb rating: {rating_text}"]
+    lines = [f"🎬 {title} ({year})", f"⭐ Rating: {rating_text}"]
     runtime = movie.get("runtime")
     if isinstance(runtime, (int, float)) and runtime > 0:
         lines.append(f"⏱ Runtime: {int(runtime)} minutes")
@@ -239,7 +239,7 @@ def format_series(series: dict[str, Any]) -> str:
         rating_text = f"{numeric_rating:.1f}/10" if math.isfinite(numeric_rating) else "N/A"
     except (TypeError, ValueError):
         rating_text = "N/A"
-    lines = [f"📺 {title} ({year})", f"⭐ TMDb rating: {rating_text}"]
+    lines = [f"📺 {title} ({year})", f"⭐ Rating: {rating_text}"]
     seasons = series.get("number_of_seasons")
     episodes = series.get("number_of_episodes")
     if seasons is not None or episodes is not None:
@@ -263,8 +263,8 @@ def format_series(series: dict[str, Any]) -> str:
         if valid:
             lines.append(f"🕒 Episode runtime: {min(valid)}–{max(valid)} minutes" if len(set(valid)) > 1 else f"🕒 Episode runtime: {valid[0]} minutes")
     overview = str(series.get("overview") or "No overview available.").strip()
-    if len(overview) > 700:
-        overview = overview[:697].rsplit(" ", 1)[0] + "..."
+    if len(overview) > 360:
+        overview = overview[:357].rsplit(" ", 1)[0] + "..."
     lines.extend(["", overview])
     return "\n".join(lines)
 
