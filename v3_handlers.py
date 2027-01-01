@@ -555,7 +555,7 @@ async def _show_library_group_picker(
     keyboard = [[
         InlineKeyboardButton("📚 All groups", callback_data=f"lib:{content_type}:0:0")
     ]]
-    for group_id, name, _count in groups:
+    for group_id, name, count in groups:
         keyboard.append([
             InlineKeyboardButton(f"📁 {name} · {count} titles", callback_data=f"lib:{content_type}:{group_id}:0")
         ])
