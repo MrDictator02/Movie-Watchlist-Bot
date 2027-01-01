@@ -19,14 +19,14 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_continue_watching(message, 7, "series", 0)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("Continue Watching — Series", rendered)
+        self.assertIn("Continue Watching · Series", rendered)
         self.assertNotIn("Episodes unknown", rendered)
         self.assertNotIn("Drama", rendered)
         markup = message.edit_text.await_args.kwargs["reply_markup"]
         buttons = [button for row in markup.inline_keyboard for button in row]
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
-        self.assertIn("📺 Example Series (2024) · 2/5 seasons", labels)
+        self.assertIn("📺 Example Series (2024) · 2/5 seasons watched", labels)
         self.assertIn("v3ep:42:series:0:0", callbacks)
         self.assertTrue(any("Back to Series Groups" in label for label in labels))
         self.assertFalse(any(label == "📚 View Seasons" for label in labels))
@@ -488,7 +488,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         callbacks = [button.callback_data for button in buttons]
         self.assertFalse(any("Move" in label for label in labels))
         self.assertTrue(any(label.startswith("📺 Example Series (2024)") for label in labels))
-        self.assertTrue(any("Watching" in label and "5S/62E" in label for label in labels))
+        self.assertTrue(any("Watching" in label and "2/5 seasons · 62 eps" in label for label in labels))
         self.assertIn("v3item:42:series:0:0", callbacks)
         self.assertNotIn("📚 View Seasons", labels)
         self.assertNotIn("🗑 Remove", labels)
@@ -596,14 +596,14 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers._show_library(message, 7, "anime", 0, 0)
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("Anime progress is tracked as one season.", rendered)
+        self.assertNotIn("Anime progress is tracked as one season.", rendered)
         labels = [
             button.text
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
         self.assertTrue(any(label.startswith("🎌 Example Anime (2025)") for label in labels))
-        self.assertTrue(any("1S*/24E" in label for label in labels))
+        self.assertTrue(any("Plan to Watch · 24 eps" in label for label in labels))
         self.assertNotIn("📖 Episodes", labels)
 
 
@@ -624,9 +624,9 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("1S*/?E" in label for label in labels))
+        self.assertTrue(any("Plan to Watch · episode count unknown" in label for label in labels))
         self.assertIn("🏠 Home", labels)
-        self.assertIn("S = seasons · E = episodes.", message.edit_text.await_args.args[0])
+        self.assertNotIn("S = seasons · E = episodes.", message.edit_text.await_args.args[0])
 
     async def test_anime_library_shows_approximate_aired_count_without_saving_as_final_total(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -649,7 +649,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("1S*/~1180E" in label for label in labels))
+        self.assertTrue(any("Plan to Watch · ~1180 eps" in label for label in labels))
         self.assertEqual(to_thread.await_count, 2)
 
 
@@ -673,7 +673,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("5S/62E" in label for label in labels))
+        self.assertTrue(any("5/5 seasons · 62 eps" in label for label in labels))
 
 
     async def test_anime_season_page_refreshes_missing_count_with_aired_fallback(self):
