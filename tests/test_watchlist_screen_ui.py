@@ -24,7 +24,7 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             await bot._show_watchlist(message, 7, 12, edit=True)
 
         text = message.edit_text.await_args.args[0]
-        self.assertIn("🎬 Movies", text)
+        self.assertIn("🎬 MOVIES", text)
         self.assertIn("2 movies · Tollywood · Page 1/1", text)
         self.assertIn("Page 1/1", text)
         self.assertNotIn("Select a movie to manage it:", text)
@@ -59,7 +59,7 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             await bot._show_favourites(message, 7, 0, edit=True)
 
         rendered = message.edit_text.await_args.args[0]
-        self.assertIn("⭐ Favourites", rendered)
+        self.assertIn("⭐ FAVOURITES", rendered)
         self.assertIn("2 movies · Page 1/1", rendered)
         self.assertIn("Page 1/1", rendered)
         self.assertNotIn("• Example Movie", rendered)
@@ -135,11 +135,9 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
             await bot._show_manage_movie_groups(message, 7)
         self.assertIn("MANAGE MOVIE GROUPS", message.edit_text.await_args.args[0])
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
-        self.assertEqual(rows[0][0].callback_data, "mgs:1")
+        self.assertEqual([button.callback_data for button in rows[0]], ["mgs:1", "mgs:2"])
         self.assertIn("General · 2 movies", rows[0][0].text)
-        self.assertEqual(rows[1][0].callback_data, "mgs:2")
-        self.assertEqual(rows[-2][0].callback_data, "hm:moviegroups")
-        self.assertEqual(rows[-1][0].callback_data, "hm:home")
+        self.assertEqual([button.callback_data for button in rows[-1]], ["hm:moviegroups", "hm:home"])
 
     async def test_general_group_is_protected_from_manage_actions(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
@@ -229,7 +227,7 @@ class MovieWatchlistScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.reply_text.await_args.args[0]
         self.assertIn("🍿 This Group Is Empty.", text)
         self.assertIn("Use /search", text)
-        self.assertIn("🎬 Movies", text)
+        self.assertIn("🎬 MOVIES", text)
         self.assertIn("0 movies · General · Page 1/1", text)
 
 
