@@ -999,3 +999,15 @@ This is a preliminary technical screening, not legal advice or provider authoriz
 - Regression tests cover selectable status labels, neutral search errors, compact detail cards, provider-detail suppression, concise group picker copy, and Continue Watching navigation.
 - **Verified CI:** [run 53116529057](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53116529057) passed Python compilation and all **187 tests**, including PostgreSQL integration tests.
 - Test-service deployment is pending final tracker commit and deployment verification. Production remains untouched.
+
+
+## 2027-01-01 — Unified watchlist layout pass
+- Movies, Series, Anime and Favourites now use consistent concise list headers with item counts and page position.
+- Movie watchlist rows put the title/year first and watched status last; removed the repeated instruction line while preserving the selectable one-message list and existing movie management actions.
+- Series rows now show readable status, watched-season progress, and episode totals rather than compact provider-style season/episode notation.
+- Anime rows now show readable status and exact/approximate episode totals without the confusing single-tracking-season marker or separate technical legend.
+- Continue Watching uses a consistent count/page header and explicit seasons-watched wording.
+- Favourites no longer repeat each title in both message text and its selectable button.
+- Existing callbacks, group selection, pagination, season-level tracking, and category separation remain intact.
+- **Verified CI:** [run 53117697093](https://github.com/MrDictator02/Movie-Watchlist-Bot/actions/runs/53117697093) passed Python compilation and all **188 tests**, including PostgreSQL integration tests.
+- Test-service deployment pending; production remains untouched.
