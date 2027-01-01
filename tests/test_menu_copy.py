@@ -67,7 +67,7 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
         cases = [
             ("hm:mylists", "Your saved titles, all in one place"),
             ("hm:search", "Find a movie or show by typing its name"),
-            ("hm:discover", "Need something to watch? Explore curated movie lists"),
+            ("hm:discover", "Explore curated movie lists:"),
             ("hm:settings", "Manage your bot experience"),
         ]
         for callback, expected in cases:
@@ -75,6 +75,21 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
                 message, query, update, context = await self._run_menu(callback)
                 await bot.callback_router(update, context)
                 self.assertIn(expected, message.edit_text.await_args.args[0])
+
+    async def test_discover_menu_is_short_and_lets_buttons_explain_options(self):
+        message, query, update, context = await self._run_menu("hm:discover")
+        await bot.callback_router(update, context)
+
+        text = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            text,
+            "🧭 DISCOVER MOVIES\\n"
+            "━━━━━━━━━━━━━━━━━━\\n"
+            "Explore curated movie lists:",
+        )
+        self.assertNotIn("Trending with viewers", text)
+        markup = message.edit_text.await_args.kwargs["reply_markup"]
+        self.assertEqual([len(row) for row in markup.inline_keyboard], [2, 2, 2, 2, 1])
 
 
 if __name__ == "__main__":
