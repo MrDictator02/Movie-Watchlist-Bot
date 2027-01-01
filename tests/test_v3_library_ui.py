@@ -31,6 +31,28 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("Back to Series Groups" in label for label in labels))
         self.assertFalse(any(label == "📚 View Seasons" for label in labels))
 
+    async def test_anime_watchlist_uses_clean_header_and_short_title_rows(self):
+        message = type("Message", (), {"edit_text": AsyncMock()})()
+        row = ("anime", 43, "ONE PIECE", 1999, "plan_to_watch", 0, 1, 1184, "Anime", 4)
+        with patch.object(
+            v3_handlers.asyncio, "to_thread",
+            new=AsyncMock(return_value=([row], 1)),
+        ):
+            await v3_handlers._show_library(message, 7, "anime", 0, 0)
+
+        rendered = message.edit_text.await_args.args[0]
+        self.assertEqual(
+            rendered,
+            "🎌 Anime Watchlist\\n1 title · Page 1/1\\nChoose a title to manage it.",
+        )
+        buttons = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertTrue(any(label == "🎌 ONE PIECE (1999) · Plan to Watch" for label in buttons))
+        self.assertFalse(any("1S*" in label or "1184" in label for label in buttons))
+
     async def test_stale_group_page_clamps_and_keeps_group_filters(self):
         message = type("Message", (), {"edit_text": AsyncMock()})()
         remaining_row = (
