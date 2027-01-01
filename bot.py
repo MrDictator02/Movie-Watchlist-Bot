@@ -283,8 +283,8 @@ async def _show_favourites(
             get_favourites_page, user_id, WATCHLIST_PAGE_SIZE, page * WATCHLIST_PAGE_SIZE
         )
     lines = [
-        f"⭐ Favourites · {total} {'movie' if total == 1 else 'movies'}",
-        f"Page {page + 1}/{total_pages}",
+        "⭐ Favourites",
+        f"{total} {'movie' if total == 1 else 'movies'} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
     if not rows:
@@ -749,8 +749,8 @@ async def _show_watchlist(
         group_name, movies, total = data
 
     text_lines = [
-        f"🎬 {group_name} · {total} {'movie' if total == 1 else 'movies'}",
-        f"Page {page + 1}/{total_pages}",
+        "🎬 Movies",
+        f"{total} {'movie' if total == 1 else 'movies'} · {group_name} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
 
