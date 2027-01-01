@@ -764,12 +764,35 @@ async def _show_season_page(
         title = str(saved_show[5] or "Anime") if saved_show else "Anime"
         # AniList supplies an overall episode count, not reliable season
         # boundaries. Represent it as one provider-defined season rather
-        # than inventing season splits.
+        # than inventing season splits. For older saved entries with no
+        # total, refresh the exact AniList record so Simkl/Tenrai can supply
+        # an explicitly aired count for display without storing it as a
+        # completed-series total.
+        season_episode_count: int | str | None = total_episodes
+        if total_episodes is None:
+            try:
+                details = await get_anime_details(external_id, session=session)
+                if details:
+                    candidate = details.get("episodes")
+                    if candidate is not None and int(candidate or 0) > 0:
+                        season_episode_count = int(candidate)
+                    else:
+                        aired = details.get("aired_episodes")
+                        if aired is not None and int(aired or 0) > 0:
+                            season_episode_count = f"~{int(aired)}"
+            except Exception as exc:
+                logger.warning(
+                    "Anime season episode refresh failed for tracked_show_id=%s (%s)",
+                    tracked_show_id,
+                    type(exc).__name__,
+                )
         seasons = [{
             "number": 1,
-            "episodes": int(total_episodes) if total_episodes is not None else None,
+            "episodes": season_episode_count,
             "name": "Season 1",
         }]
+        # Persist only AniList's actual total; an approximate aired count
+        # must never become the saved final episode total.
         await asyncio.to_thread(
             update_tracked_show_totals,
             user_id,
