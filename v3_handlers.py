@@ -185,7 +185,7 @@ async def _search_content(
     while len(sessions) > 8:
         sessions.pop(next(iter(sessions)))
     status = await update.effective_message.reply_text(
-        "🔎 Searching " + ("TMDb" if content_type == "series" else "AniList + episode sources") + "..."
+        "🔎 Searching..."
     )
     session = context.application.bot_data.get("tmdb_session")
     try:
@@ -352,7 +352,7 @@ async def _show_library(
     keyboard: list[list[InlineKeyboardButton]] = []
 
     if content_type == "anime" and rows:
-        lines.append("* Anime progress is tracked together as one season.")
+        lines.append("* Anime progress is tracked as one season.")
     if not rows:
         empty_messages = {
             "all": "Nothing here yet. Search for a movie, TV series or anime to add.",
@@ -557,7 +557,7 @@ async def _show_library_group_picker(
     ]]
     for group_id, name, _count in groups:
         keyboard.append([
-            InlineKeyboardButton(f"📁 {name}", callback_data=f"lib:{content_type}:{group_id}:0")
+            InlineKeyboardButton(f"📁 {name} · {count} titles", callback_data=f"lib:{content_type}:{group_id}:0")
         ])
     if content_type in {"series", "anime"}:
         keyboard.append([InlineKeyboardButton(f"➕ Create New {content_type.title()} Group", callback_data=f"v3ng:{content_type}")])
@@ -566,8 +566,7 @@ async def _show_library_group_picker(
         keyboard.append([InlineKeyboardButton("▶️ Continue Watching", callback_data=f"v3continue:{content_type}:0")])
     keyboard.append([InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")])
     instructions = (
-        f"Choose a group to view your {label}.\n"
-        "Manage groups with /newgroup, /renamegroup or /deletegroup."
+        f"Choose a group to view your {label}."
     )
     await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
 
@@ -815,7 +814,7 @@ async def _show_season_page(
         f"📺 {title}",
         f"Season progress: {completed}/{total} watched",
         *(
-            ["AniList provides an overall episode count, not season boundaries; this is tracked as one provider-defined season.", ""]
+            ["Anime progress is tracked as one season.", ""]
             if content_type == "anime" else [""]
         ),
     ]
@@ -886,7 +885,7 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
     for content_type, provider, external_id, title, year, watched_count, watched_at in rows:
         label = "🎬 Movie" if content_type == "movie" else ("🎌 Anime" if content_type == "anime" else "📺 Series")
         year_text = f" ({year})" if year else ""
-        progress = "Watched" if content_type == "movie" else f"{watched_count} season(s) watched"
+        progress = "Watched" if content_type == "movie" else f"{watched_count} seasons watched"
         lines.append(f"{label}: {title[:120]}{year_text}\n   {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
     if page > 0:
