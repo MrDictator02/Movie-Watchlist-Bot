@@ -637,7 +637,7 @@ async def _show_library(
         "all": "All Items", "movie": "Movies", "shows": "Series & Anime",
         "series": "Series", "anime": "Anime",
     }
-    icons = {"all": "📚", "movie": "🎬", "shows": "📚", "series": "📺", "anime": "🎌"}
+    icons = {"all": "📚", "movie": "🎬", "shows": "📚", "series": "📺", "anime": "🍥"}
     title = f"{icons[content_type]} {labels[content_type]} Watchlist" if content_type not in {"all", "shows"} else f"{icons[content_type]} {labels[content_type]}"
 
     group_scope = None
@@ -773,7 +773,7 @@ async def _show_library(
         item_type, item_id, name, year, status, watched,
         total_seasons, total_eps, item_group, item_group_id,
     ) in rows:
-        icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🎌")
+        icon = "🎬" if item_type == "movie" else ("📺" if item_type == "series" else "🍥")
         year_text = f" ({year})" if year else ""
         status_text = status.replace("_", " ").title()
         clean_name = " ".join(str(name).split())
@@ -948,7 +948,7 @@ async def _show_library_group_picker(
             [InlineKeyboardButton("🎬 Movie Groups", callback_data="v3groups:movie")],
             [
                 InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series"),
-                InlineKeyboardButton("🎌 Anime Groups", callback_data="v3groups:anime"),
+                InlineKeyboardButton("🍥 Anime Groups", callback_data="v3groups:anime"),
             ],
             [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
         ]
@@ -963,7 +963,7 @@ async def _show_library_group_picker(
             "Series and Anime have separate groups. Choose a category:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series")],
-                [InlineKeyboardButton("🎌 Anime Groups", callback_data="v3groups:anime")],
+                [InlineKeyboardButton("🍥 Anime Groups", callback_data="v3groups:anime")],
                 [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
             ]),
         )
@@ -1060,7 +1060,7 @@ async def _show_tracked_show_actions(
             episodes_text = f"~{aired_val:,}"
         else:
             episodes_text = "?"
-        icon = "🎌"
+        icon = "🍥"
     description = meta.get("description") or "No description available."
 
     rows = [
@@ -1391,7 +1391,7 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
     if not rows:
         lines.append("You haven't watched anything yet.")
     for content_type, provider, external_id, title, year, watched_count, watched_at in rows:
-        icon = "🎬" if content_type == "movie" else ("🎌" if content_type == "anime" else "📺")
+        icon = "🎬" if content_type == "movie" else ("🍥" if content_type == "anime" else "📺")
         year_text = f" ({year})" if year else ""
         progress = "Watched" if content_type == "movie" else f"{watched_count} seasons"
         lines.append(f"{icon} {title[:100]}{year_text} · {progress}")
@@ -1424,7 +1424,7 @@ async def _show_continue_watching(
         rows, total = await asyncio.to_thread(
             get_library_page, user_id, None, content_type, page_size, page_offset, "watching"
         )
-    icon = "📺" if content_type == "series" else "🎌"
+    icon = "📺" if content_type == "series" else "🍥"
     lines = [
         f"{icon} Continue Watching",
         f"{total} {'title' if total == 1 else 'titles'} · Page {page + 1}/{total_pages}",
@@ -1433,7 +1433,7 @@ async def _show_continue_watching(
     if not rows:
         lines.append("No titles are currently marked as Watching.")
     for item_type, item_id, title, year, status, watched, total_seasons, total_eps, group_name, _group_id in rows:
-        item_icon = "📺" if item_type == "series" else "🎌"
+        item_icon = "📺" if item_type == "series" else "🍥"
         year_text = f" ({year})" if year else ""
         progress = (
             f"{watched}/{total_seasons} seasons"
@@ -2184,7 +2184,7 @@ async def v3_callback_router(
                 return
             _show_id_to_provider_key.pop((user_id, tracked_show_id), None)
             label = "Series" if content_type == "series" else "Anime"
-            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🎌 Back to Anime Watchlist"
+            back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🍥 Back to Anime Watchlist"
             await query.edit_message_text(
                 f"✅ {label} Removed Successfully\n\n"
                 f"{show[5]} has been removed from {group[1]}. "

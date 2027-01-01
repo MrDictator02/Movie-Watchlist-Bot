@@ -364,7 +364,7 @@ def format_anime(anime: dict[str, Any]) -> str:
         description = description[:357].rsplit(" ", 1)[0].rstrip() + "..."
     year_text = str(year) if year else "Unknown"
     return (
-        f"🎌 {title} ({year_text})\n"
+        f"🍥 {title} ({year_text})\n"
         f"⭐ Rating: {score_text} · Episodes: {episode_text}\n"
         f"📌 Status: {status}\n\n{description}"
     )

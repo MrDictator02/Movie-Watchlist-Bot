@@ -24,7 +24,7 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertIn("Watched History", text)
         self.assertIn("🎬 Example Movie (2024) · Watched", text)
-        self.assertIn("🎌 Example Anime (2023) · 8 seasons", text)
+        self.assertIn("🍥 Example Anime (2023) · 8 seasons", text)
         self.assertIn("📺 Example Series (2022) · 3 seasons", text)
         self.assertIn("7 titles · Page 1/2", text)
         self.assertIn("Example Movie (2024) · Watched", text)

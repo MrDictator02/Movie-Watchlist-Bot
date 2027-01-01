@@ -33,7 +33,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         labels = [button.text for button in buttons]
         callbacks = [button.callback_data for button in buttons]
         self.assertIn("📺 Example Series (2024) · 2/5 seasons", labels)
-        self.assertIn("🎌 Example Anime (2025) · 1/1 seasons", labels)
+        self.assertIn("🍥 Example Anime (2025) · 1/1 seasons", labels)
         self.assertIn("v3ep:42:series:0:0", callbacks)
         self.assertTrue(any("Back to Series Groups" in label for label in labels))
         self.assertFalse(any(label == "📚 View Seasons" for label in labels))
@@ -50,7 +50,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         rendered = message.edit_text.await_args.args[0]
         self.assertEqual(
             rendered,
-            "🎌 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · ? seasons · 1,184 episodes",
+            "🍥 Anime Watchlist\n1 title · Page 1/1\nChoose a title to manage it.\n\nONE PIECE\n1999 · ? · ? seasons · 1,184 episodes",
         )
         buttons = [
             button.text
@@ -69,7 +69,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             message.edit_text.await_args.args[0],
-            "🎌 ONE PIECE\nSeasons: ? · Episodes: ?\n\nNo description available.\n\nManage this anime:",
+            "🍥 ONE PIECE\nSeasons: ? · Episodes: ?\n\nNo description available.\n\nManage this anime:",
         )
         rows = message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
         self.assertEqual(rows[0][0].text, "📚 Seasons")
@@ -150,6 +150,12 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
+        labels = [
+            button.text
+            for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
+            for button in row
+        ]
+        self.assertIn("🍥 Anime Groups", labels)
         self.assertIn("v3groups:series", callbacks)
         self.assertIn("v3groups:anime", callbacks)
 
@@ -894,7 +900,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "🎌 One Piece\nSeasons: ? · Episodes: ~1,180\n\n"
+            "🍥 One Piece\nSeasons: ? · Episodes: ~1,180\n\n"
             "Pirates seek the legendary treasure.\n\n"
             "Manage this anime:",
         )
@@ -916,7 +922,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "🎌 Naruto\nSeasons: ? · Episodes: ?\n\n"
+            "🍥 Naruto\nSeasons: ? · Episodes: ?\n\n"
             "No description available.\n\n"
             "Manage this anime:",
         )
