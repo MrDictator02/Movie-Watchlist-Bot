@@ -83,8 +83,8 @@ class MenuCopyTests(unittest.IsolatedAsyncioTestCase):
         text = message.edit_text.await_args.args[0]
         self.assertEqual(
             text,
-            "🧭 DISCOVER MOVIES\\n"
-            "━━━━━━━━━━━━━━━━━━\\n"
+            "🧭 DISCOVER MOVIES\n"
+            "━━━━━━━━━━━━━━━━━━\n"
             "Explore curated movie lists:",
         )
         self.assertNotIn("Trending with viewers", text)
