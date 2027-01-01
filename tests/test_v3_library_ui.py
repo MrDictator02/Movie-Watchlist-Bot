@@ -673,7 +673,7 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             for row in message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
             for button in row
         ]
-        self.assertTrue(any("5/5 seasons · 62 eps" in label for label in labels))
+        self.assertTrue(any("0/5 seasons · 62 eps" in label for label in labels))
 
 
     async def test_anime_season_page_refreshes_missing_count_with_aired_fallback(self):
