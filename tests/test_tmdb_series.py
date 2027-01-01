@@ -93,6 +93,16 @@ class TMDbSeriesTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(session.calls, [])
 
+
+    def test_format_series_truncates_long_overview(self):
+        rendered = format_series({
+            "name": "Long Series",
+            "overview": "A detailed synopsis. " * 50,
+        })
+        overview = rendered.split("\\n\\n", 1)[1]
+        self.assertLessEqual(len(overview), 360)
+        self.assertTrue(overview.endswith("..."))
+
     def test_format_series_handles_missing_rating_and_date(self):
         rendered = format_series({
             "name": "Example Series",
@@ -101,7 +111,7 @@ class TMDbSeriesTests(unittest.IsolatedAsyncioTestCase):
         })
 
         self.assertIn("Example Series (Unknown)", rendered)
-        self.assertIn("TMDb rating: N/A", rendered)
+        self.assertIn("Rating: N/A", rendered)
         self.assertIn("A short synopsis.", rendered)
 
 
