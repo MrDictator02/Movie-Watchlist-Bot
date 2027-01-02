@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ParseMode
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import ContextTypes
 
@@ -22,6 +23,14 @@ from database import (
 )
 from tmdb import format_series, get_series_details, search_series
 from telegram_security import is_valid_callback_data
+from ui_format import (
+    NO_LINK_PREVIEW,
+    build_pagination_row,
+    esc,
+    format_detail_card_html,
+    safe_caption,
+    safe_edit_message,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -362,22 +371,27 @@ def _session_token(sessions: dict[str, dict[str, Any]]) -> str:
             return token
 
 
+def _recovery_markup() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+    ])
+
+
 async def _edit_message_text_or_caption(
     message: Any,
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
     *,
-    disable_web_page_preview: bool = False,
+    disable_web_page_preview: bool = True,
 ) -> Any:
-    """Edit either a photo caption or a plain text message."""
-    kwargs: dict[str, Any] = {}
-    if reply_markup is not None:
-        kwargs["reply_markup"] = reply_markup
-    if getattr(message, "photo", None):
-        return await message.edit_caption(caption=text[:1024], **kwargs)
-    if disable_web_page_preview:
-        kwargs["disable_web_page_preview"] = True
-    return await message.edit_text(text[:3900], **kwargs)
+    """Edit either a photo caption or a text message using safe Telegram HTML."""
+    return await safe_edit_message(
+        message,
+        text,
+        reply_markup=reply_markup,
+        parse_mode=ParseMode.HTML,
+        link_preview_options=NO_LINK_PREVIEW if disable_web_page_preview else None,
+    )
 
 
 async def _edit_query_text_or_caption(
@@ -385,18 +399,16 @@ async def _edit_query_text_or_caption(
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
     *,
-    disable_web_page_preview: bool = False,
+    disable_web_page_preview: bool = True,
 ) -> Any:
     """Edit either a photo caption or text message for a callback query."""
-    message = getattr(query, "message", None)
-    kwargs: dict[str, Any] = {}
-    if reply_markup is not None:
-        kwargs["reply_markup"] = reply_markup
-    if message is not None and getattr(message, "photo", None):
-        return await query.edit_message_caption(caption=text[:1024], **kwargs)
-    if disable_web_page_preview:
-        kwargs["disable_web_page_preview"] = True
-    return await query.edit_message_text(text[:3900], **kwargs)
+    return await safe_edit_message(
+        query,
+        text,
+        reply_markup=reply_markup,
+        parse_mode=ParseMode.HTML,
+        link_preview_options=NO_LINK_PREVIEW if disable_web_page_preview else None,
+    )
 
 
 async def _render_search_results(
@@ -410,7 +422,11 @@ async def _render_search_results(
     """Render one five-result page while retaining the complete provider result set."""
     results = state.get("results") or []
     if not results:
-        await message.edit_text(f"No {state['content_type']} results found for: {state['query']}")
+        await _edit_message_text_or_caption(
+            message,
+            f"No {esc(state['content_type'])} results found for: {esc(state['query'])}",
+            reply_markup=_recovery_markup(),
+        )
         return
     last_offset = ((len(results) - 1) // SEARCH_LIMIT) * SEARCH_LIMIT
     offset = max(0, min(int(offset), last_offset))
@@ -496,19 +512,22 @@ async def _render_search_results(
     rows.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
 
     page_label = f" (page {offset // SEARCH_LIMIT + 1})" if offset > 0 else ""
-    results_text = f"🔎 {content_type.title()} results for: {state['query']}{page_label}\nChoose the correct title:"
+    results_text = f"🔎 {content_type.title()} results for: {esc(state['query'])}{page_label}\nChoose the correct title:"
 
     if getattr(message, "photo", None):
         await message.delete()
-        await message.reply_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
+        await message.reply_text(
+            results_text,
+            reply_markup=InlineKeyboardMarkup(rows),
+            parse_mode=ParseMode.HTML,
+            link_preview_options=NO_LINK_PREVIEW,
+        )
     else:
-        edit_text = getattr(message, "edit_text", None)
-        if edit_text is not None:
-            await edit_text(results_text, reply_markup=InlineKeyboardMarkup(rows))
-        else:
-            await message.edit_message_text(
-                results_text, reply_markup=InlineKeyboardMarkup(rows)
-            )
+        await _edit_message_text_or_caption(
+            message,
+            results_text,
+            reply_markup=InlineKeyboardMarkup(rows),
+        )
 
 
 async def _search_content(
@@ -551,11 +570,10 @@ async def _search_content(
         payload = await search_series(query, session=session) if content_type == "series" else await search_anime(query, session=session)
         results = payload.get("results") or []
         if not results:
-            await status.edit_text(
-                f"No {content_type} results found for: {query}",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
-                ]),
+            await _edit_message_text_or_caption(
+                status,
+                f"No {esc(content_type)} results found for: {esc(query)}",
+                reply_markup=_recovery_markup(),
             )
             return
         sessions[token]["results"] = results
@@ -570,7 +588,8 @@ async def _search_content(
     except Exception as exc:
         logger.warning("%s search failed (%s)", content_type, type(exc).__name__)
         # Keep provider details out of Telegram; retain the query for a safe retry.
-        await status.edit_text(
+        await _edit_message_text_or_caption(
+            status,
             f"❌ {content_type.title()} search is temporarily unavailable.",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("🔄 Retry", callback_data=f"v3retry:{token}")],
@@ -605,7 +624,11 @@ async def _show_library(
 ) -> None:
     """Render the separate Series & Anime library."""
     if content_type not in {"all", "movie", "shows", "series", "anime"}:
-        await _edit_message_text_or_caption(message, "Invalid list filter. Open My Lists and try again.")
+        await _edit_message_text_or_caption(
+            message,
+            "Invalid list filter. Open My Lists and try again.",
+            reply_markup=_recovery_markup(),
+        )
         return
 
     rows, total = await asyncio.to_thread(
@@ -631,11 +654,19 @@ async def _show_library(
         elif content_type in {"series", "anime"}:
             group_scope = content_type
         else:
-            await _edit_message_text_or_caption(message, "Choose Series or Anime to open its separate groups.")
+            await _edit_message_text_or_caption(
+                message,
+                "Choose Series or Anime to open its separate groups.",
+                reply_markup=_recovery_markup(),
+            )
             return
         group = await asyncio.to_thread(get_group, user_id, group_id, group_scope)
         if group is None:
-            await _edit_message_text_or_caption(message, "That group is no longer available. Open My Lists and choose a group again.")
+            await _edit_message_text_or_caption(
+                message,
+                "That group is no longer available. Open My Lists and choose a group again.",
+                reply_markup=_recovery_markup(),
+            )
             return
         group_name = group[1]
 
@@ -737,7 +768,7 @@ async def _show_library(
 
     page_size_label = "movie" if content_type == "movie" else "title"
     count_label = f"{total} {page_size_label if total == 1 else page_size_label + 's'}"
-    context_label = f" · {group_name}" if group_name else ""
+    context_label = f" · {esc(group_name)}" if group_name else ""
     lines = [title, f"{count_label}{context_label} · Page {page + 1}/{total_pages}"]
     if rows:
         lines.append("Choose a title to manage it.")
@@ -791,7 +822,7 @@ async def _show_library(
             effective_total_eps,
             effective_aired_eps,
         )
-        lines.extend(["", str(name), meta_line])
+        lines.extend(["", esc(name), esc(meta_line)])
 
         status_label = {
             "plan_to_watch": "Plan to Watch",
@@ -822,21 +853,12 @@ async def _show_library(
         keyboard.append(show_button_row)
 
 
-    nav: list[InlineKeyboardButton] = []
-    if page > 0:
-        nav.append(
-            InlineKeyboardButton(
-                "⬅️ Previous",
-                callback_data=f"lib:{content_type}:{group_id}:{(page - 1) * LIBRARY_PAGE_SIZE}",
-            )
-        )
-    if page + 1 < total_pages:
-        nav.append(
-            InlineKeyboardButton(
-                "Next ➡️",
-                callback_data=f"lib:{content_type}:{group_id}:{(page + 1) * LIBRARY_PAGE_SIZE}",
-            )
-        )
+    nav = build_pagination_row(
+        page,
+        total_pages,
+        f"lib:{content_type}:{group_id}:{(page - 1) * LIBRARY_PAGE_SIZE}",
+        f"lib:{content_type}:{group_id}:{(page + 1) * LIBRARY_PAGE_SIZE}",
+    )
     if nav:
         keyboard.append(nav)
 
@@ -849,7 +871,6 @@ async def _show_library(
         message,
         "\n".join(lines),
         reply_markup=InlineKeyboardMarkup(keyboard),
-        disable_web_page_preview=True,
     )
 
 
@@ -869,25 +890,24 @@ async def _show_manage_category_groups(
         )]
         for group_id, name, count in page_groups
     ]
-    nav: list[InlineKeyboardButton] = []
-    if offset > 0:
-        nav.append(InlineKeyboardButton(
-            "⬅️ Previous", callback_data=f"v3mg:{content_type}:{offset - GROUP_PAGE_SIZE}"
-        ))
-    if offset + GROUP_PAGE_SIZE < len(groups):
-        nav.append(InlineKeyboardButton(
-            "Next ➡️", callback_data=f"v3mg:{content_type}:{offset + GROUP_PAGE_SIZE}"
-        ))
+    total_pages = max(1, (len(groups) + GROUP_PAGE_SIZE - 1) // GROUP_PAGE_SIZE)
+    page = offset // GROUP_PAGE_SIZE
+    nav = build_pagination_row(
+        page,
+        total_pages,
+        f"v3mg:{content_type}:{offset - GROUP_PAGE_SIZE}",
+        f"v3mg:{content_type}:{offset + GROUP_PAGE_SIZE}",
+    )
     if nav:
         rows.append(nav)
     rows.extend([
         [InlineKeyboardButton(f"⬅️ Back to {content_type.title()} Groups", callback_data=f"v3groups:{content_type}")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
-    total_pages = max(1, (len(groups) + GROUP_PAGE_SIZE - 1) // GROUP_PAGE_SIZE)
-    await message.edit_text(
+    await _edit_message_text_or_caption(
+        message,
         f"⚙️ Manage {content_type.title()} Groups\n"
-        f"{len(groups)} {'group' if len(groups) == 1 else 'groups'} · Page {offset // GROUP_PAGE_SIZE + 1}/{total_pages}\n"
+        f"{len(groups)} {'group' if len(groups) == 1 else 'groups'} · Page {page + 1}/{total_pages}\n"
         "Choose a group to rename or delete it.",
         reply_markup=InlineKeyboardMarkup(rows),
     )
@@ -914,8 +934,9 @@ async def _show_category_group_actions(
         [InlineKeyboardButton(f"⬅️ Back to Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")],
         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
     ])
-    await message.edit_text(
-        f"📁 {name}{note}\n{count} {'title' if count == 1 else 'titles'}\n"
+    await _edit_message_text_or_caption(
+        message,
+        f"📁 {esc(name)}{note}\n{count} {'title' if count == 1 else 'titles'}\n"
         "Choose an action:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
@@ -940,14 +961,16 @@ async def _show_library_group_picker(
             ],
             [InlineKeyboardButton("⬅️ My Lists", callback_data="hm:mylists")],
         ]
-        await message.edit_text(
+        await _edit_message_text_or_caption(
+            message,
             "Choose which category's groups to manage:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
         return
 
     if content_type == "shows":
-        await message.edit_text(
+        await _edit_message_text_or_caption(
+            message,
             "Series and Anime have separate groups. Choose a category:",
             reply_markup=InlineKeyboardMarkup([
                 [InlineKeyboardButton("📺 Series Groups", callback_data="v3groups:series")],
@@ -988,7 +1011,7 @@ async def _show_library_group_picker(
         f"{len(groups)} {'group' if len(groups) == 1 else 'groups'}\n"
         f"Choose a group to view your {label}."
     )
-    await message.edit_text(instructions, reply_markup=InlineKeyboardMarkup(keyboard))
+    await _edit_message_text_or_caption(message, instructions, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def _show_tracked_show_actions(
     message: Any,
@@ -1041,7 +1064,7 @@ async def _show_tracked_show_actions(
     ]
     await _edit_message_text_or_caption(
         message,
-        f"{'📺' if content_type == 'series' else '🎌'} {title}\n\nManage this {content_type}:",
+        f"{'📺' if content_type == 'series' else '🎌'} {esc(title)}\n\nManage this {content_type}:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -1167,7 +1190,11 @@ async def _show_season_page(
     """Render season-only progress; no individual episode controls."""
     show = await _get_owned_show(user_id, tracked_show_id)
     if not show:
-        await _edit_message_text_or_caption(message, "This series/anime is no longer in your library.")
+        await _edit_message_text_or_caption(
+            message,
+            "This series/anime is no longer in your library.",
+            reply_markup=_recovery_markup(),
+        )
         return
     provider, external_id, content_type, total_episodes = show
     _remember_show_provider_key(user_id, tracked_show_id, provider, external_id)
@@ -1255,7 +1282,11 @@ async def _show_season_page(
 
     watched = await asyncio.to_thread(list_watched_seasons, user_id, tracked_show_id)
     if watched is None:
-        await _edit_message_text_or_caption(message, "This series/anime is no longer in your library.")
+        await _edit_message_text_or_caption(
+            message,
+            "This series/anime is no longer in your library.",
+            reply_markup=_recovery_markup(),
+        )
         return
     watched_set = set(watched)
     size = 6
@@ -1265,7 +1296,7 @@ async def _show_season_page(
     page_seasons = seasons[start:start + size]
     completed = sum(1 for item in seasons if item["number"] in watched_set)
     lines = [
-        f"📺 {title}",
+        f"📺 {esc(title)}",
         f"Season progress: {completed}/{total} watched",
         *(
             ["Anime progress is tracked as one season.", ""]
@@ -1343,24 +1374,29 @@ async def _show_history(message: Any, user_id: int, offset: int = 0) -> None:
         icon = "🎬" if content_type == "movie" else ("🎌" if content_type == "anime" else "📺")
         year_text = f" ({year})" if year else ""
         progress = "Watched" if content_type == "movie" else f"{watched_count} seasons"
-        lines.append(f"{icon} {title[:100]}{year_text} · {progress}")
+        lines.append(f"{icon} {esc(title[:100])}{year_text} · {progress}")
     buttons: list[list[InlineKeyboardButton]] = []
-    nav: list[InlineKeyboardButton] = []
-    if page > 0:
-        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"hist:{(page - 1) * page_size}"))
-    if page + 1 < total_pages:
-        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"hist:{(page + 1) * page_size}"))
+    nav = build_pagination_row(
+        page,
+        total_pages,
+        f"hist:{(page - 1) * page_size}",
+        f"hist:{(page + 1) * page_size}",
+    )
     if nav:
         buttons.append(nav)
     buttons.append([InlineKeyboardButton("🏠 Home", callback_data="hm:home")])
-    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
+    await _edit_message_text_or_caption(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons))
 
 async def _show_continue_watching(
     message: Any, user_id: int, content_type: str, offset: int = 0
 ) -> None:
     """Show one category's currently watching titles with season progress."""
     if content_type not in {"series", "anime"}:
-        await message.edit_text("Choose Series or Anime to continue watching.")
+        await _edit_message_text_or_caption(
+            message,
+            "Choose Series or Anime to continue watching.",
+            reply_markup=_recovery_markup(),
+        )
         return
     page_size = LIBRARY_PAGE_SIZE
     rows, total = await asyncio.to_thread(
@@ -1399,15 +1435,16 @@ async def _show_continue_watching(
             label,
             callback_data=f"v3ep:{item_id}:{item_type}:0:0",
         )])
-    nav = []
-    if page > 0:
-        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"v3continue:{content_type}:{(page - 1) * page_size}"))
-    if page + 1 < total_pages:
-        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"v3continue:{content_type}:{(page + 1) * page_size}"))
+    nav = build_pagination_row(
+        page,
+        total_pages,
+        f"v3continue:{content_type}:{(page - 1) * page_size}",
+        f"v3continue:{content_type}:{(page + 1) * page_size}",
+    )
     if nav:
         keyboard.append(nav)
     keyboard.append([InlineKeyboardButton(f"⬅️ Back to {content_type.title()} Groups", callback_data=f"v3groups:{content_type}")])
-    await message.edit_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
+    await _edit_message_text_or_caption(message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
 
 
 async def v3_callback_router(
@@ -1451,11 +1488,10 @@ async def v3_callback_router(
 
         if action == "hist" and len(data) == 2:
             if data[1] == "home":
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "📜 Watched History",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
-                    ]),
+                    reply_markup=_recovery_markup(),
                 )
                 return
             await _show_history(query.message, user_id, _callback_int(data[1], maximum=1_000_000))
@@ -1465,14 +1501,22 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
-                await query.edit_message_text("This search expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This search expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             content_type = state["content_type"]
             session = context.application.bot_data.get("tmdb_session")
             payload = await search_series(state["query"], session=session) if content_type == "series" else await search_anime(state["query"], session=session)
             results = payload.get("results") or []
             if not results:
-                await query.edit_message_text(f"No {content_type} results found for: {state['query']}")
+                await _edit_query_text_or_caption(
+                    query,
+                    f"No {esc(content_type)} results found for: {esc(state['query'])}",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             state["results"] = results
             state["enriched_indices"] = set()
@@ -1491,7 +1535,11 @@ async def v3_callback_router(
             offset = _callback_int(data[2], maximum=1_000_000)
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
-                await query.edit_message_text("This search expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This search expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             if offset >= len(state.get("results") or []) and state.get("has_more"):
                 next_page = int(state.get("provider_page") or 1) + 1
@@ -1528,7 +1576,11 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
-                await _edit_query_text_or_caption(query, "This search expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This search expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             callback_message = getattr(query, "message", None) or query
             await _render_search_results(
@@ -1541,10 +1593,15 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
-                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This selection expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             selected = state["selected"]
-            description = format_series(selected) if state["content_type"] == "series" else format_anime(selected)
+            plain_card = format_series(selected) if state["content_type"] == "series" else format_anime(selected)
+            description = format_detail_card_html(plain_card)
             await _edit_query_text_or_caption(
                 query,
                 description,
@@ -1557,11 +1614,19 @@ async def v3_callback_router(
             token, index = data[1], _callback_int(data[2], maximum=1_000_000)
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id:
-                await _edit_query_text_or_caption(query, "This search expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This search expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             results = state["results"]
             if not 0 <= index < len(results):
-                await _edit_query_text_or_caption(query, "This selection is no longer valid.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This selection is no longer valid.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             selected = results[index]
             state["selected_index"] = index
@@ -1598,16 +1663,17 @@ async def v3_callback_router(
                         )
                 state["selected"] = selected
                 _store_provider_metadata("tmdb", selected.get("id"), selected)
-                description = format_series(selected)
+                description = format_detail_card_html(format_series(selected))
             else:
                 _store_provider_metadata("anilist", selected.get("id"), selected)
-                description = format_anime(selected)
+                description = format_detail_card_html(format_anime(selected))
             poster_path = selected.get("poster_path") if state["content_type"] == "series" else None
             if poster_path:
                 try:
                     await query.message.reply_photo(
                         photo=f"https://image.tmdb.org/t/p/w500{poster_path}",
-                        caption=description[:1000],
+                        caption=safe_caption(description),
+                        parse_mode=ParseMode.HTML,
                         reply_markup=_show_add_keyboard(token),
                     )
                     await query.message.delete()
@@ -1631,7 +1697,11 @@ async def v3_callback_router(
             token = data[1]
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
-                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This selection expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             groups = await asyncio.to_thread(list_groups, user_id, state["content_type"])
             keyboard: list[list[InlineKeyboardButton]] = []
@@ -1667,7 +1737,11 @@ async def v3_callback_router(
             token, group_id = data[1], _callback_int(data[2])
             state = _sessions(context).get(token)
             if not state or state.get("user_id") != user_id or not state.get("selected"):
-                await _edit_query_text_or_caption(query, "This selection expired. Please search again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This selection expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             item = state["selected"]
             content_type = state["content_type"]
@@ -1708,8 +1782,8 @@ async def v3_callback_router(
                 group_name = group[1] if group else "Selected group"
                 await _edit_query_text_or_caption(
                     query,
-                    f"✅ {title} added to {content_type.title()} Watchlist.\n"
-                    f"Group: {group_name} · Status: Plan To Watch",
+                    f"✅ {esc(title)} added to {content_type.title()} Watchlist.\n"
+                    f"Group: {esc(group_name)} · Status: Plan To Watch",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton(
                             f"📚 Open {content_type.title()} Watchlist",
@@ -1727,7 +1801,7 @@ async def v3_callback_router(
                 button_label = "📂 Open existing group" if existing else f"📚 Open {content_type.title()} Watchlist"
                 await _edit_query_text_or_caption(
                     query,
-                    f"ℹ️ {title} is already saved in '{existing_group or 'another group'}'.",
+                    f"ℹ️ {esc(title)} is already saved in '{esc(existing_group or 'another group')}'.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton(button_label, callback_data=f"lib:{content_type}:{target_group_id}:0")],
                         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
@@ -1819,7 +1893,11 @@ async def v3_callback_router(
                     toggle_season_watched, user_id, tracked_show_id, season_number
                 )
             if changed is None:
-                await query.edit_message_text("This series/anime is no longer in your library.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "This series/anime is no longer in your library.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             await _show_season_page(
                 query.message,
@@ -1840,10 +1918,18 @@ async def v3_callback_router(
             group_id = _callback_int(data[3])
             offset = _callback_int(data[4], maximum=1_000_000)
             if content_type not in {"all", "shows", "series", "anime"}:
-                await query.edit_message_text("Invalid list filter.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "Invalid list filter.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             if not await _get_owned_show(user_id, tracked_show_id):
-                await query.edit_message_text("That series/anime is no longer in your library.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "That series/anime is no longer in your library.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             await _show_status_menu(
                 query.message, tracked_show_id, content_type, group_id, offset
@@ -1859,11 +1945,17 @@ async def v3_callback_router(
                     set_show_status, user_id, tracked_show_id, status
                 )
                 if changed:
-                    await query.edit_message_text(
-                        f"✅ Tracking status updated to {status.replace('_', ' ').title()}. Open /shows to refresh."
+                    await _edit_query_text_or_caption(
+                        query,
+                        f"✅ Tracking status updated to {esc(status.replace('_', ' ').title())}. Open /shows to refresh.",
+                        reply_markup=_recovery_markup(),
                     )
                 else:
-                    await query.edit_message_text("That series/anime is no longer in your library.")
+                    await _edit_query_text_or_caption(
+                        query,
+                        "That series/anime is no longer in your library.",
+                        reply_markup=_recovery_markup(),
+                    )
                 return
 
             status_codes = {
@@ -1878,7 +1970,11 @@ async def v3_callback_router(
             group_id = _callback_int(data[4])
             offset = _callback_int(data[5], maximum=1_000_000)
             if status is None or content_type not in {"all", "shows", "series", "anime"}:
-                await query.edit_message_text("Invalid status selection.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "Invalid status selection.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             changed = await asyncio.to_thread(
                 set_show_status, user_id, tracked_show_id, status
@@ -1889,7 +1985,11 @@ async def v3_callback_router(
                     session=context.application.bot_data.get("tmdb_session"),
                 )
             else:
-                await query.edit_message_text("That series/anime is no longer in your library.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "That series/anime is no longer in your library.",
+                    reply_markup=_recovery_markup(),
+                )
             return
 
         if action == "v3groups" and len(data) == 2:
@@ -1979,9 +2079,10 @@ async def v3_callback_router(
             if group[1].casefold() == "general":
                 await _show_category_group_actions(query.message, user_id, content_type, group_id)
                 return
-            await query.edit_message_text(
+            await _edit_query_text_or_caption(
+                query,
                 f"⚠️ DELETE {content_type.upper()} GROUP\n\n"
-                f"Delete '{group[1]}' and move its {group[2]} {'title' if group[2] == 1 else 'titles'} to General?\n\n"
+                f"Delete '{esc(group[1])}' and move its {group[2]} {'title' if group[2] == 1 else 'titles'} to General?\n\n"
                 "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [
@@ -2001,7 +2102,8 @@ async def v3_callback_router(
                 delete_group, user_id, group_id, content_type
             )
             if not success:
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "❌ The General group cannot be deleted."
                     if name and name.casefold() == "general"
                     else "❌ That group no longer exists.",
@@ -2013,8 +2115,9 @@ async def v3_callback_router(
                     ]),
                 )
                 return
-            await query.edit_message_text(
-                f"✅ Deleted '{name}'. Moved {removed_count} {content_type} {'title' if removed_count == 1 else 'titles'} to General.\n\n"
+            await _edit_query_text_or_caption(
+                query,
+                f"✅ Deleted '{esc(name)}'. Moved {removed_count} {content_type} {'title' if removed_count == 1 else 'titles'} to General.\n\n"
                 "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(f"Back to Manage {content_type.title()} Groups", callback_data=f"v3mg:{content_type}")],
@@ -2032,7 +2135,8 @@ async def v3_callback_router(
                 raise ValueError("Invalid show type")
             show = await asyncio.to_thread(get_tracked_show, user_id, tracked_show_id)
             if not show or show[3] != content_type or (source_group and show[1] != source_group):
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "That series/anime is no longer in this watchlist.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton(
@@ -2045,7 +2149,8 @@ async def v3_callback_router(
                 return
             group = await asyncio.to_thread(get_group, user_id, show[1], content_type)
             if group is None:
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "That group is no longer available. Open the watchlist again.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -2056,9 +2161,10 @@ async def v3_callback_router(
                 )
                 return
             label = "Series" if content_type == "series" else "Anime"
-            await query.edit_message_text(
+            await _edit_query_text_or_caption(
+                query,
                 f"🗑️ Remove {label}?\n\n"
-                f"Are you sure you want to remove {show[5]} from {group[1]}?\n\n"
+                f"Are you sure you want to remove {esc(show[5])} from {esc(group[1])}?\n\n"
                 f"This removes it from your {label} watchlist. Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [
@@ -2088,7 +2194,8 @@ async def v3_callback_router(
                 not show or show[3] != content_type or show[1] != expected_group
                 or (source_group and show[1] != source_group)
             ):
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "This title or group changed before removal. Nothing was removed.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton(
@@ -2101,7 +2208,8 @@ async def v3_callback_router(
                 return
             group = await asyncio.to_thread(get_group, user_id, expected_group, content_type)
             if group is None:
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "That group is no longer available. Nothing was removed.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -2116,7 +2224,8 @@ async def v3_callback_router(
                 return
             removed = await asyncio.to_thread(remove_tracked_show, user_id, tracked_show_id)
             if not removed:
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "❌ Could not remove this title. Please reopen the watchlist.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -2132,9 +2241,10 @@ async def v3_callback_router(
             _show_id_to_provider_key.pop((user_id, tracked_show_id), None)
             label = "Series" if content_type == "series" else "Anime"
             back_label = "📺 Back to Series Watchlist" if content_type == "series" else "🎌 Back to Anime Watchlist"
-            await query.edit_message_text(
+            await _edit_query_text_or_caption(
+                query,
                 f"✅ {label} Removed Successfully\n\n"
-                f"{show[5]} has been removed from {group[1]}. "
+                f"{esc(show[5])} has been removed from {esc(group[1])}. "
                 "Other categories, Favourites, and History remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton(
@@ -2159,7 +2269,11 @@ async def v3_callback_router(
                 for target, name, count in groups if target != source_group
             ]
             choices.append([InlineKeyboardButton("⬅️ Back", callback_data=f"v3item:{tracked_show_id}:{content_type}:{source_group}:{offset}")])
-            await query.edit_message_text(f"Move this title to which {content_type.title()} group?", reply_markup=InlineKeyboardMarkup(choices))
+            await _edit_query_text_or_caption(
+                query,
+                f"Move this title to which {content_type.title()} group?",
+                reply_markup=InlineKeyboardMarkup(choices),
+            )
             return
 
         if action == "v3moveto" and len(data) == 6:
@@ -2172,7 +2286,8 @@ async def v3_callback_router(
                 raise ValueError("Invalid show type")
             moved = await asyncio.to_thread(move_tracked_show, user_id, tracked_show_id, target_group)
             if not moved:
-                await query.edit_message_text(
+                await _edit_query_text_or_caption(
+                    query,
                     "❌ Could not move this title. It may no longer be in your library.",
                     reply_markup=InlineKeyboardMarkup([
                         [
@@ -2207,7 +2322,11 @@ async def v3_callback_router(
                     toggle_watched, user_id, movie_id, movie_group_id
                 )
             if changed is None:
-                await query.edit_message_text("That movie is no longer in your list.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "That movie is no longer in your list.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             await _show_library(
                 query.message, user_id, content_type, group_id, offset,
@@ -2218,7 +2337,11 @@ async def v3_callback_router(
         if action == "lib" and len(data) == 4:
             content_type, group_id, offset = data[1], _callback_int(data[2]), _callback_int(data[3], maximum=1_000_000)
             if content_type not in {"all", "movie", "shows", "series", "anime"}:
-                await query.edit_message_text("Invalid list filter. Open My Lists and try again.")
+                await _edit_query_text_or_caption(
+                    query,
+                    "Invalid list filter. Open My Lists and try again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             await _show_library(
                 query.message, user_id, content_type, group_id, offset,
@@ -2226,9 +2349,17 @@ async def v3_callback_router(
             )
             return
 
-        await _edit_query_text_or_caption(query, "This button is no longer valid. Please open /library.")
+        await _edit_query_text_or_caption(
+            query,
+            "This button is no longer valid. Please open /library.",
+            reply_markup=_recovery_markup(),
+        )
     except (ValueError, TypeError, IndexError):
-        await _edit_query_text_or_caption(query, "This button is invalid or expired. Please try again.")
+        await _edit_query_text_or_caption(
+            query,
+            "This button is invalid or expired. Please try again.",
+            reply_markup=_recovery_markup(),
+        )
     except TelegramError as exc:
         if _is_not_modified_error(exc):
             return

@@ -23,7 +23,10 @@ Work end-to-end without asking for routine confirmation:
 - Tests still fail after 3 self-fix attempts, or a fix requires touching files outside the task scope.
 
 ## Hard Guardrails
-- Keep changes minimal; do not refactor untouched files to "improve" them.
+- Think before coding; keep changes minimal and simplicity first.
+- Preserve existing architecture and approved UX; do not refactor untouched files to "improve" them.
+- Verify behaviour with tests rather than assuming it works.
 - Do not create new audit, tracker, or summary `.md` files in `docs/` unless explicitly requested.
 - Never claim a fix is verified without reporting exact passed, failed, and skipped test counts.
 - Never request, print, or store production secrets (`DATABASE_URL`, `TELEGRAM_BOT_TOKEN`, `TMDB_API_KEY`).
+- Use the test environment only; do not touch production.

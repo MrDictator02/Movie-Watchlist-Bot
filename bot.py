@@ -20,6 +20,7 @@ from typing import Any
 import aiohttp
 from dotenv import load_dotenv
 from telegram import ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ParseMode
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
     Application,
@@ -39,9 +40,11 @@ from database import (
     delete_movie_group,
     find_group,
     get_group,
+    get_library_page,
     get_movie_title,
     get_movie_preference,
     get_user_settings,
+    get_watched_history_page,
     set_notification_preference,
     get_favourites_page,
     set_movie_favourite,
@@ -56,6 +59,21 @@ from database import (
     set_movie_watched,
 )
 from tmdb import discover_movies, format_movie, get_movie_details, get_movie_genres, get_random_popular_movie, search_movie
+from ui_format import (
+    NO_LINK_PREVIEW,
+    TELEGRAM_MESSAGE_LIMIT,
+    bold,
+    build_hub_message,
+    build_pagination_row,
+    code,
+    esc,
+    format_detail_card_html,
+    home_link_preview_options,
+    pick_quip,
+    safe_caption,
+    safe_edit_message,
+    safe_text,
+)
 from v3_handlers import anime_command, history_command, library_command, series_command, shows_command, v3_callback_router
 from utils import validate_group_name
 from telegram_security import is_valid_callback_data
@@ -187,10 +205,11 @@ def _discover_text(state: dict[str, Any]) -> str:
         "year": f"Movies Released in {state.get('year', 'Selected Year')}",
         "runtime": f"Movies • {state.get('runtime_label', 'Runtime Filter')}",
     }
+    heading = esc(labels.get(state["category"], "Discover Movies").upper())
     return (
-        f"🧭 {labels.get(state['category'], 'Discover Movies').upper()}\n"
+        f"🧭 {heading}\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        f"Page {state['page']} of {state['total_pages']} • {state['total_results']} results\n\n"
+        f"Page {esc(state['page'])} of {esc(state['total_pages'])} • {esc(state['total_results'])} results\n\n"
         "Choose a movie to view its details."
     )
 
@@ -300,11 +319,7 @@ async def _show_favourites(
             keyboard_rows.append([
                 InlineKeyboardButton(label, callback_data=f"mfo:{movie_id}")
             ])
-    nav: list[InlineKeyboardButton] = []
-    if page > 0:
-        nav.append(InlineKeyboardButton("⬅️ Previous", callback_data=f"mfav:{page - 1}"))
-    if page + 1 < total_pages:
-        nav.append(InlineKeyboardButton("Next ➡️", callback_data=f"mfav:{page + 1}"))
+    nav = build_pagination_row(page, total_pages, f"mfav:{page - 1}", f"mfav:{page + 1}")
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([
@@ -315,7 +330,12 @@ async def _show_favourites(
     if edit:
         await _edit_text_or_caption(message, text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
     else:
-        await message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard_rows))
+        await message.reply_text(
+            safe_text(text),
+            reply_markup=InlineKeyboardMarkup(keyboard_rows),
+            parse_mode=ParseMode.HTML,
+            link_preview_options=NO_LINK_PREVIEW,
+        )
 
 
 def _movie_label(movie: dict[str, Any]) -> str:
@@ -361,7 +381,7 @@ def _search_results_keyboard(
 
 
 def _search_results_text(session: dict[str, Any]) -> str:
-    return f"🔎 {session['query']}\nSelect a movie:"
+    return f"🔎 {esc(session['query'])}\nSelect a movie:"
 
 
 def _group_keyboard(
@@ -433,7 +453,7 @@ async def _send_movie_details(
                 movie = {**movie, **details}
         except Exception:
             logger.warning("Could not load extended TMDb details for movie %s", movie_id, exc_info=True)
-    text = format_movie(movie)
+    text = format_detail_card_html(format_movie(movie))
     user_id = int(user_id or 0)
     preference = await asyncio.to_thread(get_movie_preference, user_id, movie_id) if user_id and movie_id > 0 else (False, None)
     keyboard = _movie_details_keyboard(token, movie, preference, surprise=surprise)
@@ -441,20 +461,22 @@ async def _send_movie_details(
 
     if poster_path:
         poster_url = f"https://image.tmdb.org/t/p/w500{poster_path}"
-        # Telegram photo captions are limited to 1024 characters.
+        # Keep the 2:3 TMDb poster and truncate HTML safely within Telegram's caption limit.
         try:
             return await message.reply_photo(
                 photo=poster_url,
-                caption=text[:1000],
+                caption=safe_caption(text),
+                parse_mode=ParseMode.HTML,
                 reply_markup=keyboard,
             )
         except TelegramError:
             logger.info("Poster could not be sent; falling back to text.")
 
     return await message.reply_text(
-        text[:MAX_TELEGRAM_TEXT_LENGTH],
+        safe_text(text),
+        parse_mode=ParseMode.HTML,
         reply_markup=keyboard,
-        disable_web_page_preview=True,
+        link_preview_options=NO_LINK_PREVIEW,
     )
 
 
@@ -462,14 +484,255 @@ async def _edit_text_or_caption(
     message: Any,
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
+    *,
+    link_preview_options: Any = NO_LINK_PREVIEW,
 ) -> Any:
-    """Edit either a photo caption or a text message."""
-    if getattr(message, "photo", None):
-        return await message.edit_caption(caption=text[:1024], reply_markup=reply_markup)
-    return await message.edit_text(
-        text[:MAX_TELEGRAM_TEXT_LENGTH],
+    """Edit either a photo caption or a text message using safe Telegram HTML."""
+    return await safe_edit_message(
+        message,
+        text,
         reply_markup=reply_markup,
-        disable_web_page_preview=True,
+        parse_mode=ParseMode.HTML,
+        link_preview_options=link_preview_options,
+    )
+
+
+_HOME_QUIPS = (
+    "Tip: Movies track watched status; Series and Anime track by season.",
+    "One good pick beats an hour of scrolling.",
+    "Tip: Open Discover when you want a fresh recommendation.",
+    "Your next weekend watch might already be saved.",
+)
+_LIBRARY_QUIPS = (
+    "Tip: Movies, Series, and Anime each keep their own separate groups.",
+    "Favourites and Watched History stay saved even if you remove a title from a group.",
+)
+_DISCOVER_QUIPS = (
+    "Tip: Upcoming and Now Playing default to India (IN) releases.",
+    "Feeling indecisive? Surprise Me picks a popular movie in one tap.",
+)
+_SEARCH_QUIPS = (
+    "Tip: Type a command followed by the title you want to add.",
+    "Movies use TMDb, Series use TMDb TV, and Anime use AniList.",
+)
+
+
+def _recovery_markup(*rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
+    if rows:
+        return InlineKeyboardMarkup([list(row) for row in rows])
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
+    ])
+
+
+def _home_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [
+            InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
+            InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
+        ],
+        [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
+        [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
+    ])
+
+
+def _load_library_snapshot(user_id: int, *, include_up_next: bool = False) -> dict[str, Any] | None:
+    """Fetch live counts (and optional Up Next items) without failing hub rendering."""
+    try:
+        _m_rows, movies = get_library_page(user_id, None, "movie", 1, 0)
+        _s_rows, series = get_library_page(user_id, None, "series", 1, 0)
+        _a_rows, anime = get_library_page(user_id, None, "anime", 1, 0)
+        _f_rows, favourites = get_favourites_page(user_id, 1, 0)
+        _h_rows, history = get_watched_history_page(user_id, 1, 0)
+        up_next: list[str] = []
+        if include_up_next:
+            watching_rows, _w_total = get_library_page(user_id, None, "shows", 3, 0, "watching")
+            for row in watching_rows:
+                item_type, _item_id, title, year, _status, watched, total_seasons = row[:7]
+                icon = "📺" if item_type == "series" else "🎌"
+                progress = (
+                    f"{watched}/{total_seasons} seasons"
+                    if total_seasons is not None
+                    else f"{watched} seasons"
+                )
+                up_next.append(f"• {icon} {esc(title)} ({esc(progress)})")
+            if not up_next:
+                movie_rows, _u_total = get_library_page(user_id, None, "movie", 2, 0, "unwatched")
+                for row in movie_rows:
+                    _item_type, _item_id, title, year = row[:4]
+                    year_text = f" ({esc(year)})" if year else ""
+                    up_next.append(f"• 🎬 {esc(title)}{year_text}")
+        return {
+            "movies": int(movies),
+            "series": int(series),
+            "anime": int(anime),
+            "favourites": int(favourites),
+            "history": int(history),
+            "up_next": up_next,
+        }
+    except Exception as exc:
+        logger.warning("Could not load live hub counts (%s)", type(exc).__name__)
+        return None
+
+
+async def _build_home_view(user_id: int | None) -> tuple[str, InlineKeyboardMarkup, Any]:
+    """Shared Home dashboard builder for /start and hm:home."""
+    snapshot = await asyncio.to_thread(_load_library_snapshot, user_id, include_up_next=True) if user_id else None
+    if snapshot is None:
+        body = [
+            "Live library stats are temporarily unavailable.",
+            "You can still use Search, Discover, or My Library below.",
+        ]
+        seed = "home:unavailable"
+    else:
+        total_saved = snapshot["movies"] + snapshot["series"] + snapshot["anime"]
+        if total_saved == 0 and snapshot["favourites"] == 0 and snapshot["history"] == 0:
+            body = [
+                "Your watchlist is empty.",
+                "Use Search to save a title, or tap Discover to find something new.",
+            ]
+            seed = "home:empty"
+        else:
+            body = [
+                (
+                    f"📊 Movies: {bold(snapshot['movies'])} · "
+                    f"Series: {bold(snapshot['series'])} · "
+                    f"Anime: {bold(snapshot['anime'])}"
+                ),
+                (
+                    f"⭐ Favourites: {bold(snapshot['favourites'])} · "
+                    f"📜 History: {bold(snapshot['history'])}"
+                ),
+                "",
+                f"▶️ {bold('Up Next')}",
+            ]
+            if snapshot["up_next"]:
+                body.extend(snapshot["up_next"])
+            else:
+                body.append("You're all caught up. Open Discover for something new.")
+            seed = (
+                f"home:{snapshot['movies']}:{snapshot['series']}:{snapshot['anime']}:"
+                f"{snapshot['favourites']}:{snapshot['history']}:{len(snapshot['up_next'])}"
+            )
+    text = build_hub_message(
+        "🎬",
+        "WATCHLIST",
+        "Find something. Save it. Keep track.",
+        body,
+        pick_quip(_HOME_QUIPS, seed),
+    )
+    return text, _home_keyboard(), home_link_preview_options()
+
+
+async def _build_library_hub_text(user_id: int) -> str:
+    snapshot = await asyncio.to_thread(_load_library_snapshot, user_id, include_up_next=False)
+    if snapshot is None:
+        body = ["Choose a collection to browse."]
+        seed = "library:unavailable"
+    else:
+        body = [
+            (
+                f"🎬 Movies: {bold(snapshot['movies'])} · "
+                f"📺 Series: {bold(snapshot['series'])} · "
+                f"🎌 Anime: {bold(snapshot['anime'])}"
+            ),
+            (
+                f"⭐ Favourites: {bold(snapshot['favourites'])} · "
+                f"📜 History: {bold(snapshot['history'])}"
+            ),
+        ]
+        seed = f"library:{snapshot['movies']}:{snapshot['series']}:{snapshot['anime']}"
+    return build_hub_message(
+        "📚",
+        "MY LIBRARY",
+        "Your saved titles, all in one place.",
+        body,
+        pick_quip(_LIBRARY_QUIPS, seed),
+    )
+
+
+def _build_discover_hub_text() -> str:
+    body = [
+        "Browse Popular, Top Rated, Upcoming, or Now Playing (India).",
+        "Narrow by genre, year, or runtime — or tap Surprise Me.",
+    ]
+    return build_hub_message(
+        "🧭",
+        "DISCOVER MOVIES",
+        "Explore curated movie lists.",
+        body,
+        pick_quip(_DISCOVER_QUIPS, "discover:main"),
+    )
+
+
+def _build_search_hub_text(context: ContextTypes.DEFAULT_TYPE | None) -> str:
+    body = [
+        f"🎬 {code('/search Interstellar')}",
+        f"📺 {code('/series Breaking Bad')}",
+        f"🎌 {code('/anime Naruto')}",
+    ]
+    user_data = getattr(context, "user_data", None) if context is not None else None
+    seed = "search:default"
+    if isinstance(user_data, dict):
+        movie_sessions = user_data.get("search_sessions") or {}
+        v3_sessions = user_data.get("v3_search_sessions") or {}
+        recent_state = None
+        if isinstance(movie_sessions, dict) and movie_sessions:
+            recent_state = list(movie_sessions.values())[-1]
+        elif isinstance(v3_sessions, dict) and v3_sessions:
+            recent_state = list(v3_sessions.values())[-1]
+        if isinstance(recent_state, dict) and recent_state.get("query"):
+            query = str(recent_state["query"]).strip()
+            results = recent_state.get("results")
+            count = len(results) if isinstance(results, list) else 0
+            raw_total = recent_state.get("total_results")
+            try:
+                total = count if isinstance(raw_total, bool) else (int(raw_total) if raw_total else count)
+            except (TypeError, ValueError):
+                total = count
+            if total < 0:
+                total = count
+            body.extend([
+                "",
+                f"Recent search: {bold(query)} ({esc(total)} {'result' if total == 1 else 'results'})",
+            ])
+            seed = f"search:{query}:{total}"
+    return build_hub_message(
+        "🔎",
+        "SEARCH TITLES",
+        "Find a movie or show by typing its name.",
+        body,
+        pick_quip(_SEARCH_QUIPS, seed),
+    )
+
+
+async def _show_notifications_screen(message: Any, user_id: int) -> None:
+    settings = await asyncio.to_thread(get_user_settings, user_id)
+    movie_enabled = settings["movie_reminders_enabled"]
+    updates_enabled = settings["bot_updates_enabled"]
+    await _edit_text_or_caption(
+        message,
+        "🔔 NOTIFICATIONS\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "Manage each notification preference independently.\n\n"
+        f"🎬 Movie Reminders: {'ON' if movie_enabled else 'OFF'}\n"
+        f"📣 General Bot Updates: {'ON' if updates_enabled else 'OFF'}\n\n"
+        "TV-series and Anime reminders are postponed.\n"
+        "Your preferences are saved separately; notification delivery services are not active yet.",
+        InlineKeyboardMarkup([
+            [InlineKeyboardButton(
+                f"{'🔕 Turn Off' if movie_enabled else '🔔 Turn On'} Movie Reminders",
+                callback_data=f"sett:movie:{0 if movie_enabled else 1}",
+            )],
+            [InlineKeyboardButton(
+                f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
+                callback_data=f"sett:updates:{0 if updates_enabled else 1}",
+            )],
+            [
+                InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
+                InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+            ],
+        ]),
     )
 
 
@@ -491,11 +754,16 @@ async def _show_group_menu(
         ],
     )
     markup = InlineKeyboardMarkup(keyboard_rows)
-    help_text = intro + "\nSelect a group to open its watchlist."
+    help_text = esc(intro) + "\nSelect a group to open its watchlist."
     if edit:
         await _edit_text_or_caption(message, help_text, reply_markup=markup)
     else:
-        await message.reply_text(help_text, reply_markup=markup)
+        await message.reply_text(
+            safe_text(help_text),
+            reply_markup=markup,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=NO_LINK_PREVIEW,
+        )
 
 
 
@@ -547,7 +815,7 @@ async def _show_movie_group_actions(message: Any, user_id: int, group_id: int) -
     protected_note = "\n\nThis is the protected General group." if protected else ""
     await _edit_text_or_caption(
         message,
-        f"📁 {name}{protected_note}\n\nMovies: {count}\n\nChoose a group action:",
+        f"📁 {esc(name)}{protected_note}\n\nMovies: {count}\n\nChoose a group action:",
         reply_markup=InlineKeyboardMarkup(rows),
     )
 
@@ -773,7 +1041,7 @@ async def _show_watchlist(
     text_lines = [
         "🎬 MOVIES",
         "━━━━━━━━━━━━━━━━━━",
-        f"{total} {'movie' if total == 1 else 'movies'} · {group_name} · Page {page + 1}/{total_pages}",
+        f"{total} {'movie' if total == 1 else 'movies'} · {esc(group_name)} · Page {page + 1}/{total_pages}",
     ]
     keyboard_rows: list[list[InlineKeyboardButton]] = []
 
@@ -798,15 +1066,7 @@ async def _show_watchlist(
                 )
             ])
 
-    nav: list[InlineKeyboardButton] = []
-    if page > 0:
-        nav.append(InlineKeyboardButton(
-            "⬅️ Previous", callback_data=f"pg:{group_id}:{page - 1}"
-        ))
-    if page + 1 < total_pages:
-        nav.append(InlineKeyboardButton(
-            "Next ➡️", callback_data=f"pg:{group_id}:{page + 1}"
-        ))
+    nav = build_pagination_row(page, total_pages, f"pg:{group_id}:{page - 1}", f"pg:{group_id}:{page + 1}")
     if nav:
         keyboard_rows.append(nav)
     keyboard_rows.append([
@@ -817,12 +1077,13 @@ async def _show_watchlist(
     text = "\n".join(text_lines)
 
     if edit:
-        await _edit_text_or_caption(message, text[:MAX_TELEGRAM_TEXT_LENGTH], markup)
+        await _edit_text_or_caption(message, text, markup)
     else:
         await message.reply_text(
-            text[:MAX_TELEGRAM_TEXT_LENGTH],
+            safe_text(text),
             reply_markup=markup,
-            disable_web_page_preview=True,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=NO_LINK_PREVIEW,
         )
 
 
@@ -860,9 +1121,9 @@ async def _show_movie_actions(
     status_text = "✅ Watched" if watched else "🍿 Unwatched"
     toggle_label = "↶ Unwatch" if watched else "✓ Mark Watched"
     text = (
-        f"🎬 {title}{year_text}\n"
+        f"🎬 {esc(title)}{year_text}\n"
         f"━━━━━━━━━━━━━━━━━━\n"
-        f"Group: {group_name}\n"
+        f"Group: {esc(group_name)}\n"
         f"Status: {status_text}\n\n"
         "Choose an action:"
     )
@@ -920,7 +1181,7 @@ async def _edit_remove_confirmation(
     )
     await _edit_text_or_caption(
         query.message,
-        f"Remove {title} from '{group_name}'?\n\nThis removes it from your watchlist. Favourites and History will remain unchanged.",
+        f"Remove {esc(title)} from '{esc(group_name)}'?\n\nThis removes it from your watchlist. Favourites and History will remain unchanged.",
         reply_markup=markup,
     )
 
@@ -933,21 +1194,14 @@ async def _edit_remove_confirmation(
 async def start_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
+    user = getattr(update, "effective_user", None)
+    user_id = getattr(user, "id", None)
+    text, reply_markup, preview_options = await _build_home_view(user_id)
     await update.effective_message.reply_text(
-        "🎬 WATCHLIST\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "Find something. Save it. Keep track.\n\n"
-        "Choose where to go:",
-        reply_markup=InlineKeyboardMarkup(
-            [
-                [
-                    InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
-                    InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
-                ],
-                [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
-                [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
-            ]
-        ),
+        safe_text(text),
+        reply_markup=reply_markup,
+        parse_mode=ParseMode.HTML,
+        link_preview_options=preview_options,
     )
 
 
@@ -1006,7 +1260,8 @@ async def _search_command(
         await status_message.edit_text(
             _search_results_text(search_state),
             reply_markup=_search_results_keyboard(token, search_state),
-            disable_web_page_preview=True,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=NO_LINK_PREVIEW,
         )
     except (aiohttp.ClientError, asyncio.TimeoutError):
         logger.exception("TMDb request timed out or failed")
@@ -1273,11 +1528,9 @@ async def callback_router(
                 )
                 return
             if choice == "mylists":
-                await _edit_text_or_caption(message,
-                    "📚 MY LIBRARY\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    "Your saved titles, all in one place.\n"
-                    "Choose what you want to browse:",
+                await _edit_text_or_caption(
+                    message,
+                    await _build_library_hub_text(user_id),
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("🎬 Movies", callback_data="hm:moviegroups")],
                         [
@@ -1293,24 +1546,18 @@ async def callback_router(
                 )
                 return
             if choice == "search":
-                await _edit_text_or_caption(message,
-                    "🔎 SEARCH TITLES\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    "Find a movie or show by typing its name.\n\n"
-                    "🎬 MOVIES\n/search Interstellar\n\n"
-                    "📺 TV SERIES\n/series Breaking Bad\n\n"
-                    "🎌 ANIME\n/anime Naruto\n\n"
-                    "Tip: Use the command followed by the title.",
+                await _edit_text_or_caption(
+                    message,
+                    _build_search_hub_text(context),
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("⬅️ Home", callback_data="hm:home")]
                     ]),
                 )
                 return
             if choice == "discover":
-                await _edit_text_or_caption(message,
-                    "🧭 DISCOVER MOVIES\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    "Explore curated movie lists:",
+                await _edit_text_or_caption(
+                    message,
+                    _build_discover_hub_text(),
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("🔥 Popular", callback_data="dcat:popular"),
@@ -1347,81 +1594,23 @@ async def callback_router(
                 )
                 return
             if choice == "home":
-                await _edit_text_or_caption(message,
-                    "🎬 WATCHLIST\n"
-                    "━━━━━━━━━━━━━━━━━━\n"
-                    "Find something. Save it. Keep track.\n\n"
-                    "Choose where to go:",
-                    reply_markup=InlineKeyboardMarkup([
-                        [
-                            InlineKeyboardButton("🔎 Search", callback_data="hm:search"),
-                            InlineKeyboardButton("🧭 Discover", callback_data="hm:discover"),
-                        ],
-                        [InlineKeyboardButton("📚 My Library", callback_data="hm:mylists")],
-                [InlineKeyboardButton("⚙️ Settings", callback_data="hm:settings")],
-                    ]),
+                home_text, home_markup, preview_options = await _build_home_view(user_id)
+                await _edit_text_or_caption(
+                    message,
+                    home_text,
+                    reply_markup=home_markup,
+                    link_preview_options=preview_options,
                 )
                 return
 
         if action == "sett" and len(data) == 2 and data[1] == "notifications":
-            settings = await asyncio.to_thread(get_user_settings, user_id)
-            movie_enabled = settings["movie_reminders_enabled"]
-            updates_enabled = settings["bot_updates_enabled"]
-            await _edit_text_or_caption(
-                message,
-                "🔔 NOTIFICATIONS\n"
-                "━━━━━━━━━━━━━━━━━━\n"
-                "Manage each notification preference independently.\n\n"
-                f"🎬 Movie Reminders: {'ON' if movie_enabled else 'OFF'}\n"
-                f"📣 General Bot Updates: {'ON' if updates_enabled else 'OFF'}\n\n"
-                "TV-series and Anime reminders are postponed.\n"
-                "Your preferences are saved separately; notification delivery services are not active yet.",
-                InlineKeyboardMarkup([
-                    [InlineKeyboardButton(
-                        f"{'🔕 Turn Off' if movie_enabled else '🔔 Turn On'} Movie Reminders",
-                        callback_data=f"sett:movie:{0 if movie_enabled else 1}",
-                    )],
-                    [InlineKeyboardButton(
-                        f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
-                        callback_data=f"sett:updates:{0 if updates_enabled else 1}",
-                    )],
-                    [
-                        InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
-                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
-                    ],
-                ]),
-            )
+            await _show_notifications_screen(message, user_id)
             return
 
         if action == "sett" and len(data) == 3 and data[1] in {"movie", "updates"}:
             enabled = bool(_callback_int(data[2], maximum=1))
             await asyncio.to_thread(set_notification_preference, user_id, data[1], enabled)
-            settings = await asyncio.to_thread(get_user_settings, user_id)
-            movie_enabled = settings["movie_reminders_enabled"]
-            updates_enabled = settings["bot_updates_enabled"]
-            await _edit_text_or_caption(
-                message,
-                "🔔 NOTIFICATIONS\n"
-                "━━━━━━━━━━━━━━━━━━\n"
-                "Manage each notification preference independently.\n\n"
-                f"🎬 Movie Reminders: {'ON' if movie_enabled else 'OFF'}\n"
-                f"📣 General Bot Updates: {'ON' if updates_enabled else 'OFF'}\n\n"
-                "TV-series and Anime reminders are postponed.",
-                InlineKeyboardMarkup([
-                    [InlineKeyboardButton(
-                        f"{'🔕 Turn Off' if movie_enabled else '🔔 Turn On'} Movie Reminders",
-                        callback_data=f"sett:movie:{0 if movie_enabled else 1}",
-                    )],
-                    [InlineKeyboardButton(
-                        f"{'🔕 Turn Off' if updates_enabled else '🔔 Turn On'} General Bot Updates",
-                        callback_data=f"sett:updates:{0 if updates_enabled else 1}",
-                    )],
-                    [
-                        InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
-                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
-                    ],
-                ]),
-            )
+            await _show_notifications_screen(message, user_id)
             return
 
         if action == "sett" and len(data) == 2 and data[1] == "watchlist":
@@ -1451,16 +1640,20 @@ async def callback_router(
                 "Features: Search, Discover, Groups, Favourites, History and Notifications.\n\n"
                 "Help: Use the Home menu to open Search, Discover, My Library or Settings.\n\n"
                 "Movie and TV metadata and images are provided by The Movie Database (TMDB).\n"
-                "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                "This product uses the TMDB API but is not endorsed or certified by TMDB.\n"
+                "Anime metadata is provided by AniList. Ongoing anime episode counts may use Simkl (when configured) or Tenrai (MyAnimeList episode history).",
                 InlineKeyboardMarkup([
                     [InlineKeyboardButton(
                         "📖 Help & Commands",
                         url="https://github.com/MrDictator02/Movie-Watchlist-Bot/blob/feature/v3-series-anime/README.md",
                     )],
-                    [InlineKeyboardButton(
-                        "TMDB Logo & Attribution",
-                        url="https://www.themoviedb.org/about/logos-attribution",
-                    )],
+                    [
+                        InlineKeyboardButton(
+                            "TMDB Logo & Attribution",
+                            url="https://www.themoviedb.org/about/logos-attribution",
+                        ),
+                        InlineKeyboardButton("AniList", url="https://anilist.co"),
+                    ],
                     [
                         InlineKeyboardButton("⬅️ Settings", callback_data="hm:settings"),
                         InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
@@ -1506,6 +1699,7 @@ async def callback_router(
             search_state = _get_search_session(context, search_token)
             assert search_state is not None
             search_state["selected_movie"] = movie
+            search_state["surprise"] = True
             sent = await _send_movie_details(
                 message, movie, search_token,
                 session=context.application.bot_data.get("tmdb_session"),
@@ -1532,7 +1726,14 @@ async def callback_router(
             runtime_min, runtime_max = _callback_int(data[1], maximum=999), _callback_int(data[2], maximum=999)
             valid_ranges = {(0, 90), (91, 120), (121, 0)}
             if (runtime_min, runtime_max) not in valid_ranges:
-                await _edit_text_or_caption(message, "That runtime filter is not available. Open Discover again.")
+                await _edit_text_or_caption(
+                    message,
+                    "That runtime filter is not available. Open Discover again.",
+                    reply_markup=_recovery_markup([
+                        InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]),
+                )
                 return
             payload = await discover_movies(
                 "runtime", page=1, region="IN",
@@ -1580,7 +1781,14 @@ async def callback_router(
             year = _callback_int(data[1], minimum=1900, maximum=date.today().year)
             current_year = date.today().year
             if not current_year - 5 <= year <= current_year:
-                await _edit_text_or_caption(message, "That year is no longer available. Open Discover again.")
+                await _edit_text_or_caption(
+                    message,
+                    "That year is no longer available. Open Discover again.",
+                    reply_markup=_recovery_markup([
+                        InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]),
+                )
                 return
             payload = await discover_movies(
                 "year", page=1, region="IN", year=year,
@@ -1629,7 +1837,14 @@ async def callback_router(
             )
             genre = next((item for item in genres if int(item.get("id") or 0) == genre_id), None)
             if genre is None:
-                await _edit_text_or_caption(message, "That genre is no longer available. Open Discover again.")
+                await _edit_text_or_caption(
+                    message,
+                    "That genre is no longer available. Open Discover again.",
+                    reply_markup=_recovery_markup([
+                        InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]),
+                )
                 return
             payload = await discover_movies(
                 "genre", page=1, region="IN", genre_id=genre_id,
@@ -1638,7 +1853,7 @@ async def callback_router(
             if not payload["results"]:
                 await _edit_text_or_caption(
                     message,
-                    f"No {genre['name']} movies found.",
+                    f"No {esc(genre['name'])} movies found.",
                     reply_markup=InlineKeyboardMarkup([
                         [
                             InlineKeyboardButton("⬅️ Genres", callback_data="dgenres"),
@@ -1661,7 +1876,14 @@ async def callback_router(
         if action == "dcat" and len(data) == 2:
             category = data[1]
             if category not in {"popular", "top_rated", "upcoming", "now_playing"}:
-                await _edit_text_or_caption(message, "That Discover category is not available.")
+                await _edit_text_or_caption(
+                    message,
+                    "That Discover category is not available.",
+                    reply_markup=_recovery_markup([
+                        InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]),
+                )
                 return
             status_message = await _edit_text_or_caption(message, "🧭 Loading movies…")
             payload = await discover_movies(
@@ -1691,7 +1913,14 @@ async def callback_router(
             token, direction = data[1], data[2]
             state = _get_discover_sessions(context).get(token)
             if not state:
-                await _edit_text_or_caption(message, "⌛ This Discover page expired. Open Discover again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This Discover page expired. Open Discover again.",
+                    reply_markup=_recovery_markup([
+                        InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]),
+                )
                 return
             next_page = int(state["page"]) + (1 if direction == "n" else -1)
             if direction not in {"n", "p"} or not 1 <= next_page <= int(state["total_pages"]):
@@ -1721,7 +1950,14 @@ async def callback_router(
             token, index = data[1], _callback_int(data[2], maximum=SEARCH_PAGE_SIZE - 1)
             state = _get_discover_sessions(context).get(token)
             if not state or not 0 <= index < len(state["results"]):
-                await _edit_text_or_caption(message, "⌛ This Discover selection expired. Open Discover again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This Discover selection expired. Open Discover again.",
+                    reply_markup=_recovery_markup([
+                        InlineKeyboardButton("⬅️ Discover", callback_data="hm:discover"),
+                        InlineKeyboardButton("🏠 Home", callback_data="hm:home"),
+                    ]),
+                )
                 return
             movie = state["results"][index]
             search_token = _new_search_session(
@@ -1732,15 +1968,6 @@ async def callback_router(
             assert search_state is not None
             search_state["selected_movie"] = movie
             await _send_movie_details(message, movie, search_token, session=context.application.bot_data.get("tmdb_session"), user_id=user_id)
-            return
-
-        if action == "hm" and len(data) == 2 and data[1] == "movies":
-            await _show_group_menu(
-                message,
-                user_id,
-                edit=True,
-                intro="🎬 Choose a movie watchlist group:",
-            )
             return
 
         if action == "mfav" and len(data) == 2:
@@ -1771,7 +1998,11 @@ async def callback_router(
             state = _get_search_session(context, token)
             movie = state.get("selected_movie") if state else None
             if not movie:
-                await _edit_text_or_caption(message, "⌛ This movie selection expired. Search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This movie selection expired. Search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             current_favourite, _reaction = await asyncio.to_thread(
                 get_movie_preference, user_id, int(movie.get("id") or 0)
@@ -1785,19 +2016,29 @@ async def callback_router(
             )
             preference = await asyncio.to_thread(get_movie_preference, user_id, int(movie.get("id") or 0))
             await query.edit_message_reply_markup(
-                reply_markup=_movie_details_keyboard(token, movie, preference)
+                reply_markup=_movie_details_keyboard(
+                    token, movie, preference, surprise=bool(state.get("surprise"))
+                )
             )
             return
 
         if action == "mr" and len(data) == 3:
             reaction, token = data[1], data[2]
             if reaction not in {"like", "dislike"}:
-                await _edit_text_or_caption(message, "That reaction is not available.")
+                await _edit_text_or_caption(
+                    message,
+                    "That reaction is not available.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             state = _get_search_session(context, token)
             movie = state.get("selected_movie") if state else None
             if not movie:
-                await _edit_text_or_caption(message, "⌛ This movie selection expired. Search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This movie selection expired. Search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             _favourite, current_reaction = await asyncio.to_thread(
                 get_movie_preference, user_id, int(movie.get("id") or 0)
@@ -1812,20 +2053,29 @@ async def callback_router(
             )
             preference = await asyncio.to_thread(get_movie_preference, user_id, int(movie.get("id") or 0))
             await query.edit_message_reply_markup(
-                reply_markup=_movie_details_keyboard(token, movie, preference)
+                reply_markup=_movie_details_keyboard(
+                    token, movie, preference, surprise=bool(state.get("surprise"))
+                )
             )
             return
 
         if action == "sr" and len(data) == 3:
             token, index = data[1], _callback_int(data[2], maximum=1_000_000)
             state = _get_search_session(context, token)
-            if not state or not 0 <= index < len(state["results"]):
+            results = state.get("results") if isinstance(state, dict) else None
+            if (
+                not isinstance(state, dict)
+                or not isinstance(results, list)
+                or not 0 <= index < len(results)
+                or not isinstance(results[index], dict)
+            ):
                 await _edit_text_or_caption(
                     message,
                     "⌛ This search expired. Please run /search again.",
+                    reply_markup=_recovery_markup(),
                 )
                 return
-            movie = state["results"][index]
+            movie = results[index]
             state["selected_movie"] = movie
             try:
                 await query.edit_message_reply_markup(reply_markup=None)
@@ -1841,9 +2091,7 @@ async def callback_router(
                 await _edit_text_or_caption(
                     message,
                     "⌛ This search expired. Please run /search again.",
-                    reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
-                    ]),
+                    reply_markup=_recovery_markup(),
                 )
                 return
             try:
@@ -1853,7 +2101,8 @@ async def callback_router(
             await message.reply_text(
                 _search_results_text(state),
                 reply_markup=_search_results_keyboard(token, state),
-                disable_web_page_preview=True,
+                parse_mode=ParseMode.HTML,
+                link_preview_options=NO_LINK_PREVIEW,
             )
             return
 
@@ -1861,7 +2110,11 @@ async def callback_router(
             token, direction = data[1], data[2]
             state = _get_search_session(context, token)
             if not state:
-                await _edit_text_or_caption(message, "⌛ This search expired. Please run /search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This search expired. Please run /search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
 
             if direction == "n":
@@ -1917,12 +2170,16 @@ async def callback_router(
             state = _get_search_session(context, token)
             movie = state.get("selected_movie") if state else None
             if not movie:
-                await _edit_text_or_caption(message, "⌛ This selection expired. Please search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This selection expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             groups = await asyncio.to_thread(list_groups, user_id)
             await _edit_text_or_caption(
                 message,
-                f"📁 Choose where to save {str(movie.get('title') or 'this movie')}:",
+                f"📁 Choose where to save {esc(movie.get('title') or 'this movie')}:",
                 _add_to_group_keyboard(token, groups),
             )
             return
@@ -1931,7 +2188,11 @@ async def callback_router(
             token = data[1]
             state = _get_search_session(context, token)
             if not state:
-                await _edit_text_or_caption(message, "⌛ This search expired. Please search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This search expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             payload = await search_movie(
                 state["query"], page=1,
@@ -1939,7 +2200,11 @@ async def callback_router(
             )
             movies = payload.get("results") or []
             if not movies:
-                await _edit_text_or_caption(message, "❌ No movies found. Try a different title.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ No movies found. Try a different title.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             state.update({
                 "results": movies,
@@ -1960,7 +2225,11 @@ async def callback_router(
             state = _get_search_session(context, token)
             movie = state.get("selected_movie") if state else None
             if not movie:
-                await _edit_text_or_caption(message, "⌛ This selection expired. Please search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This selection expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             prompt = await message.reply_text(
                 "➕ Enter a name for your new Movie group:",
@@ -1977,11 +2246,19 @@ async def callback_router(
             state = _get_search_session(context, token)
             movie = state.get("selected_movie") if state else None
             if not movie:
-                await _edit_text_or_caption(message, "⌛ This selection expired. Please search again.")
+                await _edit_text_or_caption(
+                    message,
+                    "⌛ This selection expired. Please search again.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             movie_id = int(movie.get("id") or 0)
             if movie_id <= 0:
-                await _edit_text_or_caption(message, "❌ TMDb returned an invalid movie ID.")
+                await _edit_text_or_caption(
+                    message,
+                    "❌ TMDb returned an invalid movie ID.",
+                    reply_markup=_recovery_markup(),
+                )
                 return
             release_date = str(movie.get("release_date") or "")
             release_year = int(release_date[:4]) if release_date[:4].isdigit() else None
@@ -2000,7 +2277,7 @@ async def callback_router(
                 group_name = group[1] if group else "your watchlist"
                 await _edit_text_or_caption(
                     message,
-                    f"✅ {title} added to {group_name}.",
+                    f"✅ {esc(title)} added to {esc(group_name)}.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("📂 Open Group", callback_data=f"wg:{group_id}:0")],
                         [InlineKeyboardButton("🏠 Home", callback_data="hm:home")],
@@ -2011,7 +2288,7 @@ async def callback_router(
                 existing = await asyncio.to_thread(
                     find_group, user_id, existing_group or "General", "movie"
                 )
-                result_text = f"ℹ️ {title} is already saved in Movies → {existing_group or 'your watchlist'}."
+                result_text = f"ℹ️ {esc(title)} is already saved in Movies → {esc(existing_group or 'your watchlist')}."
                 rows = (
                     [[InlineKeyboardButton("📂 Open existing group", callback_data=f"wg:{existing[0]}:0")]]
                     if existing else []
@@ -2119,7 +2396,7 @@ async def callback_router(
             await _edit_text_or_caption(
                 message,
                 f"⚠️ DELETE MOVIE GROUP\n\n"
-                f"Delete '{group[1]}' and move its {count} {'movie' if count == 1 else 'movies'} to General?\n\n"
+                f"Delete '{esc(group[1])}' and move its {count} {'movie' if count == 1 else 'movies'} to General?\n\n"
                 "Favourites and History will remain unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [
@@ -2151,7 +2428,7 @@ async def callback_router(
                 return
             await _edit_text_or_caption(
                 message,
-                f"✅ Deleted '{name}'. Moved {removed_count} {'movie' if removed_count == 1 else 'movies'} to General.\n\n"
+                f"✅ Deleted '{esc(name)}'. Moved {removed_count} {'movie' if removed_count == 1 else 'movies'} to General.\n\n"
                 "Favourites and History are unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("Back to Manage Movie Groups", callback_data="mg")],
@@ -2230,7 +2507,7 @@ async def callback_router(
             group_name = group[1] if group else "this group"
             await _edit_text_or_caption(
                 message,
-                f"✅ Removed {title or 'the movie'} from '{group_name}'.\n\n"
+                f"✅ Removed {esc(title or 'the movie')} from '{esc(group_name)}'.\n\n"
                 "It has been removed from your watchlist. Favourites and History are unchanged.",
                 reply_markup=InlineKeyboardMarkup([
                     [InlineKeyboardButton("⬅️ Back to Movie List", callback_data=f"rn:{group_id}:{page}")],
@@ -2256,7 +2533,7 @@ async def callback_router(
                 category = group_type.title()
                 await _edit_text_or_caption(
                     message,
-                    f"✅ Deleted '{group_name}'. Moved {moved_count} {category} {'title' if moved_count == 1 else 'titles'} to General.\n\n"
+                    f"✅ Deleted '{esc(group_name)}'. Moved {moved_count} {category} {'title' if moved_count == 1 else 'titles'} to General.\n\n"
                     "Other categories, Favourites, and History are unchanged.",
                     reply_markup=InlineKeyboardMarkup([
                         [InlineKeyboardButton("Back to My Library", callback_data="hm:mylists")],
@@ -2300,21 +2577,30 @@ async def callback_router(
             )
             return
 
-        await _edit_text_or_caption(message, "This button is no longer valid. Open the bot menu and try again.")
+        await _edit_text_or_caption(
+            message,
+            "This button is no longer valid. Open the bot menu and try again.",
+            reply_markup=_recovery_markup(),
+        )
 
     except (aiohttp.ClientError, asyncio.TimeoutError):
         logger.exception("TMDb request failed during an inline action")
         try:
             await _edit_text_or_caption(
                 message,
-                "❌ Search service is temporarily unavailable. Please try again."
+                "❌ Search service is temporarily unavailable. Please try again.",
+                reply_markup=_recovery_markup(),
             )
         except TelegramError:
             pass
     except (ValueError, TypeError, IndexError):
         logger.exception("Invalid inline callback data")
         try:
-            await _edit_text_or_caption(message, "❌ This button is invalid or expired. Please open the menu again.")
+            await _edit_text_or_caption(
+                message,
+                "❌ This button is invalid or expired. Please open the menu again.",
+                reply_markup=_recovery_markup(),
+            )
         except TelegramError:
             pass
     except TelegramError:
@@ -2325,9 +2611,7 @@ async def callback_router(
             await _edit_text_or_caption(
                 message,
                 "❌ Something went wrong. Please try again.",
-                reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🏠 Home", callback_data="hm:home")]
-                ]),
+                reply_markup=_recovery_markup(),
             )
         except TelegramError:
             pass

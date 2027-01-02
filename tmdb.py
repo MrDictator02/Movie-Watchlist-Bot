@@ -16,6 +16,8 @@ MAX_QUERY_LENGTH = 100
 
 
 def _safe_int(value: Any, default: int, maximum: int | None = None) -> int:
+    if isinstance(value, bool):
+        return default
     try:
         normalized = int(value)
     except (TypeError, ValueError, OverflowError):
@@ -101,7 +103,12 @@ def format_movie(movie: dict[str, Any]) -> str:
 
     lines = [f"🎬 {title} ({year})", f"⭐ Rating: {rating_text}"]
     runtime = movie.get("runtime")
-    if isinstance(runtime, (int, float)) and runtime > 0:
+    if (
+        not isinstance(runtime, bool)
+        and isinstance(runtime, (int, float))
+        and math.isfinite(runtime)
+        and runtime > 0
+    ):
         lines.append(f"⏱ Runtime: {int(runtime)} minutes")
     genres = movie.get("genres") or []
     genre_names = [str(item.get("name")) for item in genres if isinstance(item, dict) and item.get("name")]
@@ -243,9 +250,11 @@ def format_series(series: dict[str, Any]) -> str:
     seasons = series.get("number_of_seasons")
     episodes = series.get("number_of_episodes")
     if seasons is not None or episodes is not None:
+        season_count = _safe_int(seasons, 0)
+        episode_count = _safe_int(episodes, 0)
         lines.append(
-            f"📺 Seasons: {seasons if seasons is not None and int(seasons) > 0 else '?'} · "
-            f"Episodes: {episodes if episodes is not None and int(episodes) > 0 else '?'}"
+            f"📺 Seasons: {season_count if season_count > 0 else '?'} · "
+            f"Episodes: {episode_count if episode_count > 0 else '?'}"
         )
     genres = series.get("genres") or []
     genre_names = [
@@ -259,7 +268,14 @@ def format_series(series: dict[str, Any]) -> str:
         lines.append(f"📌 Status: {status}")
     runtimes = series.get("episode_run_time") or []
     if isinstance(runtimes, list) and runtimes:
-        valid = [int(value) for value in runtimes if isinstance(value, (int, float)) and value > 0]
+        valid = [
+            int(value)
+            for value in runtimes
+            if not isinstance(value, bool)
+            and isinstance(value, (int, float))
+            and math.isfinite(value)
+            and value > 0
+        ]
         if valid:
             lines.append(f"🕒 Episode runtime: {min(valid)}–{max(valid)} minutes" if len(set(valid)) > 1 else f"🕒 Episode runtime: {valid[0]} minutes")
     overview = str(series.get("overview") or "No overview available.").strip()

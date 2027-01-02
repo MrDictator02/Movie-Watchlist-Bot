@@ -117,6 +117,10 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
                     about_text = query.message.edit_text.await_args.args[0]
                     self.assertIn("Settings.\n\nMovie and TV metadata", about_text)
                     self.assertNotIn("\\\\n", about_text)
+                    self.assertIn(
+                        "Anime metadata is provided by AniList.",
+                        about_text,
+                    )
                     buttons = [
                         button for row in query.message.edit_text.await_args.kwargs["reply_markup"].inline_keyboard
                         for button in row
@@ -124,6 +128,11 @@ class SettingsSafetyTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(any(
                         button.text == "TMDB Logo & Attribution"
                         and button.url == "https://www.themoviedb.org/about/logos-attribution"
+                        for button in buttons
+                    ))
+                    self.assertTrue(any(
+                        button.text == "AniList"
+                        and button.url == "https://anilist.co"
                         for button in buttons
                     ))
                 callbacks = [
