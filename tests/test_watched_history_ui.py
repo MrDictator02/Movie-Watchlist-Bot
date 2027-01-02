@@ -120,11 +120,12 @@ class WatchedHistoryScreenTests(unittest.IsolatedAsyncioTestCase):
         await v3_handlers.v3_callback_router(update, context)
 
         query.answer.assert_awaited_once()
-        query.edit_message_text.assert_awaited_once_with(
-            "📜 Watched History",
-            reply_markup=unittest.mock.ANY,
-        )
-        markup = query.edit_message_text.await_args.kwargs["reply_markup"]
+        query.edit_message_text.assert_awaited_once()
+        self.assertEqual(query.edit_message_text.await_args.args[0], "📜 Watched History")
+        kwargs = query.edit_message_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        markup = kwargs["reply_markup"]
         callbacks = [
             button.callback_data
             for row in markup.inline_keyboard

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import re
 from typing import Any
 
@@ -19,6 +20,8 @@ MAX_QUERY_LENGTH = 100
 
 
 def _safe_int(value: Any, default: int) -> int:
+    if isinstance(value, bool):
+        return default
     try:
         normalized = int(value)
     except (TypeError, ValueError, OverflowError):
@@ -353,13 +356,16 @@ def format_anime(anime: dict[str, Any]) -> str:
         score_text = f"{float(score) / 10:.1f}/10" if score is not None else "N/A"
     except (TypeError, ValueError):
         score_text = "N/A"
-    episode_text = str(episodes) if episodes is not None else "Unknown"
-    if episodes is None and _safe_int(anime.get("aired_episodes"), 0) > 0:
+    episode_count = _safe_int(episodes, 0)
+    episode_text = str(episode_count) if episode_count > 0 else "Unknown"
+    if episode_count <= 0 and _safe_int(anime.get("aired_episodes"), 0) > 0:
         episode_text = f"~{_safe_int(anime.get('aired_episodes'), 0)} aired"
     status = str(anime.get("status") or "Unknown").replace("_", " ").title()
     description = str(anime.get("description") or "No synopsis available.")
     description = re.sub(r"<[^>]*>", " ", description)
-    description = re.sub(r"\s+", " ", description).strip()
+    description = re.sub(r"\s+", " ", html.unescape(description)).strip()
+    if not description:
+        description = "No synopsis available."
     if len(description) > 360:
         description = description[:357].rsplit(" ", 1)[0].rstrip() + "..."
     year_text = str(year) if year else "Unknown"

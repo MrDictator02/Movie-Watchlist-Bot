@@ -291,8 +291,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers._show_library(message, 7, "all", 12, 0)
 
         run_in_thread.assert_awaited_once()
-        message.edit_text.assert_awaited_once_with(
-            "Choose Series or Anime to open its separate groups."
+        message.edit_text.assert_awaited_once()
+        self.assertEqual(
+            message.edit_text.await_args.args[0],
+            "Choose Series or Anime to open its separate groups.",
+        )
+        kwargs = message.edit_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
 
     async def test_season_page_does_not_fetch_provider_data_for_unowned_show(self):
@@ -302,8 +311,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             patch.object(v3_handlers, "get_series_details", new=AsyncMock()) as get_details,
         ):
             await v3_handlers._show_season_page(message, 8, 42, 0, "series", 0, 0)
-        message.edit_text.assert_awaited_once_with(
-            "This series/anime is no longer in your library."
+        message.edit_text.assert_awaited_once()
+        self.assertEqual(
+            message.edit_text.await_args.args[0],
+            "This series/anime is no longer in your library.",
+        )
+        kwargs = message.edit_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
         get_details.assert_not_awaited()
 
@@ -387,8 +405,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     await v3_handlers.v3_callback_router(update, context)
                 query.answer.assert_awaited_once()
-                query.edit_message_text.assert_awaited_once_with(
-                    "This button is invalid or expired. Please try again."
+                query.edit_message_text.assert_awaited_once()
+                self.assertEqual(
+                    query.edit_message_text.await_args.args[0],
+                    "This button is invalid or expired. Please try again.",
+                )
+                kwargs = query.edit_message_text.await_args.kwargs
+                self.assertEqual(kwargs["parse_mode"], "HTML")
+                self.assertTrue(kwargs["link_preview_options"].is_disabled)
+                self.assertEqual(
+                    [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+                    ["hm:home"],
                 )
                 show_page.assert_not_awaited()
                 toggle.assert_not_awaited()
@@ -420,8 +447,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers.v3_callback_router(update, context)
 
         query.answer.assert_awaited_once()
-        query.edit_message_text.assert_awaited_once_with(
-            "This selection expired. Please search again."
+        query.edit_message_text.assert_awaited_once()
+        self.assertEqual(
+            query.edit_message_text.await_args.args[0],
+            "This selection expired. Please search again.",
+        )
+        kwargs = query.edit_message_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
         add_show.assert_not_awaited()
 
@@ -445,8 +481,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers.v3_callback_router(update, context)
         query.answer.assert_awaited_once()
-        query.message.edit_text.assert_awaited_once_with(
-            "This series/anime is no longer in your library."
+        query.message.edit_text.assert_awaited_once()
+        self.assertEqual(
+            query.message.edit_text.await_args.args[0],
+            "This series/anime is no longer in your library.",
+        )
+        kwargs = query.message.edit_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
         get_details.assert_not_awaited()
 
@@ -471,8 +516,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
             await v3_handlers.v3_callback_router(update, context)
 
         query.answer.assert_awaited_once()
-        query.edit_message_text.assert_awaited_once_with(
-            "That series/anime is no longer in your library."
+        query.edit_message_text.assert_awaited_once()
+        self.assertEqual(
+            query.edit_message_text.await_args.args[0],
+            "That series/anime is no longer in your library.",
+        )
+        kwargs = query.edit_message_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
         show_status.assert_not_awaited()
 
@@ -501,8 +555,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         ):
             await v3_handlers.v3_callback_router(update, context)
         toggle.assert_called_once_with(8, 42, 1)
-        query.edit_message_text.assert_awaited_once_with(
-            "This series/anime is no longer in your library."
+        query.edit_message_text.assert_awaited_once()
+        self.assertEqual(
+            query.edit_message_text.await_args.args[0],
+            "This series/anime is no longer in your library.",
+        )
+        kwargs = query.edit_message_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
 
     async def test_legacy_status_callback_cannot_change_another_users_show(self):
@@ -525,8 +588,17 @@ class V3LibraryScreenTests(unittest.IsolatedAsyncioTestCase):
         run_in_thread.assert_awaited_once_with(
             v3_handlers.set_show_status, 8, 42, "watching"
         )
-        query.edit_message_text.assert_awaited_once_with(
-            "That series/anime is no longer in your library."
+        query.edit_message_text.assert_awaited_once()
+        self.assertEqual(
+            query.edit_message_text.await_args.args[0],
+            "That series/anime is no longer in your library.",
+        )
+        kwargs = query.edit_message_text.await_args.kwargs
+        self.assertEqual(kwargs["parse_mode"], "HTML")
+        self.assertTrue(kwargs["link_preview_options"].is_disabled)
+        self.assertEqual(
+            [b.callback_data for row in kwargs["reply_markup"].inline_keyboard for b in row],
+            ["hm:home"],
         )
 
 
